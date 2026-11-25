@@ -29,7 +29,7 @@ const TOOLS: Record<string, { description: string; schema: Record<string, unknow
     }
   },
   kb_read: {
-    description: 'Read a text file (markdown, txt, csv...) from the knowledge base',
+    description: 'Read a text or Word (.docx) file (markdown, txt, csv, docx...) from the knowledge base',
     schema: {
       type: 'object',
       properties: { path: { type: 'string', description: 'Absolute file path' } },
@@ -60,7 +60,12 @@ export function startMcpServer(
     kb_read: async (args) => {
       const conn = await requireConn(getConnection)
       const data = await readFile(fetchLike, conn, String(args.path ?? ''), READ_MAX_BYTES)
-      return data.kind === 'text' ? data.text : `binary file (${data.byteLength} bytes)`
+      if (data.kind !== 'text') {
+        return `binary file (${data.byteLength} bytes)`
+      }
+      return data.truncated
+        ? `${data.text}\n\n[truncated at ${READ_MAX_BYTES} bytes]`
+        : data.text
     }
   }
 

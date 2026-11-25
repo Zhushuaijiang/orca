@@ -45,3 +45,11 @@ declare module 'node:http' {
   }
   export function createServer(handler: (req: IncomingMessage, res: ServerResponse) => void): Server
 }
+
+declare module 'node:zlib' {
+  export function deflateRawSync(buf: Uint8Array): Uint8Array
+  export function inflateRawSync(
+    buf: Uint8Array,
+    options?: { maxOutputLength?: number }
+  ): Uint8Array
+}

@@ -3,6 +3,8 @@
 // captured from a real Nextcloud 35 server.
 
 import { test, assert } from 'orca/testing'
+import { deflateRawSync } from 'node:zlib'
+import { extractDocxText, isDocxPath, parseDocumentXml } from './docx'
 import { propfindRootXml } from './fixtures/propfind-root-fixture'
 import { searchMarketJson } from './fixtures/search-market-fixture'
 import {
@@ -14,6 +16,7 @@ import {
   parsePropfindBody,
   parseSearchCursor,
   parseSearchPayload,
+  readFile,
   searchFiles,
   writeFile,
   type FetchLike,
@@ -183,4 +186,143 @@ test('isTextPath matches common text and code extensions', () => {
 test('bytesToBase64 encodes files larger than V8 spread-argument limits', () => {
   const bytes = new Uint8Array(300_000).fill(65)
   assert.equal(bytesToBase64(bytes), 'QUFB'.repeat(100_000))
+})
+
+function buildMinimalZip(entries: { name: string; data: Uint8Array; deflate?: boolean }[]): Uint8Array {
+  const encoder = new TextEncoder()
+  const locals: Uint8Array[] = []
+  const centrals: Uint8Array[] = []
+  let offset = 0
+
+  for (const entry of entries) {
+    const nameBytes = encoder.encode(entry.name)
+    const method = entry.deflate ? 8 : 0
+    const body = entry.deflate ? deflateRawSync(entry.data) : entry.data
+
+    const local = new Uint8Array(30 + nameBytes.length + body.length)
+    const lv = new DataView(local.buffer)
+    lv.setUint32(0, 0x04034b50, true)
+    lv.setUint16(4, 20, true)
+    lv.setUint16(8, method, true)
+    lv.setUint32(18, body.length, true)
+    lv.setUint32(22, entry.data.length, true)
+    lv.setUint16(26, nameBytes.length, true)
+    local.set(nameBytes, 30)
+    local.set(body, 30 + nameBytes.length)
+    locals.push(local)
+
+    const central = new Uint8Array(46 + nameBytes.length)
+    const cv = new DataView(central.buffer)
+    cv.setUint32(0, 0x02014b50, true)
+    cv.setUint16(4, 20, true)
+    cv.setUint16(6, 20, true)
+    cv.setUint16(10, method, true)
+    cv.setUint32(20, body.length, true)
+    cv.setUint32(24, entry.data.length, true)
+    cv.setUint16(28, nameBytes.length, true)
+    cv.setUint32(42, offset, true)
+    central.set(nameBytes, 46)
+    centrals.push(central)
+
+    offset += local.length
+  }
+
+  const cdSize = centrals.reduce((n, c) => n + c.length, 0)
+  const eocd = new Uint8Array(22)
+  const ev = new DataView(eocd.buffer)
+  ev.setUint32(0, 0x06054b50, true)
+  ev.setUint16(8, entries.length, true)
+  ev.setUint16(10, entries.length, true)
+  ev.setUint32(12, cdSize, true)
+  ev.setUint32(16, offset, true)
+
+  const out = new Uint8Array(offset + cdSize + eocd.length)
+  let pos = 0
+  for (const part of [...locals, ...centrals, eocd]) {
+    out.set(part, pos)
+    pos += part.length
+  }
+  return out
+}
+
+test('parseDocumentXml renders headings, paragraphs, tables and skips deleted/fallback nodes', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+    <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+      <w:body>
+        <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>接口规范</w:t></w:r></w:p>
+        <w:p>
+          <w:r><w:t>说明 &amp; 示例</w:t></w:r>
+          <w:del><w:r><w:delText>已删除文本</w:delText></w:r></w:del>
+          <w:r><w:instrText>TOC \\o "1-3"</w:instrText></w:r>
+          <mc:AlternateContent>
+            <mc:Choice><w:r><w:t>（正文）</w:t></w:r></mc:Choice>
+            <mc:Fallback><w:r><w:t>（重复回退）</w:t></w:r></mc:Fallback>
+          </mc:AlternateContent>
+        </w:p>
+        <w:tbl>
+          <w:tr>
+            <w:tc><w:p><w:r><w:t>字段</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>说明</w:t></w:r></w:p></w:tc>
+          </w:tr>
+          <w:tr>
+            <w:tc><w:p><w:r><w:t>code</w:t></w:r></w:p></w:tc>
+            <w:tc>
+              <w:p><w:r><w:t>A|B</w:t></w:r></w:p>
+              <w:p><w:r><w:t>第二行</w:t></w:r></w:p>
+            </w:tc>
+          </w:tr>
+        </w:tbl>
+      </w:body>
+    </w:document>`
+
+  const text = parseDocumentXml(xml)
+  assert.equal(
+    text,
+    [
+      '# 接口规范',
+      '说明 & 示例（正文）',
+      '| 字段 | 说明 |\n| --- | --- |\n| code | A\\|B<br>第二行 |'
+    ].join('\n\n')
+  )
+})
+
+test('readFile extracts text from deflated .docx archives and reports errors on corrupt files', async () => {
+  assert.equal(isDocxPath('/docs/接口.DOCX'), true)
+  assert.equal(isDocxPath('/docs/接口.pdf'), false)
+
+  const docXml =
+    '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    '<w:body><w:p><w:pPr><w:pStyle w:val="2"/></w:pPr><w:r><w:t>手麻接口</w:t></w:r></w:p>' +
+    '<w:p><w:r><w:t>药品字典</w:t></w:r></w:p></w:body></w:document>'
+  const zipBytes = buildMinimalZip([
+    { name: 'word/document.xml', data: new TextEncoder().encode(docXml), deflate: true }
+  ])
+
+  assert.equal(extractDocxText(zipBytes), '## 手麻接口\n\n药品字典')
+
+  const okFetch: FetchLike = () =>
+    Promise.resolve(
+      new Response(zipBytes.slice().buffer, {
+        status: 200,
+        headers: {
+          'Content-Type':
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'OC-ETag': '"docx-etag"'
+        }
+      })
+    )
+  const result = await readFile(okFetch, connection, '/docs/手麻.docx', 512 * 1024)
+  assert.equal(result.kind, 'text')
+  if (result.kind === 'text') {
+    assert.equal(result.text, '## 手麻接口\n\n药品字典')
+    assert.equal(result.truncated, false)
+    assert.equal(result.etag, 'docx-etag')
+  }
+
+  const badFetch: FetchLike = () => Promise.resolve(response('not-a-zip'))
+  await assert.rejects(
+    () => readFile(badFetch, connection, '/docs/坏文件.docx', 512 * 1024),
+    (error: unknown) => (error as { code?: string }).code === 'action_failed'
+  )
 })

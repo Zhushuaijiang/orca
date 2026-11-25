@@ -3,6 +3,7 @@
 // so tests stub `fetch` and nothing here touches Orca APIs.
 
 import type { KbEntry, KbSearchEntry } from '../src/protocol'
+import { extractDocxText, isDocxPath } from './docx'
 
 export type NextcloudConnection = {
   serverUrl: string
@@ -328,6 +329,7 @@ const TEXT_EXTENSIONS = new Set([
   '.md',
   '.markdown',
   '.txt',
+  '.csv',
   '.log',
   '.json',
   '.yaml',
@@ -410,11 +412,36 @@ export async function readFile(
   const bytes = new Uint8Array(await response.arrayBuffer())
   const etag = stripEtagQuotes(response.headers.get('oc-etag') ?? response.headers.get('etag'))
   const modifiedMs = parseIsoMs(response.headers.get('last-modified'))
-  if (!isTextPath(path) && response.headers.get('content-type')?.startsWith('text/') !== true) {
+  const contentType = response.headers.get('content-type')
+  if (
+    isDocxPath(path) ||
+    contentType?.toLowerCase().includes('wordprocessingml.document') === true
+  ) {
+    try {
+      const fullText = extractDocxText(bytes)
+      const encoded = new TextEncoder().encode(fullText)
+      const truncated = encoded.byteLength > maxBytes
+      const text = truncated ? decodeUtf8(encoded.subarray(0, maxBytes)) : fullText
+      return {
+        kind: 'text',
+        text,
+        truncated,
+        byteLength: bytes.byteLength,
+        etag,
+        modifiedMs
+      }
+    } catch (error) {
+      throw new NextcloudError(
+        'action_failed',
+        `解析 .docx 文件失败：${error instanceof Error ? error.message : String(error)}`
+      )
+    }
+  }
+  if (!isTextPath(path) && contentType?.startsWith('text/') !== true) {
     return {
       kind: 'binary',
       byteLength: bytes.byteLength,
-      contentType: response.headers.get('content-type'),
+      contentType,
       etag,
       modifiedMs
     }
