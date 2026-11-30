@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -154,5 +155,39 @@ describe('DFHIS workflow pack local edits', () => {
     await expect(readFile(getDfHisSkillPath(homeDirectory), 'utf8')).resolves.toContain(
       'remote yunxiao-requirement-archiver skill'
     )
+  })
+
+  it('prunes unmodified retired skills after pack consolidation while preserving locally edited retired skills', async () => {
+    const homeDirectory = await createTemporaryDirectory()
+    const userDataDirectory = await createTemporaryDirectory()
+    process.env.ORCA_USER_DATA_PATH = userDataDirectory
+    const v1Manifest = await writeRemoteSkillPackManifest(userDataDirectory, [
+      ...DFHIS_WORKFLOW_PACK_NAMES,
+      'dfhis-legacy-unmodified',
+      'dfhis-legacy-edited'
+    ])
+    await installRemoteDfHisWorkflowPack(v1Manifest, homeDirectory)
+
+    const unmodifiedDir = path.join(homeDirectory, '.agents', 'skills', 'dfhis-legacy-unmodified')
+    const editedDir = path.join(homeDirectory, '.agents', 'skills', 'dfhis-legacy-edited')
+    expect(existsSync(unmodifiedDir)).toBe(true)
+    expect(existsSync(editedDir)).toBe(true)
+
+    // User locally edits one retired skill; leaves the other untouched
+    await writeFile(path.join(editedDir, 'SKILL.md'), 'user custom local notes\n', 'utf8')
+
+    // v2 remote pack consolidates away both legacy skills into a domain mother skill
+    const v2Manifest = await writeRemoteSkillPackManifest(userDataDirectory, [
+      ...DFHIS_WORKFLOW_PACK_NAMES,
+      'dfhis-domain-menzhen'
+    ])
+    const messages = await installRemoteDfHisWorkflowPack(v2Manifest, homeDirectory)
+
+    expect(existsSync(unmodifiedDir)).toBe(false)
+    expect(existsSync(editedDir)).toBe(true)
+    expect(
+      existsSync(path.join(homeDirectory, '.agents', 'skills', 'dfhis-domain-menzhen', 'SKILL.md'))
+    ).toBe(true)
+    expect(messages.some((m) => m.includes('Pruned 1 retired skill(s)'))).toBe(true)
   })
 })

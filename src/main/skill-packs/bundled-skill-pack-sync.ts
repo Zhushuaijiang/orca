@@ -12,6 +12,7 @@ import type { BundledSkillPackDefinition } from './bundled-skill-pack-types'
 export type SkillSyncPlan = {
   copy: string[]
   preserve: string[]
+  prune: string[]
   skillHashes: Record<string, string>
 }
 
@@ -49,8 +50,10 @@ export async function planSkillSync(
   const bundledDirectory = getBundledSkillPackPath(definition)
   const sourceIsBundle = await isSameDirectory(sourceDirectory, bundledDirectory)
   const skillNames = await listBundledSkillNames(sourceDirectory)
+  const sourceSkillSet = new Set(skillNames)
   const copy: string[] = []
   const preserve: string[] = []
+  const prune: string[] = []
   const skillHashes: Record<string, string> = {}
 
   for (const skillName of skillNames) {
@@ -109,5 +112,28 @@ export async function planSkillSync(
     skillHashes[skillName] = sourceSkillHash
   }
 
-  return { copy, preserve, skillHashes }
+  // Prune previously installed pack skills that were retired/consolidated in the
+  // incoming pack, as long as the user has not edited them locally.
+  if (recordedHashes) {
+    for (const [recordedName, recordedHash] of Object.entries(recordedHashes)) {
+      if (sourceSkillSet.has(recordedName)) {
+        continue
+      }
+      const installedHash = await installedSkillHash(
+        definition,
+        path.join(targetDirectory, recordedName)
+      )
+      if (!installedHash) {
+        continue
+      }
+      if (installedHash === recordedHash) {
+        prune.push(recordedName)
+      } else {
+        preserve.push(recordedName)
+        skillHashes[recordedName] = recordedHash
+      }
+    }
+  }
+
+  return { copy, preserve, prune, skillHashes }
 }

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { access, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { getAppEnvironment } from '../../shared/app-environment'
 import type {
@@ -184,6 +184,21 @@ export async function copyBundledSkillPack(
             definition.manifestFileName
           )
       })
+    })
+  )
+}
+
+export async function pruneBundledSkillPack(
+  targetDirectory: string,
+  skillNames: readonly string[]
+): Promise<void> {
+  await Promise.all(
+    skillNames.map((skillName) => {
+      const normalized = path.basename(skillName)
+      if (!normalized || normalized === '.' || normalized === '..' || normalized !== skillName) {
+        return Promise.resolve()
+      }
+      return rm(path.join(targetDirectory, normalized), { recursive: true, force: true })
     })
   )
 }

@@ -5,7 +5,10 @@ import type {
   DfHisEnvironmentPrerequisiteResult
 } from '../../../../shared/dfhis-environment-types'
 import { defineMethod } from '../core'
-import { OptionalBoolean, OptionalPlainString } from '../../../../shared/rpc-contract/rpc-param-primitives'
+import {
+  OptionalBoolean,
+  OptionalPlainString
+} from '../../../../shared/rpc-contract/rpc-param-primitives'
 import { getHisMcpConnection, getOfficialYunxiaoConnection } from '../../../yunxiao/mcp-connections'
 import {
   readDfHisEnvironmentConfigSync,
@@ -24,6 +27,7 @@ import {
   ensureDfHisWorkflowPackInstalled,
   pullAndEnsureDfHisWorkflowPack
 } from '../../../dfhis-environment/dfhis-workflow-pack-installer'
+import { deployDfHisWorkspaceSkillConfigs } from '../../../dfhis-environment/workspace-skills-deploy'
 import {
   checkGitPrerequisite,
   checkPythonPrerequisite,
@@ -262,6 +266,7 @@ async function installDfHisEnvironment(
     ...(await ensureDfHisCliPrerequisitesInstalled()),
     await installGitLabAccess(config),
     ...(await pullAndEnsureDfHisWorkflowPack(config.dfhisSkillPackUrl)),
+    ...(await deployDfHisWorkspaceSkillConfigs(config)),
     ...(await pullAndEnsureMagicApiSkillPack(config.magicApiSkillPackUrl)),
     describeYgtCompanyEnvironmentStatus(),
     await ensureArchiveWorkspace(config),

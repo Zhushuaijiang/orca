@@ -10,6 +10,7 @@ import {
   getTargetDirectory,
   hashPackDirectory,
   listPackFiles,
+  pruneBundledSkillPack,
   readManifest,
   writeManifest
 } from './bundled-skill-pack-files'
@@ -78,7 +79,10 @@ async function checkBundledSkillPackTarget<Target extends BundledSkillPackTarget
     }
   }
   const plan = await planSkillSync(definition, sourceDirectory, targetDirectory, sourceHash)
-  if (installedHash === sourceHash || (plan.copy.length === 0 && plan.preserve.length === 0)) {
+  if (
+    (installedHash === sourceHash && plan.prune.length === 0) ||
+    (plan.copy.length === 0 && plan.prune.length === 0 && plan.preserve.length === 0)
+  ) {
     return {
       id: target.id,
       label: target.label,
@@ -90,7 +94,7 @@ async function checkBundledSkillPackTarget<Target extends BundledSkillPackTarget
       fixable: true
     }
   }
-  if (plan.copy.length === 0) {
+  if (plan.copy.length === 0 && plan.prune.length === 0) {
     return {
       id: target.id,
       label: target.label,
@@ -105,9 +109,12 @@ async function checkBundledSkillPackTarget<Target extends BundledSkillPackTarget
     id: target.id,
     label: target.label,
     status: 'invalid',
-    summary: (await readManifest(definition, targetDirectory))
-      ? 'Installed pack is outdated'
-      : 'Legacy pack differs from bundled version',
+    summary:
+      plan.copy.length === 0 && plan.prune.length > 0
+        ? `Installed pack has ${plan.prune.length} retired skill(s) to clean up`
+        : (await readManifest(definition, targetDirectory))
+          ? 'Installed pack is outdated'
+          : 'Legacy pack differs from bundled version',
     detail: targetDirectory,
     fixable: true
   }
@@ -133,7 +140,7 @@ async function installBundledSkillPackTarget(
   const plan = await planSkillSync(definition, sourceDirectory, targetDirectory, sourceHash)
   const manifest = await readManifest(definition, targetDirectory)
   const hashesMatch = sameSkillHashes(manifest?.skillHashes, plan.skillHashes)
-  if (plan.copy.length === 0) {
+  if (plan.copy.length === 0 && plan.prune.length === 0) {
     if (!hashesMatch || manifest?.packageHash !== sourceHash) {
       await writeManifest(
         definition,
@@ -149,7 +156,12 @@ async function installBundledSkillPackTarget(
     }
     return `${target.label} is installed and current at ${targetDirectory}.`
   }
-  await copyBundledSkillPack(definition, sourceDirectory, targetDirectory, plan.copy)
+  if (plan.copy.length > 0) {
+    await copyBundledSkillPack(definition, sourceDirectory, targetDirectory, plan.copy)
+  }
+  if (plan.prune.length > 0) {
+    await pruneBundledSkillPack(targetDirectory, plan.prune)
+  }
   await writeManifest(
     definition,
     target,
@@ -158,10 +170,11 @@ async function installBundledSkillPackTarget(
     getAppVersion(),
     plan.skillHashes
   )
+  const prunedNote = plan.prune.length > 0 ? ` Pruned ${plan.prune.length} retired skill(s).` : ''
   if (plan.preserve.length > 0) {
-    return `Updated ${target.label}; kept local modifications in ${plan.preserve.join(', ')}.`
+    return `Updated ${target.label}; kept local modifications in ${plan.preserve.join(', ')}.${prunedNote}`
   }
-  return `Installed ${target.label} to ${targetDirectory}.`
+  return `Installed ${target.label} to ${targetDirectory}.${prunedNote}`
 }
 
 export function getBundledSkillPackSkillPath<
