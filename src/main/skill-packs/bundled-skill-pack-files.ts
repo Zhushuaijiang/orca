@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { access, cp, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { getAppEnvironment } from '../../shared/app-environment'
 import type {
@@ -172,9 +172,18 @@ export async function copyBundledSkillPack(
   await mkdir(targetDirectory, { recursive: true })
   const names = skillNames ? [...skillNames] : await listBundledSkillNames(sourceDirectory)
   await Promise.all(
-    names.map((skillName) => {
+    names.map(async (skillName) => {
       const skillSourceDirectory = path.join(sourceDirectory, skillName)
-      return cp(skillSourceDirectory, path.join(targetDirectory, skillName), {
+      const destinationDirectory = path.join(targetDirectory, skillName)
+      try {
+        const existing = await lstat(destinationDirectory)
+        if (existing.isSymbolicLink() || !existing.isDirectory()) {
+          await rm(destinationDirectory, { force: true })
+        }
+      } catch {
+        // Destination does not exist yet.
+      }
+      await cp(skillSourceDirectory, destinationDirectory, {
         recursive: true,
         force: true,
         errorOnExist: false,

@@ -103,3 +103,16 @@
 - 错误做法是在产品/架构未拍板刷新方案前就实现并 push 代码。涉及"刷新/实时性/三方会写感知"的需求，必须在 Requirement Contract 里作为阻断项先决策（前端轮询 vs 后端消息推送 vs 长连接），方案与默认值、参数语义、失败兜底一起拍板后再写代码；类似地，"第三方实际调用哪个接口"也属实现前必须用代码证据确认的阻断项，确认前不要 push 业务端点。
 - 正确方向：消息推送优先复用现有通道——`mic-sapi MessageController.sendMessage` + HIS 现有消息/事件通道 + 前端订阅，避免新建 WebSocket（前端无 WS 基础设施，新建鉴权/重连成本高）。前端确无长连接时，"轻轮询消息中心、收到再刷"可作折中，但不得退回"直接轮询刷数据"。
 - V2 已验证落地路径（DFHIS-31879 门诊消息闭环，已 push + `yarn build` 通过）：后端 `mic-sapi` 的 `shengChengMenZhenBl/TiZhengXx/ZhenDuanXx`（`BingRenXxController`，落库后按参数判断）构造 `Dto_Message` 强制 `xiaoXiFlId=DISANFANGXX` 调 `messageServiceApi.sendMessage`，由 df-message-service 按 `jiuZhenId` 投递接诊医生；前端**无需新建 WebSocket**——`df-web-main` 门户已有 WS，`df-web-menzhenysz` `App.vue#handlerDoctorStation`（约 :273）已订阅 `globalEvent` 并按 `xiaoXiFlId` 分发（原有 '3'/'5'），新增 `'99'` 分支经 `$bus` 触发 `menZhenBl` 子区域静默刷新即可（先例：药房开放时间 `SOCKET_BUSINESS_EVENT`）。即"复用现有通道"在本仓已被证实可行，下次同类需求直接按此链路实现，先别假设前端无长连接。
+
+## 门禁锚点插件的提示责任划分：埋点不自弹，插件是唯一提示源（DFHIS-32927 重开）
+
+- DFHIS-32927 首轮交付后测试打回「住院草药开立点确认提示两遍」。根因是提示有两个来源叠加：宿主 `df-web-yewugymk src/components/thirdPartyAnchor/index.vue` 对插件返回失败默认弹一条技术错误（插件配置 `chaJianPz` 配 `showError:0` 才静默），而新增的弹窗埋点 `kaiChuFang.vue submitData` 又自行 `$message.error(res.returnMsg)` 再弹一条业务提示。
+- 错误做法：新增门禁埋点时按惯性把 `returnMsg` 再 toast 一遍，插件配置沿用默认（无 `showError`）；本地验证用桩锚点通道只看阻断与否，桩不弹宿主技术提示，所以本地全绿也发现不了双提示。
+- 正确做法：门禁链路提示只留一个来源——**插件内部自弹唯一业务提示 + `chaJianPz` 固定 `showError:0` 抑制宿主技术提示 + 埋点处不弹**。验收必须做 A/B 对照（同一已部署插件、同一病人：旧前端 2 条 vs 新前端 1 条提示）才能证明去重，且发布新前端前旧前端仍会双提示，要在交付评论写明。
+
+## 锚点门禁做整方校验：save 只提交变更行，必须按 totalYiZhuList 合并计数（DFHIS-32927 重开）
+
+- DFHIS-32927 测试反馈「草药处方保存后修改就没校验」。根因：住院医嘱保存 `save()` 只提交 `this.changes`（变更行）不是全量处方；锚点17 payload 虽同时带 `totalYiZhuList` 全量清单，插件却按变更行清单计味数——只改组头行时明细为空，校验直接跳过。
+- 错误做法：假设保存 payload 约等于页面全量数据，拿提交清单做整方口径（味数/金额限额）计算。
+- 正确做法：门禁插件做整方计数时按 `totalYiZhuList` 合并变更行统计，剔除已删/停止/撤销行，且只校验本次变更的处方组；味数只计明细行、组头行不算一味；字段口径先在活库核实（zuHao=组、caoYaoBz 1=头/2=明细、yiZhuZt=3 生效）再写合并逻辑。
+- 附带铁律：插件自身抛异常时必须放行（返回 isSuccess=true），只有业务规则命中才阻断；实测部署版宿主不向插件注入配置（阈值只能用插件内置默认值，详见 `dfhis-company-environment` 的 platform-development.md），别把可调配置设计成依赖宿主注入。

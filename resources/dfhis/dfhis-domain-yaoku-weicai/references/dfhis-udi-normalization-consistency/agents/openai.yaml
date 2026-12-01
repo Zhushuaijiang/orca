@@ -1,0 +1,4 @@
+interface:
+  display_name: "DFHIS UDI 圆括号一致性"
+  short_description: "修复 UDI 全半角或混合圆括号导致的扫码失配"
+  default_prompt: "使用 $dfhis-udi-normalization-consistency 诊断并修复 UDI 圆括号格式分叉、历史查询兼容和写入规范化问题。"

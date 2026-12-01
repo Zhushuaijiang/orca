@@ -53,6 +53,19 @@ Treat `intake.projects` as a starting hypothesis, not final truth. If a screensh
 
 For concrete business routes, search the business app first before editing `df-ygt-main` shell code. Only touch the shell when the task concerns auth, permissions, menu registration, qiankun loading, shared context, or portal aggregation.
 
+A `ygt-harness` workflow claim or a 【医共体】 title does not mean the change lands in `df-ygt-*` platform repos. Route by function, not by workflow or title.
+
+**Classify before running intake.** Read the title/description and answer one question: does this change YGT platform surface — the shell, auth/permissions, menu registration, qiankun loading, shared context, portal aggregation, tenant/organization aggregation, `df-ygt-*` repos, or YGT layout/DevExtreme standards?
+
+- **No — hospital-side HIS business function** (门诊费用补录、门诊/病区医生站、收费、发药、医技、报表、病案 …): this is a **HIS requirement**, even when the claim's workflow is `ygt-harness`, the title starts with 【新建XXX医共体】/【XXX医共体】, or the customer is a 医共体. **Do not run the intake at all.** Do not search the disk for `df-ygt-main`, do not load YGT standards. Go straight to `yunxiao-requirement-archiver` + `his-workflow-harness` and land the change in the owning HIS repos (`df-web-*`, `df-bff-*`, `df-mic-*`). A 医共体 customer usually runs the same HIS product; its name says who the tenant is, not which codebase owns the bug.
+- **Yes**: run the intake and follow this skill.
+
+Evidence: DFHIS-32801 (2026-10-20, 【巩留县医共体】门诊医生站-慢病备案查询) was a pure HIS frontend change in `df-web-main` + `df-web-yibaogl`. DFHIS-32851 (2026-10-22, 【新建巩留医共体】门诊费用补录能搜索出其他院区就诊记录) repeated the misroute: the agent loaded the archiver, then spent its first turn hunting for `df-ygt-main` and planning the harness intake; the user corrected with the identical sentence "这是HIS需求，不是医共体需求". Two identical corrections on the same heuristic mean it is a rule, not a fluke.
+
+If no local `df-ygt-main` workspace exists, run the intake from the bundled harness snapshot (`<this-skill-directory>/harness/scripts/harness/ygt-workflow.mjs /ygt "<request>" --project auto --json`) instead of stopping at the workspace blocker; business code changes still never happen inside the snapshot.
+
+A missing local workspace is a normal state, not a blocker to investigate: one bounded `find` is enough (on the macOS host `code/dongfang/ygt/` exists but is empty). Do not burn turns searching disk locations for `df-ygt-main` — and for a hospital-side HIS function, do not search for it at all (see the classification above).
+
 ## Bundled Harness Snapshot
 
 This skill pack includes a complete YGT harness snapshot under this skill directory:

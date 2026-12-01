@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,43 @@ FIELD_SERVER_CHANGE = "服务端变更"
 FIELD_DATA_CHANGE = "数据变更"
 
 
+
+
+def _resolve_data_change_checker() -> Path | None:
+    candidates = [
+        Path(__file__).resolve().parents[2] / "dfhis-data-change-sql/scripts/check_data_change.py",
+        Path.home() / ".agents/skills/dfhis-data-change-sql/scripts/check_data_change.py",
+    ]
+    for p in candidates:
+        if p.exists():
+            return p
+    return None
+
+
+def run_data_change_gate(text: str, *, allow_function: bool = False) -> int:
+    """回写「数据变更」字段前强制跑 CloudHIS SQL 拦截规范与数据变更门禁；返回非 0 时禁止回写。"""
+    if not text:
+        return 0
+    checker = _resolve_data_change_checker()
+    if checker is None:
+        print(
+            "error: 找不到 dfhis-data-change-sql/scripts/check_data_change.py，禁止在未通过 SQL 门禁的情况下回写「数据变更」字段。",
+            file=sys.stderr,
+        )
+        return 1
+    import subprocess
+
+    cmd = [sys.executable, "-I", str(checker), "--field-text", text]
+    if allow_function:
+        cmd.append("--allow-function")
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        print("error: SQL 规则门禁未通过（参照 dfhis-data-change-sql/references/sql-release-developer-rules.md 1.1~6.4），禁止回写该字段或流转（先按规范修复；确属超长/纯数据库函数体例外时传 --allow-sql-function 或 --skip-data-change-gate）：\n"
+              + (proc.stdout or proc.stderr), file=sys.stderr)
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -26,14 +64,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--client-change",
-        default=DEFAULT_NONE_TEXT,
-        help="Client/frontend branch summary, e.g. repo: branch (commit). FULL-REPLACES the field. Use --append-client to merge.",
+        default=None,
+        help="Client/frontend change, one repo per line as '仓库：分支' (Chinese colon, no commit hash/description). FULL-REPLACES the field. Use --append-client to merge.",
     )
     parser.add_argument(
-        "--server-change", default=DEFAULT_NONE_TEXT, help="Server/backend branch summary. FULL-REPLACES the field. Use --append-server to merge."
+        "--server-change", default=None, help="Server/backend change, one repo per line as '仓库：分支' (Chinese colon, no commit hash/description). FULL-REPLACES the field. Use --append-server to merge."
     )
     parser.add_argument(
-        "--data-change", default=DEFAULT_NONE_TEXT, help="SQL/data migration summary. FULL-REPLACES the field. Use --append-data to merge."
+        "--data-change", default=None, help="SQL/data migration summary. FULL-REPLACES the field. Use --append-data to merge."
     )
     parser.add_argument(
         "--append-client", default=None,
@@ -47,7 +85,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--append-data", default=None,
         help="Append/merge a data change entry into the existing field value instead of replacing it.",
     )
+    parser.add_argument("--data-change-file", action="append", default=[], help="Replace data-change field with exact UTF-8 SQL file contents; repeatable.")
+    parser.add_argument("--append-data-file", action="append", default=[], help="Append exact UTF-8 SQL file contents without replacing existing SQL; repeatable.")
     parser.add_argument("--status-name", default=DEFAULT_STATUS_NAME, help="Target Yunxiao status display name.")
+    parser.add_argument("--handoff-evidence", default="", help="Evidence JSON for development-test handoff; required for reopened work. Defaults to handoff-evidence.json/reopen-evidence.json in requirement-dir.")
     parser.add_argument("--work-item-id", default="", help="Explicit Yunxiao work item unique id. Defaults to raw.json workitem.id.")
     parser.add_argument("--organization-id", default="", help="Explicit organization id. Defaults to current token organization.")
     parser.add_argument("--project-id", default="", help="Explicit project id. Defaults to get_work_item space.id.")
@@ -67,6 +108,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--force-overwrite", action="store_true",
         help="Suppress overwrite warning when replacing non-empty fields. Use only when you have verified the old values are obsolete.",
     )
+    parser.add_argument(
+        "--allow-sql-function", action="store_true",
+        help="Allow CREATE OR REPLACE FUNCTION for documented pure database-function work items while still checking quotes and schema.object.",
+    )
+    parser.add_argument(
+        "--skip-data-change-gate", action="store_true",
+        help="Emergency bypass only for documented >16,000-char or special legacy exceptions (must explain in comment).",
+    )
     return parser
 
 
@@ -80,13 +129,13 @@ def merge_field_value(existing: str, new_entry: str, none_text: str = DEFAULT_NO
         return new_entry
     if new_entry in existing:
         return existing
-    return f"{existing}；{new_entry}"
+    return f"{existing}\n{new_entry}"
 
 
 def get_current_field_value(work_item: dict, field_name: str) -> str:
     """Extract the current text value of a named custom field from a work item."""
     values = get_values_by_field(work_item, field_name)
-    return "；".join(v for v in values if v) if values else ""
+    return "\n".join(v for v in values if v) if values else ""
 
 
 def load_dfhis_config() -> dict:
@@ -211,9 +260,57 @@ def user_id(value: object) -> str:
     return ""
 
 
+def check_handoff_before_network(requirement_dir: Path, status_name: str, evidence_path: str = "", require_evidence: bool = False) -> None:
+    """Fail locally before credentials/network when reopened handoff is unverified."""
+    if status_name != DEFAULT_STATUS_NAME:
+        return
+    evidence = Path(evidence_path).expanduser().resolve() if evidence_path else next(
+        (requirement_dir / name for name in ("handoff-evidence.json", "reopen-evidence.json")
+         if (requirement_dir / name).exists()), None)
+    raw = raw_work_item(requirement_dir)
+    status = raw.get("status") or {}
+    reopened = isinstance(status, dict) and (
+        str(status.get("id", "")) == "30" or status.get("displayName") == "再次打开")
+    if evidence is None:
+        if reopened or require_evidence:
+            raise RuntimeError("reopened work requires --handoff-evidence before 开发测试")
+        return
+    checker_path = Path(__file__).resolve().parents[2] / "dfhis-reopen-lessons/scripts/check_reopen_evidence.py"
+    spec = importlib.util.spec_from_file_location("reopen_handoff_checker", checker_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("development-test evidence checker unavailable")
+    checker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checker)
+    errors = checker.check(json.loads(evidence.read_text(encoding="utf-8")), handoff=True)
+    if errors:
+        raise RuntimeError("development-test handoff evidence incomplete: " + "; ".join(errors))
+
+
 def main() -> int:
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
+    if (args.data_change_file and (args.data_change is not None or args.append_data is not None or args.append_data_file)) or (args.append_data_file and (args.data_change is not None or args.append_data is not None)):
+        parser.error("choose one data-change input mode")
+    data_file_mode = bool(args.data_change_file or args.append_data_file)
+    data_file_append = bool(args.append_data_file)
+    if data_file_mode:
+        payloads = []
+        for filename in args.data_change_file or args.append_data_file:
+            try:
+                # Decode bytes directly: read_text would normalize original CRLF.
+                payload = Path(filename).expanduser().read_bytes().decode("utf-8")
+            except (OSError, UnicodeError):
+                parser.error(f"cannot read UTF-8 SQL file: {filename}")
+            if not payload.strip():
+                parser.error(f"SQL file is empty: {filename}")
+            payloads.append(payload)
+        data_file_payload = "\n\n".join(payloads)
     requirement_dir = Path(args.requirement_dir).expanduser().resolve()
+    try:
+        check_handoff_before_network(requirement_dir, args.status_name, args.handoff_evidence)
+    except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as exc:
+        print(f"error: handoff preflight rejected: {exc}", file=sys.stderr)
+        return 1
     config = load_dfhis_config()
     mcp_url = args.mcp_url or os.environ.get("YUNXIAO_MCP_URL", "").strip() or config.get("yunxiaoMcpUrl", "")
     token = os.environ.get(args.token_env, "").strip() or config.get("yunxiaoAccessToken", "")
@@ -246,6 +343,11 @@ def main() -> int:
             raise RuntimeError("organization id missing; pass --organization-id")
 
         before = client.call_tool("get_work_item", {"organizationId": organization_id, "workItemId": work_item_id}, 3)
+        live_status = before.get("status") or {}
+        if isinstance(live_status, dict) and (
+                str(live_status.get("id", "")) == "30" or live_status.get("displayName") == "再次打开"):
+            # The local archive may predate a new reopen; recheck before any write.
+            check_handoff_before_network(requirement_dir, args.status_name, args.handoff_evidence, require_evidence=True)
         project_id = args.project_id or str((before.get("space") or {}).get("id") or "")
         workitem_type_id = args.workitem_type_id or str((before.get("workitemType") or {}).get("id") or "")
         if not project_id or not workitem_type_id:
@@ -276,15 +378,27 @@ def main() -> int:
         if args.append_client is not None:
             final_client = merge_field_value(current_client, args.append_client)
         else:
-            final_client = args.client_change
+            final_client = args.client_change if args.client_change is not None else current_client
         if args.append_server is not None:
             final_server = merge_field_value(current_server, args.append_server)
         else:
-            final_server = args.server_change
-        if args.append_data is not None:
+            final_server = args.server_change if args.server_change is not None else current_server
+        if data_file_mode:
+            final_data = data_file_payload
+            if data_file_append and current_data and current_data != DEFAULT_NONE_TEXT:
+                final_data = current_data if data_file_payload in current_data else current_data + "\n\n" + data_file_payload
+        elif args.append_data is not None:
             final_data = merge_field_value(current_data, args.append_data)
         else:
-            final_data = args.data_change
+            final_data = args.data_change if args.data_change is not None else current_data
+
+        intended_fields = {}
+        if args.client_change is not None or args.append_client is not None:
+            intended_fields[client_field_id] = final_client
+        if args.server_change is not None or args.append_server is not None:
+            intended_fields[server_field_id] = final_server
+        if data_file_mode or args.data_change is not None or args.append_data is not None:
+            intended_fields[data_field_id] = final_data
 
         # Overwrite safety: warn when replacing a non-empty value with something different
         overwrite_warnings: list[str] = []
@@ -293,6 +407,12 @@ def main() -> int:
             (FIELD_SERVER_CHANGE, current_server, final_server),
             (FIELD_DATA_CHANGE, current_data, final_data),
         ]:
+            if field_name == FIELD_DATA_CHANGE and (data_file_append or args.append_data is not None):
+                continue
+            if field_name == FIELD_CLIENT_CHANGE and args.append_client is not None:
+                continue
+            if field_name == FIELD_SERVER_CHANGE and args.append_server is not None:
+                continue
             old_clean = (old_val or "").strip()
             new_clean = (new_val or "").strip()
             if not old_clean or old_clean == DEFAULT_NONE_TEXT:
@@ -318,6 +438,18 @@ def main() -> int:
                     file=sys.stderr,
                 )
 
+        if not getattr(args, "skip_data_change_gate", False):
+            cleaned_final_data = (final_data or "").strip()
+            # If caller did not touch data-change field and existing value is legacy '无' or empty, do not block unrelated client/server updates.
+            # If caller DID pass data-change, or work item carries actual SQL in 数据变更, enforce 1.1~6.4 gate strictly!
+            if data_field_id in intended_fields or (cleaned_final_data and cleaned_final_data != DEFAULT_NONE_TEXT):
+                gate_rc = run_data_change_gate(
+                    cleaned_final_data,
+                    allow_function=bool(getattr(args, "allow_sql_function", False)),
+                )
+                if gate_rc != 0:
+                    return gate_rc
+
         handoff_assignee = args.handoff_assignee.strip()
         if handoff_assignee:
             # 开发测试流转的硬约束：负责人和唯一参与者必须是同一人。
@@ -334,11 +466,7 @@ def main() -> int:
         update_fields = {
             "status": status_id,
             "participants": sorted(participants),
-            "customFieldValues": {
-                client_field_id: final_client,
-                server_field_id: final_server,
-                data_field_id: final_data,
-            },
+            "customFieldValues": intended_fields,
         }
         if handoff_assignee:
             update_fields["assignedTo"] = handoff_assignee

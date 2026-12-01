@@ -43,7 +43,7 @@ Use this section to keep the workflow compact but auditable. Default low-risk wo
 | --- | --- | --- |
 | Orca Yunxiao requirement workflow gate | Yes |  |
 | Implementation plan before edits |  |  |
-| DFHIS build/API guardrail checked | Yes | Confirm no `build.gradle`/`settings.gradle`/`pom.xml`/dependency lock changes. If API contracts/DTOs/Req/Feign clients changed, confirm the matching `df-his-api` module and API jar/release dependency are included, and no project-local `*-api` module is the only contract change. |
+| DFHIS build/API guardrail checked | Yes | Confirm no `build.gradle`/`settings.gradle`/`pom.xml`/dependency lock changes. If API contracts/DTOs/Req/Feign clients changed, confirm the matching `df-his-api` module and API jar/release dependency are included, and no project-local `*-api` module is the only contract change. A NEW cross-service `mic-*/agg-*-api` coordinate inside a business service (e.g. jj-guahao importing lc-menzhenjz) violates the no-mutual-dependency red line — run `git diff <base> <branch> -- '*gradle*'` and check imports/`@Autowired` for any added coordinate; move orchestration to BFF instead (see `dfhis-shared-api-contract`). |
 | Test-first or regression evidence |  |  |
 | Independent review checks |  |  |
 | Final verification evidence |  |  |
@@ -230,7 +230,16 @@ Include migration SQL or config records if known. If not known, write the exact 
 | --- | --- | --- | --- | --- | --- |
 |  |  |  |  |  |  |
 
-If the requirement adds or changes parameters, dictionaries, tenant seed data, menus, permissions, or config-table rows, create a real SQL/data patch file and upload it as a Yunxiao attachment. Do not write `数据变更: 无` for these cases.
+If the requirement adds or changes tables, columns, indexes, constraints, views, parameters, dictionaries, tenant seed data, menus, permissions, or config-table rows, create a real SQL/data patch file **that strictly complies with CloudHIS `sql-release-developer-rules.md` (Rules 1.1~6.4 in `dfhis-data-change-sql`) and put its body into the Yunxiao `数据变更` field** — explicit `schema.object` everywhere (including subqueries), single-column/single-action `ALTER TABLE`, no `WITH` CTE, no partial index `WHERE`, no duplicate column-order index, adjacent `DROP VIEW IF EXISTS` + `CREATE VIEW` when rebuilding views, no `begin/commit`, no `do $$`, no stored procedures/functions, and no attachment-only pointers. Do not write `数据变更: 无` (leave the field empty when there is no database change).
+
+Before uploading anything, pushing release SQL, or writing the field, run the mandatory gate and paste its result here:
+
+```bash
+python3 ~/.agents/skills/dfhis-data-change-sql/scripts/check_data_change.py --file <requirement_dir>/sql/<id>.sql
+```
+
+- [ ] Gate exit 0 (complies with CloudHIS SQL rules 1.1~6.4). If the script exceeds the 16,000-character field cap, write `存在脚本，脚本在附件` in the field, attach the gate-verified `.sql` file, and explain in the comment; that is the only case where the field may point at an attachment.
+- [ ] Work-item types without a `数据变更` field: paste the SQL body into a comment instead.
 
 ### 6.5 API Contract
 
@@ -298,10 +307,11 @@ For frontend repositories, record the selected Node version and package manager 
 - [ ] Record answers to blocking questions in the decision ledger.
 - [ ] Confirm all impacted repositories exist locally or record missing repositories.
 - [ ] For UI work, confirm page/component ownership and mounted repository before edits.
-- [ ] Apply database/parameter/dictionary changes.
+- [ ] Apply database/parameter/dictionary changes: SQL body written into the `数据变更` field (plain PostgreSQL DDL/DML) and `check_data_change.py` exits 0.
 - [ ] Implement backend changes.
 - [ ] Implement frontend changes.
 - [ ] For frontend repositories, confirm Node/package-manager selection and guard against dependency-definition churn before local verification.
 - [ ] Run local verification.
 - [ ] Update this document with actual changed files and validation results.
 - [ ] Push branch and comment on Yunxiao if code was changed.
+- [ ] Data-change gate passed before the comment/attachment/field writeback (see 6.4).

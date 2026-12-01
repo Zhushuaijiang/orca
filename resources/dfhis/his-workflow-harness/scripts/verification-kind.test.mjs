@@ -20,45 +20,29 @@ for (const [name, argv, expected] of [
   ['playwright install is not a test', ['playwright', 'install'], 'command'],
   ['playwright test is e2e', ['playwright', 'test'], 'e2e'],
   ['node built-in test', ['node', '--test', 'behavior.test.mjs'], 'passing_test'],
-  [
-    'build flag mentions test only as excluded',
-    ['./gradlew', 'compileJava', '--exclude-task', 'test'],
-    'build'
-  ]
-]) {
-  test(name, () => assert.equal(verificationKind(argv), expected))
-}
+  ['build flag mentions test only as excluded', ['./gradlew', 'compileJava', '--exclude-task', 'test'], 'build']
+]) { test(name, () => assert.equal(verificationKind(argv), expected)) }
 
 function commands(scripts) {
   const repo = mkdtempSync(path.join(tmpdir(), 'verify-detect-'))
   try {
-    writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ scripts }))
-    return detectVerifyCommands(repo, { hasPackageJson: true, packageManager: { name: 'npm' } })
-  } finally {
-    rmSync(repo, { recursive: true, force: true })
-  }
+    writeFileSync(path.join(repo, 'package.json'), JSON.stringify({scripts}))
+    return detectVerifyCommands(repo, {hasPackageJson:true, packageManager:{name:'npm'}})
+  } finally { rmSync(repo, {recursive:true, force:true}) }
 }
 test('test:unit-only repository is not skipped', () => {
-  assert.deepEqual(commands({ 'test:unit': 'vue-cli-service test:unit' }), [
-    ['npm', 'run', 'test:unit']
-  ])
+  assert.deepEqual(commands({'test:unit':'vue-cli-service test:unit'}), [['npm','run','test:unit']])
 })
 test('test alias avoids duplicate unit execution', () => {
-  assert.deepEqual(commands({ 'test:unit': 'jest', test: 'npm run test:unit' }), [['npm', 'test']])
+  assert.deepEqual(commands({'test:unit':'jest', test:'npm run test:unit'}), [['npm','test']])
 })
 test('independent unit and integration scripts are preserved', () => {
-  assert.deepEqual(commands({ 'test:unit': 'jest', test: 'node --test integration.mjs' }), [
-    ['npm', 'run', 'test:unit'],
-    ['npm', 'test']
-  ])
+  assert.deepEqual(commands({'test:unit':'jest', test:'node --test integration.mjs'}), [['npm','run','test:unit'], ['npm','test']])
 })
 test('placeholder test is omitted', () => {
-  assert.deepEqual(commands({ test: 'echo "Error: no test specified" && exit 1' }), [])
+  assert.deepEqual(commands({test:'echo "Error: no test specified" && exit 1'}), [])
 })
 test('external gradle runs tests instead of compile-only', () => {
-  const result = detectVerifyCommands('/nonexistent-verify-repo', {
-    hasGradle: true,
-    gradleHome: '/tool/gradle'
-  })
+  const result=detectVerifyCommands('/nonexistent-verify-repo', {hasGradle:true, gradleHome:'/tool/gradle'})
   assert.equal(result[0][1], 'test')
 })

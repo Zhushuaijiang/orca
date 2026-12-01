@@ -1,0 +1,112 @@
+{
+  "name": "DFHIS-32980 打印弹窗皮试单运行时验证",
+  "shotPrefix": "DFHIS-32980",
+  "baseUrl": "http://192.168.1.151:8015",
+  "grayApps": [
+    {
+      "name": "df-web-menzhenysz",
+      "url": "//localhost:8022"
+    }
+  ],
+  "account": "DBA",
+  "systemName": "门诊医生站",
+  "deptName": "皮肤科门诊",
+  "softDept": true,
+  "workFrameMarker": "诊间挂号",
+  "actions": [
+    {
+      "name": "等应用初始化",
+      "waitMs": 10000
+    },
+    {
+      "name": "刷新病人列表(diag2原样)",
+      "evalJs": "(async()=>{window.__d2=[];const proto=XMLHttpRequest.prototype;const oo=proto.open;const os=proto.send;if(!window.__diag2){window.__diag2=true;proto.open=function(m,u){const xhr=this;xhr.__u=String(u);return oo.apply(this,arguments)};proto.send=function(b){const xhr=this;if(/JiuZhenHzWeb/i.test(xhr.__u||'')){const rec={u:xhr.__u,body:String(b||'').slice(0,500)};window.__d2.push(rec);xhr.addEventListener('load',()=>{try{rec.s=xhr.status;rec.r=(xhr.responseText||'').slice(0,250)}catch(e){}})}return os.apply(this,arguments)}}function findComp(root,pred,d){if(!root||d>18)return null;if(pred(root))return root;for(const k of (root.$children||[])){const r=findComp(k,pred,d+1);if(r)return r}return null}const vm=document.querySelector('#app').__vue__;const main=findComp(vm,c=>c.$options&&c.$options.name==='MzBingRenLb',0);if(!main)return 'no-list';const pre={radio:main.radioBrBkValue,keShi:main.currentKeShi&&{id:main.currentKeShi.keShiId,zuozhen:main.currentKeShi.zuoZhenLb,guahaogl:main.currentKeShi.guaHaoGl},app:main.activeApp&&main.activeApp.yingyongid,user:(sessionStorage.getItem('userInfo')||'').slice(0,80)};main.checkList=['0','1','2','3'];try{await main.getJiuZhenXx()}catch(e){pre.err=String(e).slice(0,150)}await new Promise(r=>setTimeout(r,3500));pre.totalAfter=main.total;pre.rowsAfter=(main.tableData||[]).length;pre.net=window.__d2;return JSON.stringify(pre)})()",
+      "as": "listRefresh",
+      "postWaitMs": 500
+    },
+    {
+      "name": "双击测试45",
+      "dblClickText": "李宣资",
+      "postWaitMs": 5000
+    },
+    {
+      "name": "等病历底栏出现",
+      "waitText": "转入院",
+      "timeoutMs": 30000,
+      "soft": true
+    },
+    {
+      "name": "截图进入病历",
+      "screenshot": "enter-bl"
+    },
+    {
+      "name": "安装皮试医嘱注入与网络记录",
+      "evalJs": "(()=>{window.__netCap=[];const proto=XMLHttpRequest.prototype;const origOpen=proto.open;if(!window.__psPatched){window.__psPatched=true;proto.open=function(m,u){const url=String(u);if(url.includes('getDanJuDx')||url.includes('danJu')){const xhr=this;xhr.addEventListener('load',()=>{try{window.__netCap.push({u:url.slice(0,120),s:xhr.status,r:(xhr.responseText||'').slice(0,150)})}catch(e){}})}if(url.includes('getBingRenXxJzXx')&&window.__psInjectOn){const d=Object.getOwnPropertyDescriptor(proto,'responseText');const orig=d.get;Object.defineProperty(this,'responseText',{get:function(){const raw=orig.call(this);try{let j=JSON.parse(raw);const rd=j.returnData||j.data||j;const mk=(id,mc,gg,fsid,fsmc,fslx,jl,jldw)=>({yiZhuId:id,yiZhuBh:id,chuFangId:'E2980CF01',yaoPinMc:mc,yaoPinGg:gg,bieming:mc,yiCiJl:jl,yiCiJlDw:jldw,geiYaoFsId:fsid,geiYaoFsMc:fsmc,geiYaoFsLx:fslx,pinCi:'ONCE',yongYaoTs:1,chengZuYzId:'0',shouFeiBz:0,yiZhuDqZt:null,dtoMzYiZhuFyList:[{shouFeiBz:0}]});const cf={chuFangId:'E2980CF01',cfLx:1,dtoMzYiZhuKlList:[mk('E2980P001','注射用青霉素钠','80万u*1支','155','皮试','15','80','万u'),mk('E2980K001','阿莫西林胶囊','0.25g*24粒','1','口服','1','0.5','g')]};rd.dtoMzXiChengCf=[...((rd.dtoMzXiChengCf||[]).filter(c=>c&&(c.dtoMzYiZhuKlList||[]).length)),cf];return JSON.stringify(j)}catch(e){return raw}},configurable:true})}return origOpen.apply(this,arguments)}}window.__psInjectOn=true;return 'shim-on'})()",
+      "as": "shim"
+    },
+    {
+      "name": "点击底部打印按钮",
+      "evalJs": "(()=>{const btns=Array.from(document.querySelectorAll('button,.df-button')).filter(b=>b.offsetParent!==null&&(b.innerText||'').trim()==='打印');if(!btns.length)return 'no-print-btn';btns[0].click();return 'clicked:'+btns.length})()",
+      "as": "openDialog",
+      "postWaitMs": 4000
+    },
+    {
+      "name": "等皮试单页签出现",
+      "waitText": "皮试单",
+      "timeoutMs": 15000
+    },
+    {
+      "name": "读取左侧菜单",
+      "evalJs": "(()=>{const items=Array.from(document.querySelectorAll('.layout-left li, .df-layout li')).filter(e=>e.offsetParent!==null).map(e=>(e.innerText||'').replace(/\\s+/g,'').trim()).filter(Boolean);return JSON.stringify({items})})()",
+      "as": "menu"
+    },
+    {
+      "name": "点击皮试单页签",
+      "evalClickText": "皮试单",
+      "postWaitMs": 3500
+    },
+    {
+      "name": "读取皮试单表格",
+      "evalJs": "(()=>{const headers=Array.from(document.querySelectorAll('.dx-header-row td')).filter(e=>e.offsetParent!==null).map(e=>(e.innerText||'').trim()).filter(Boolean);const rows=Array.from(document.querySelectorAll('.dx-data-row')).filter(r=>r.offsetParent!==null).map(r=>(r.innerText||'').replace(/\\s+/g,' ').trim());const checks=Array.from(document.querySelectorAll('.df-checkbox,.el-checkbox')).filter(e=>e.offsetParent!==null&&['未打印','已打印'].includes((e.innerText||'').trim())).map(e=>(e.innerText||'').trim());return JSON.stringify({headers,rows,checks})})()",
+      "as": "psdTable"
+    },
+    {
+      "name": "截图皮试单页签",
+      "screenshot": "pishidan-tab"
+    },
+    {
+      "name": "点击输液单页签",
+      "evalClickText": "输液单",
+      "postWaitMs": 3500
+    },
+    {
+      "name": "读取输液单表格",
+      "evalJs": "(()=>{const rows=Array.from(document.querySelectorAll('.dx-data-row')).filter(r=>r.offsetParent!==null).map(r=>(r.innerText||'').replace(/\\s+/g,' ').trim());return JSON.stringify({rows})})()",
+      "as": "sydTable"
+    },
+    {
+      "name": "截图输液单页签",
+      "screenshot": "shuyedan-tab"
+    },
+    {
+      "name": "回到皮试单并勾选行",
+      "evalClickText": "皮试单",
+      "postWaitMs": 2500
+    },
+    {
+      "name": "点击弹窗打印按钮",
+      "evalJs": "(()=>{const dlgs=Array.from(document.querySelectorAll('.df-dialog__wrapper,.el-dialog__wrapper')).filter(w=>{const st=getComputedStyle(w);return st.display!=='none'&&st.visibility!=='hidden'&&(w.innerText||'').includes('皮试单')});if(!dlgs.length)return 'no-dialog';const dlg=dlgs[dlgs.length-1];const btns=Array.from(dlg.querySelectorAll('button')).filter(b=>{const st=getComputedStyle(b);return st.display!=='none'&&(b.innerText||'').trim()==='打印'&&b.offsetParent!==null});if(!btns.length)return 'no-btn';btns[btns.length-1].click();return 'print-clicked'})()",
+      "as": "printClick",
+      "postWaitMs": 5000
+    },
+    {
+      "name": "收集打印结果证据",
+      "evalJs": "(()=>{const msgs=Array.from(document.querySelectorAll('.df-message,.el-message,.df-message__content,.el-message__content')).filter(e=>e.offsetParent!==null).map(e=>(e.innerText||'').trim()).filter(Boolean);const alerts=Array.from(document.querySelectorAll('.df-message-box,.el-message-box')).filter(e=>e.offsetParent!==null).map(e=>(e.innerText||'').replace(/\\s+/g,' ').slice(0,200));return JSON.stringify({msgs,alerts,net:window.__netCap.slice(-5)})})()",
+      "as": "printOutcome"
+    },
+    {
+      "name": "截图打印点击后",
+      "screenshot": "after-print-click"
+    }
+  ]
+}

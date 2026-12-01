@@ -1,0 +1,12 @@
+{
+  "environment": "本地15.3预发布环境",
+  "baseUrl": "http://192.168.1.10:5188",
+  "jenkinsBaseUrl": "http://192.168.1.10:8081",
+  "branch": "release_2.15.3_250515",
+  "uploadDir": "/root/DFHIS/HIS更新/测试中版本/",
+  "artifactUrl": "sftp://192.168.1.10/root/DFHIS/HIS更新/测试中版本/",
+  "opsBaseUrl": "http://192.168.199.100:10081/",
+  "opsDownloadPageUrl": "http://192.168.199.100:10081/#/ops/remote-app",
+  "opsReleasePageUrl": "http://192.168.199.100:10081/#/ops/release/app",
+  "credentialRelativePath": ".agents/credentials/his-local-15-3-preprod.dpapi"
+}

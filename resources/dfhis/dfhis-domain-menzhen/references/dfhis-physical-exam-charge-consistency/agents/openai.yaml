@@ -1,0 +1,4 @@
+interface:
+  display_name: "DFHIS 门诊体检收费一致性"
+  short_description: "防止体检预结算和结算重复收费"
+  default_prompt: "使用 $dfhis-physical-exam-charge-consistency 评审或修复门诊体检费用的重复收费和状态一致性问题。"

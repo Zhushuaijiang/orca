@@ -22,11 +22,8 @@ function run(argv, options) {
 
 async function git(repo, args, summary) {
   const result = await run(['git', ...args], { cwd: repo, env: process.env })
-  if (result.code !== 0) {
-    throw new Error(
-      `${summary} failed (git ${args.join(' ')}): ${result.stderr.trim() || result.error || `exit ${result.code}`}`
-    )
-  }
+  if (result.code !== 0)
+    {throw new Error(`${summary} failed (git ${args.join(' ')}): ${result.stderr.trim() || result.error || `exit ${result.code}`}`)}
   return result.stdout.trim()
 }
 
@@ -36,21 +33,15 @@ async function remoteBranches(repo) {
     ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/remotes/origin'],
     'Listing remote branches'
   )
-  return output
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
+  return output.split('\n').map((line) => line.trim()).filter(Boolean)
 }
 
 async function resolveRcBranch(repo, options) {
   const remotes = await remoteBranches(repo)
   if (options.rcBranch) {
-    const wanted = options.rcBranch.startsWith('origin/')
-      ? options.rcBranch
-      : `origin/${options.rcBranch}`
-    if (!remotes.includes(wanted)) {
-      throw new Error(`RC branch ${wanted} does not exist on origin after fetch.`)
-    }
+    const wanted = options.rcBranch.startsWith('origin/') ? options.rcBranch : `origin/${options.rcBranch}`
+    if (!remotes.includes(wanted))
+      {throw new Error(`RC branch ${wanted} does not exist on origin after fetch.`)}
     return wanted
   }
   const pattern = new RegExp(options.rcBranchPattern ?? DEFAULT_RC_BRANCH_PATTERN, 'i')
@@ -58,18 +49,13 @@ async function resolveRcBranch(repo, options) {
   const match = remotes.find(
     (name) => pattern.test(name) && !/^origin\/rc-verify\//i.test(name) && name !== 'origin/HEAD'
   )
-  if (!match) {
-    throw new Error(
-      `No RC branch on origin matches /${options.rcBranchPattern ?? DEFAULT_RC_BRANCH_PATTERN}/i.`
-    )
-  }
+  if (!match)
+    {throw new Error(`No RC branch on origin matches /${options.rcBranchPattern ?? DEFAULT_RC_BRANCH_PATTERN}/i.`)}
   return match
 }
 
 async function assertNotMainWorktree(repo, options) {
-  if (options.allowMainWorktreeMerge === true) {
-    return
-  }
+  if (options.allowMainWorktreeMerge === true) {return}
   const gitDir = await git(repo, ['rev-parse', '--git-dir'], 'Resolving git dir')
   const commonDir = await git(repo, ['rev-parse', '--git-common-dir'], 'Resolving git common dir')
   if (path.resolve(repo, gitDir) === path.resolve(repo, commonDir)) {
@@ -80,55 +66,35 @@ async function assertNotMainWorktree(repo, options) {
 }
 
 export async function runRcMerge(context) {
-  const workItem = String(context.options.workItem ?? '')
-    .trim()
-    .toUpperCase()
-  if (!/^DFHIS-\d+$/.test(workItem)) {
-    throw new Error('rc-merge requires --work-item DFHIS-<number>.')
-  }
+  const workItem = String(context.options.workItem ?? '').trim().toUpperCase()
+  if (!/^DFHIS-\d+$/.test(workItem))
+    {throw new Error('rc-merge requires --work-item DFHIS-<number>.')}
   const repo = context.repo
   const sourceBranch = context.options.sourceBranch ?? context.run.sourceBranch
-  if (!sourceBranch) {
-    throw new Error(
-      'rc-merge requires --source-branch when the run was created on a detached HEAD.'
-    )
-  }
+  if (!sourceBranch)
+    {throw new Error('rc-merge requires --source-branch when the run was created on a detached HEAD.')}
   await assertNotMainWorktree(repo, context.options)
   await git(repo, ['fetch', 'origin', '--prune'], 'Fetching origin')
   const rcBranch = await resolveRcBranch(repo, context.options)
   const integrationBranch = `rc-verify/${workItem}`
-  await git(
-    repo,
-    ['checkout', '-B', integrationBranch, rcBranch],
-    'Checking out RC integration branch'
-  )
+  await git(repo, ['checkout', '-B', integrationBranch, rcBranch], 'Checking out RC integration branch')
   // The checkout already moved HEAD; keep the persisted identity in sync so a later resume matches.
   context.run.repositoryHead = await git(repo, ['rev-parse', 'HEAD'], 'Reading RC tip')
   await context.persist()
-  const merge = await run(['git', 'merge', '--no-ff', sourceBranch], {
-    cwd: repo,
-    env: process.env
-  })
+  const merge = await run(['git', 'merge', '--no-ff', sourceBranch], { cwd: repo, env: process.env })
   if (merge.code !== 0) {
     const conflicts = await run(['git', 'diff', '--name-only', '--diff-filter=U'], {
       cwd: repo,
       env: process.env
     })
     await run(['git', 'merge', '--abort'], { cwd: repo, env: process.env })
-    const files = conflicts.stdout
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
+    const files = conflicts.stdout.split('\n').map((line) => line.trim()).filter(Boolean)
     throw new Error(
       `Merging ${sourceBranch} into ${rcBranch} conflicted in ${files.length} file(s): ${files.join(', ') || 'unknown'}. Merge aborted; fix the conflict and resume.`
     )
   }
   const mergedHead = await git(repo, ['rev-parse', 'HEAD'], 'Reading merged HEAD')
-  await git(
-    repo,
-    ['push', '--force-with-lease', 'origin', integrationBranch],
-    'Pushing RC integration branch'
-  )
+  await git(repo, ['push', '--force-with-lease', 'origin', integrationBranch], 'Pushing RC integration branch')
   context.run.repositoryHead = mergedHead
   await context.persist()
   return { rcBranch, sourceBranch, integrationBranch, mergedHead }

@@ -33,8 +33,17 @@ export async function triggerAndWaitForJenkins(config, variables, options = {}) 
   const headers = { authorization: basicAuth(user, token) }
   let crumbHeaders = {}
   try {
-    const crumb = await jsonFetch(`${baseUrl}/crumbIssuer/api/json`, { headers })
-    crumbHeaders = { [crumb.crumbRequestField]: crumb.crumb }
+    const crumbResponse = await fetch(`${baseUrl}/crumbIssuer/api/json`, { headers })
+    if (crumbResponse.ok) {
+      const crumb = await crumbResponse.json()
+      crumbHeaders = { [crumb.crumbRequestField]: crumb.crumb }
+      // The default crumb issuer binds the crumb to the web session: POSTing the crumb
+      // header alone still returns 403. Replay the session cookie captured from the
+      // crumb response on the trigger POST (2026-11-09 proven on 152 Jenkins, 403 -> 201).
+      const cookies = crumbResponse.headers.getSetCookie?.() ?? []
+      const cookie = cookies.map((c) => c.split(';')[0]).join('; ')
+      if (cookie) {crumbHeaders.cookie = cookie}
+    }
   } catch {
     crumbHeaders = {}
   }

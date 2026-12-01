@@ -1,4 +1,4 @@
-import { realpath } from 'node:fs/promises'
+import { lstat, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import {
   getBundledSkillPackPath,
@@ -28,6 +28,14 @@ async function installedSkillHash(
   definition: BundledSkillPackDefinition,
   skillDirectory: string
 ): Promise<string | null> {
+  try {
+    const stat = await lstat(skillDirectory)
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      return null
+    }
+  } catch {
+    return null
+  }
   if (!(await pathExists(path.join(skillDirectory, 'SKILL.md')))) {
     return null
   }

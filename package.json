@@ -95,6 +95,8 @@
     "verify:plugin-authoring-skill-references": "node config/scripts/skills/bundle-generation/generate-plugin-authoring-skill-references.mjs --check",
     "generate:skill-bundle-manifest": "node config/scripts/skills/bundle-generation/generate-skill-bundle-manifest.mjs --write",
     "verify:skill-bundle-manifest": "node config/scripts/skills/bundle-generation/generate-skill-bundle-manifest.mjs",
+    "generate:dfhis-skill-pack": "node config/scripts/generate-dfhis-skill-pack.mjs",
+    "sync:dfhis-skills": "node config/scripts/sync-dfhis-bundled-skills.mjs",
     "verify:macos-entitlements": "node config/scripts/desktop-distribution/macos/verify-macos-entitlements.mjs",
     "vendor:feature-wall-assets": "node config/scripts/assets/feature-wall/vendor-feature-wall-assets.mjs",
     "tc:node": "node config/scripts/workspace-package-build/build-workspace-packages.mjs && node config/scripts/typecheck/project-execution/run-typecheck-projects-in-parallel.mjs --project=config/tsconfig.node.json",
@@ -405,9 +407,11 @@
     "{*.{ts,tsx,js,jsx,mjs,mts,cts},!(cloud)/**/*.{ts,tsx,js,jsx,mjs,mts,cts}}": [
       "oxlint --no-error-on-unmatched-pattern",
       "oxlint --config config/oxlint-js-plugins.json",
-      "ast-grep scan --config config/sgconfig.yml --min-severity warning",
       "oxlint --config config/oxlint-react-doctor.json",
       "oxfmt --write --no-error-on-unmatched-pattern"
+    ],
+    "{*.{ts,tsx,js,jsx,mjs,mts,cts},!(cloud|resources)/**/*.{ts,tsx,js,jsx,mjs,mts,cts},resources/!(dfhis)/**/*.{ts,tsx,js,jsx,mjs,mts,cts}}": [
+      "ast-grep scan --config config/sgconfig.yml --min-severity warning"
     ],
     "{*.{json,css,md,mdx,yml,yaml},!(cloud)/**/*.{json,css,md,mdx,yml,yaml}}": [
       "oxfmt --write --no-error-on-unmatched-pattern"

@@ -198,7 +198,15 @@ def safe_extract(archive: Path, destination: Path) -> None:
             target = (destination / member.name).resolve()
             if destination_root not in target.parents and target != destination_root:
                 raise CommandFailed(f"unsafe archive member: {member.name}")
-        bundle.extractall(destination, filter="data")
+            # tarfile 的 filter="data" 只允许普通文件与目录；在旧版本 Python 上要自己挡掉
+            # 符号链接/设备文件等（否则 filter 参数不存在时会退化成不校验）
+            if not (member.isfile() or member.isdir()):
+                raise CommandFailed(f"unsafe archive member type: {member.name}")
+        try:
+            bundle.extractall(destination, filter="data")
+        except TypeError:
+            # filter 参数需要 Python 3.12+；旧版本上上面的手工校验已覆盖同样的安全检查
+            bundle.extractall(destination)
 
 
 def redact(output: bytes) -> bytes:

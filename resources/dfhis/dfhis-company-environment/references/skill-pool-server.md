@@ -8,6 +8,8 @@
 - 现象：`nc` 显示 22/18800 端口可连接，但 SSH 在服务端 banner 前报 `kex_exchange_identification: Connection closed`，HTTP 报 `ERR_EMPTY_RESPONSE`；`route -n get 192.168.1.10` 显示流量走 Shadowrocket 的 `utun`（常见地址 `198.18.0.1`）。
 - 根因：TUN 接管了公司内网 `192.168.1.10`，TCP 握手成功不代表请求到达真实服务器。
 - 正确做法：先用 `ifconfig` 找到公司 Wi-Fi 的真实接口/IP，再绑定该接口访问，例如 `ssh -b <公司Wi-Fi-IP> root@192.168.1.10`、`curl --interface <Wi-Fi接口> --noproxy '*' http://192.168.1.10:18800/...`。接口名和 IP 不得写死；2026-09-20 现场为 `en1 / 192.168.200.178`。
+- Git/SSH 补充（2026-11-23 DFHIS-33291 实证）：仅 `ssh -b <源IP>` 仍可能继续命中 fake-ip 并被关闭。macOS 自带 `nc` 不支持 `--interface`，要用 `--apple-boundif` 指定物理接口；先以 `nc --apple-boundif en1 -vz gitlab.df-mic.com 22` 验证握手，再用 `GIT_SSH_COMMAND="ssh -o ProxyCommand='nc --apple-boundif en1 %h %p'" git push ...`。该方式只改当前进程路径，不改系统路由或代理；接口名按 `ipconfig getifaddr en0..en5` 现场选择，不得把 en1 当固定默认值。
+- Git/SSH 另一解（2026-11-23 DFHIS-33154 实证，证据为会话自记）：`export GIT_SSH_COMMAND='ssh -o HostName=<gitlab 真实内网 IP> -o ConnectTimeout=15'`——主机名不变（known_hosts 校验照常通过），只把连接地址换成 `/etc/hosts` 或公司 DNS 给出的真实地址（现场为 `192.168.1.206`，按现场取值不写死），不必选物理接口，push/ls-remote 一次成功。是否命中 fake-ip 用 `dscacheutil -q host -a name gitlab.df-mic.com` 判断（解析到 `198.18.x` 即是）；`ssh -T` 可能恰好走真实地址，不能当反证。叠加因素：Claude Code 沙箱本身拦 22 端口，同样报 `Connection closed by 198.18.0.x port 22`；两因同时出现时先在非沙箱执行，仍断再处理 fake-ip。
 - 验收：18800 应返回 Waitress/Flask 的正常 HTTP 响应（未认证页面通常 302 到 `/login`），SSH 应能完成握手并执行只读命令。
 
 ## 定时专家运行器门禁（2026-09-20）
@@ -45,13 +47,13 @@
 
 ## HIS 智能体数据库
 
-| 配置项          | 值                                                     |
-| --------------- | ------------------------------------------------------ |
+| 配置项 | 值 |
+| --- | --- |
 | PostgreSQL JDBC | `jdbc:postgresql://192.168.1.10:5432/dfhis_bot_direct` |
-| 数据库          | `dfhis_bot_direct`                                     |
-| 用户名          | `dfhis_bot_direct`                                     |
-| 密码            | 从正在运行的服务进程环境读取；文档不留明文             |
-| 业务时区        | `Asia/Shanghai`                                        |
+| 数据库 | `dfhis_bot_direct` |
+| 用户名 | `dfhis_bot_direct` |
+| 密码 | 从正在运行的服务进程环境读取；文档不留明文 |
+| 业务时区 | `Asia/Shanghai` |
 
 查询时优先 SSH 到 `root@192.168.1.10`，从正在运行的
 `hermes-bot-manager.service` 进程环境中读取 `BOT_MANAGER_DATABASE_URL` 并仅在

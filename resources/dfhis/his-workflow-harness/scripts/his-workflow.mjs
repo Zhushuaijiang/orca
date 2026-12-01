@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { triggerAndWaitForJenkins } from './his-jenkins-client.mjs'
 import { runDfHisUiSandboxGate } from './dfhis-ui-sandbox-gate.mjs'
 import { detectVerifyCommands, resolveProjectRuntime } from './his-project-runtime.mjs'
@@ -20,6 +21,22 @@ import {
   saveWorkflowRun,
   workflowStage
 } from './his-workflow-run-state.mjs'
+import {
+  applyParamSpecs,
+  createNetRedisAdapter,
+  createPostgresAdapter,
+  inspectParameter,
+  loadParameterFamilies,
+  parseParamSpecs,
+  resolveEnvironmentConnection,
+  restoreParamSnapshot,
+  selftest as paramConsistencySelftest,
+  verifyParameterState
+} from '../../dfhis-company-environment/scripts/his-param-consistency.mjs'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+const DEFAULT_BUNDLED_CATALOG = path.resolve(__dirname, '../references/company-environments.json')
 
 const READ_ONLY_SQL_START = /^(?:\s|--[^\n]*\n)*(select|with|show|describe|explain)\b/i
 const SQL_MUTATION =
@@ -30,7 +47,19 @@ function isReadOnlySql(sql) {
 }
 
 function parseArgs(argv) {
-  const options = { _: [] }
+  const options = { _: [], param: [], sqlFile: [] }
+  const booleanFlags = new Set([
+    'json',
+    'allowMutations',
+    'allowUiMutations',
+    'allowParamInsert',
+    'forceScope',
+    'requireApiVerify',
+    'resume',
+    'allowUnverifiedJenkinsBranch',
+    'changedOnly',
+    'releaseFile'
+  ])
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index]
     if (!value.startsWith('--')) {
@@ -38,17 +67,23 @@ function parseArgs(argv) {
       continue
     }
     const key = value.slice(2).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())
-    options[key] =
-      ['json', 'allowMutations', 'allowUiMutations', 'resume', 'allowUnverifiedJenkinsBranch'].includes(key)
-        ? true
-        : argv[++index]
+    if (booleanFlags.has(key)) {
+      options[key] = true
+    } else if (key === 'param') {
+      options.param.push(argv[++index])
+    } else if (key === 'sqlFile') {
+      options.sqlFile.push(argv[++index])
+    } else {
+      options[key] = argv[++index]
+    }
   }
   return options
 }
 
 function loadCatalog(filePath) {
-  if (!filePath) {return { schemaVersion: 1, services: {} }}
-  const catalog = JSON.parse(readFileSync(path.resolve(filePath), 'utf8'))
+  const target = filePath ?? (existsSync(DEFAULT_BUNDLED_CATALOG) ? DEFAULT_BUNDLED_CATALOG : null)
+  if (!target) {return { schemaVersion: 1, services: {} }}
+  const catalog = JSON.parse(readFileSync(path.resolve(target), 'utf8'))
   if (catalog?.schemaVersion !== 1 || !catalog.services || typeof catalog.services !== 'object') {
     throw new Error('HIS workflow catalog must use schemaVersion 1 and contain services.')
   }
@@ -120,7 +155,110 @@ function selectedEnv(runtime, environment) {
 }
 
 function uiReviewScriptPath() {
-  return path.resolve(import.meta.dirname, '../../ui-spec-review/scripts/ui-spec-review.mjs')
+  return path.resolve(__dirname, '../../ui-spec-review/scripts/ui-spec-review.mjs')
+}
+
+function paramConsistencyScriptPath() {
+  return path.resolve(__dirname, '../../dfhis-company-environment/scripts/his-param-consistency.mjs')
+}
+
+function dataChangeCheckerScriptPath() {
+  return path.resolve(__dirname, '../../dfhis-data-change-sql/scripts/check_data_change.py')
+}
+
+async function collectRequirementSqlFiles(context) {
+  const found = new Set()
+  for (const explicitFile of context.options.sqlFile ?? []) {
+    if (explicitFile) {
+      found.add(path.resolve(explicitFile))
+    }
+  }
+  const reqDir = context.options.requirementDir ?? process.env.YUNXIAO_REQUIREMENT_DIR
+  if (reqDir) {
+    const sqlDir = path.join(path.resolve(reqDir), 'sql')
+    if (existsSync(sqlDir)) {
+      for (const entry of readdirSync(sqlDir, { withFileTypes: true })) {
+        if (entry.isFile() && entry.name.toLowerCase().endsWith('.sql')) {
+          found.add(path.join(sqlDir, entry.name))
+        }
+      }
+    }
+  }
+  if (existsSync(context.repo)) {
+    const st = await runCommand(['git', 'status', '--porcelain', '--untracked-files=all'], {
+      cwd: context.repo,
+      env: process.env,
+      capture: true
+    })
+    if (st.ok) {
+      for (const rawLine of st.stdout.split(/\r?\n/)) {
+        if (rawLine.length < 4) {continue}
+        const statusCode = rawLine.slice(0, 2)
+        if (statusCode.includes('D')) {continue}
+        let relPath = rawLine.slice(3).trim()
+        if (relPath.includes(' -> ')) {relPath = relPath.split(' -> ').pop().trim()}
+        relPath = relPath.replace(/^"|"$/g, '')
+        if (relPath.toLowerCase().endsWith('.sql')) {
+          const abs = path.resolve(context.repo, relPath)
+          if (existsSync(abs)) {found.add(abs)}
+        }
+      }
+    }
+    const branch = await gitBranch(context.repo)
+    if (/^(?:feature|hotfix)-/i.test(branch)) {
+      const committed = await runCommand(
+        ['git', 'show', '--pretty=', '--name-only', '--diff-filter=AM', 'HEAD'],
+        { cwd: context.repo, env: process.env, capture: true }
+      )
+      if (committed.ok) {
+        for (const relPath of committed.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
+          if (relPath.toLowerCase().endsWith('.sql')) {
+            const abs = path.resolve(context.repo, relPath)
+            if (existsSync(abs)) {found.add(abs)}
+          }
+        }
+      }
+    }
+  }
+  return [...found].sort()
+}
+
+async function runSqlReleaseGate(context, { requireAtLeastOne = false } = {}) {
+  const files = await collectRequirementSqlFiles(context)
+  if (files.length === 0) {
+    if (requireAtLeastOne) {
+      throw new Error(
+        'sql-gate found no .sql files; pass --sql-file <path>, --requirement-dir <dir>, or run in a worktree with modified .sql files.'
+      )
+    }
+    return []
+  }
+  const checker = dataChangeCheckerScriptPath()
+  if (!existsSync(checker)) {
+    throw new Error(`SQL release rules gate script is missing: ${checker}`)
+  }
+  const argv = ['python3', '-I', checker]
+  if (context.options.releaseFile) {argv.push('--release-file')}
+  for (const f of files) {
+    argv.push('--file', f)
+  }
+  const res = await runCommand(argv, { cwd: context.repo, env: process.env, capture: true })
+  if (!res.ok) {
+    const detail = (res.stdout || res.stderr || res.error || `exit ${res.code}`).trim()
+    throw new Error(
+      `SQL release rules gate (sql-release-developer-rules.md 1.1~6.4) blocked: ${detail}`
+    )
+  }
+  context.sqlGateCheckedFiles = files
+  return [
+    evidence(
+      'database',
+      'pass',
+      `SQL release rules gate (1.1~6.4) passed (${files.length} SQL file(s): ${files.map((f) => path.basename(f)).join(', ')}).`,
+      commandText(argv),
+      files[0]
+    )
+  ]
 }
 
 function evidence(type, result, summary, command = null, artifactPath = null) {
@@ -201,10 +339,10 @@ async function doctor(context) {
 }
 
 async function verify(context) {
+  const results = await runSqlReleaseGate(context)
   const commands =
     context.service?.verifyCommands ?? detectVerifyCommands(context.repo, context.runtime)
   if (commands.length === 0) {throw new Error('No verification command was detected or configured.')}
-  const results = []
   for (const argv of commands) {
     const command = commandText(argv)
     const type = /\b(?:e2e|playwright|cypress|cy:run|test:e2e|test:playwright|screenshot|visual)\b/i.test(command)
@@ -339,6 +477,7 @@ async function databaseCommand(check, environment, repo) {
 
 async function jenkins(context) {
   if (!context.allowMutations) {throw new Error('Jenkins triggering requires --allow-mutations.')}
+  const sqlEvidence = context.sqlGateCheckedFiles ? [] : await runSqlReleaseGate(context)
   const config = {
     ...context.environment?.jenkins,
     ...context.service?.jenkins,
@@ -375,17 +514,20 @@ async function jenkins(context) {
     }
   )
   return [
+    ...sqlEvidence,
     evidence('jenkins', 'pass', `Jenkins ${config.job} #${build.number} succeeded.`, build.url)
   ]
 }
 
 async function deploy(context) {
   if (!context.allowMutations) {throw new Error('Deployment requires --allow-mutations.')}
+  const sqlEvidence = context.sqlGateCheckedFiles ? [] : await runSqlReleaseGate(context)
   const argv = context.service?.deployCommand
   if (!Array.isArray(argv) || argv.length === 0) {
     if (context.service?.jenkins?.performsDeployment) {
       const buildUrl = workflowStage(context.run, 'jenkins').external?.buildUrl ?? null
       return [
+        ...sqlEvidence,
         evidence(
           'deployment',
           'pass',
@@ -397,6 +539,7 @@ async function deploy(context) {
     throw new Error('No deployment command is configured for this service.')
   }
   return [
+    ...sqlEvidence,
     await commandEvidence(
       argv,
       context.repo,
@@ -470,9 +613,191 @@ async function smoke(context) {
   return results
 }
 
+function buildParamContext(context) {
+  const familiesConfig = loadParameterFamilies(context.options.familiesFile)
+  const envVars = selectedEnv(context.runtime, context.environment)
+  const conn = resolveEnvironmentConnection(
+    {
+      ...context.options,
+      environment: context.environment?.id ?? context.options.environment,
+      catalog: context.options.catalog ?? process.env.HIS_WORKFLOW_CATALOG
+    },
+    envVars
+  )
+  const dbAdapter = createPostgresAdapter(conn.pgConfig)
+  const redisAdapter = createNetRedisAdapter(conn.redisConfig)
+  const specs = parseParamSpecs({
+    ...context.options,
+    specFile: context.options.paramSpecFile ?? context.options.specFile,
+    family: context.options.paramFamily ?? context.options.family,
+    allowInsert: Boolean(context.options.allowParamInsert ?? context.options.allowInsert)
+  })
+  const snapshotFile = path.resolve(
+    context.options.paramSnapshotFile ??
+      context.options.snapshotFile ??
+      path.join(path.dirname(context.statePath), 'param-snapshot.json')
+  )
+  return { familiesConfig, conn, dbAdapter, redisAdapter, specs, snapshotFile }
+}
+
+async function paramInspect(context) {
+  const { familiesConfig, conn, dbAdapter, redisAdapter, specs } = buildParamContext(context)
+  if (specs.length === 0) {
+    throw new Error('param-inspect requires at least one --param <canShuId> or --param-spec-file.')
+  }
+  const results = []
+  for (const spec of specs) {
+    const info = await inspectParameter({
+      familyId: spec.family,
+      familiesConfig,
+      spec,
+      dbAdapter,
+      redisAdapter,
+      apiBaseUrl: conn.apiBaseUrl,
+      authToken: conn.authToken
+    })
+    results.push(
+      evidence(
+        'database',
+        'pass',
+        `Parameter inspected: ${spec.key} (scope=${info.requestedScope} -> ${info.resolvedScope ?? 'none'}, db=${JSON.stringify(info.effectiveDbValue)}, redisKeys=${info.redisKeys.join(',')}).`,
+        `his-param-consistency.mjs inspect --param ${spec.key}`
+      )
+    )
+  }
+  return results
+}
+
+async function paramVerify(context) {
+  const { familiesConfig, conn, dbAdapter, redisAdapter, specs } = buildParamContext(context)
+  if (specs.length === 0) {
+    throw new Error('param-verify requires at least one --param <canShuId>=<expectedValue> or --param-spec-file.')
+  }
+  const results = []
+  for (const spec of specs) {
+    const check = await verifyParameterState({
+      familyId: spec.family,
+      familiesConfig,
+      spec,
+      dbAdapter,
+      redisAdapter,
+      apiBaseUrl: conn.apiBaseUrl,
+      authToken: conn.authToken,
+      requireApiVerify: Boolean(context.options.requireApiVerify)
+    })
+    if (!check.ok) {
+      throw new Error(`Parameter consistency check failed for ${spec.key}: ${check.mismatches.join('; ')}`)
+    }
+    results.push(
+      evidence(
+        'database',
+        'pass',
+        `Parameter verified consistent (DB + Redis cache): ${spec.key}=${JSON.stringify(spec.value)} (scope=${spec.scope}).`,
+        `his-param-consistency.mjs verify --param ${spec.key}=${spec.value}`
+      )
+    )
+  }
+  return results
+}
+
+async function paramPrepare(context) {
+  if (!context.allowMutations) {
+    throw new Error('Parameter switching (param-prepare / param-apply) requires --allow-mutations.')
+  }
+  const { familiesConfig, conn, dbAdapter, redisAdapter, specs, snapshotFile } =
+    buildParamContext(context)
+  if (specs.length === 0) {
+    throw new Error('param-prepare requires at least one --param <canShuId>=<value> or --param-spec-file.')
+  }
+  const res = await applyParamSpecs({
+    specs,
+    familiesConfig,
+    dbAdapter,
+    redisAdapter,
+    snapshotFile,
+    environmentId: conn.environmentId,
+    allowInsert: Boolean(context.options.allowParamInsert ?? context.options.allowInsert),
+    apiBaseUrl: conn.apiBaseUrl,
+    authToken: conn.authToken,
+    requireApiVerify: Boolean(context.options.requireApiVerify)
+  })
+  context.paramSnapshotFile = res.snapshotFile
+  context.paramRestored = false
+  return res.applied.map((item) =>
+    evidence(
+      'database',
+      'pass',
+      `Parameter switched & cache evicted/verified: ${item.key} (scope=${item.requestedScope}->${item.mutatedScope}) ${JSON.stringify(item.beforeValue)} -> ${JSON.stringify(item.afterValue)} [redis DEL ${item.redisKeysEvicted.join(',')}].`,
+      `his-param-consistency.mjs apply --param ${item.requestedScope}:${item.key}=${item.afterValue}`,
+      res.snapshotFile
+    )
+  )
+}
+
+async function paramRestore(context) {
+  if (!context.allowMutations) {
+    throw new Error('Parameter restore requires --allow-mutations.')
+  }
+  const { familiesConfig, conn, dbAdapter, redisAdapter, snapshotFile } =
+    buildParamContext(context)
+  const targetSnapshot = context.paramSnapshotFile ?? snapshotFile
+  const res = await restoreParamSnapshot({
+    snapshotFile: targetSnapshot,
+    familiesConfig,
+    dbAdapter,
+    redisAdapter,
+    apiBaseUrl: conn.apiBaseUrl,
+    authToken: conn.authToken
+  })
+  context.paramRestored = true
+  return res.restored.map((item) =>
+    evidence(
+      'database',
+      'pass',
+      `Parameter restored from snapshot & cache evicted/verified: ${item.key} (scope=${item.requestedScope}) -> ${JSON.stringify(item.restoredEffectiveValue)} [redis DEL ${item.redisKeysEvicted.join(',')}].`,
+      `his-param-consistency.mjs restore --snapshot-file ${res.snapshotFile}`,
+      res.snapshotFile
+    )
+  )
+}
+
+async function ensureParamRestoredInFinally(context) {
+  if (!context.paramSnapshotFile || context.paramRestored) {
+    return
+  }
+  try {
+    const items = await paramRestore(context)
+    context.run.evidence.push(...items)
+    context.run.recovery.push({
+      stage: 'param-restore',
+      action: 'param-snapshot-restored-in-finally',
+      snapshotFile: context.paramSnapshotFile,
+      at: Date.now()
+    })
+    await context.persist()
+  } catch (restoreErr) {
+    const msg = restoreErr instanceof Error ? restoreErr.message : String(restoreErr)
+    context.run.recovery.push({
+      stage: 'param-restore',
+      action: 'param-snapshot-restore-failed',
+      snapshotFile: context.paramSnapshotFile,
+      cause: msg,
+      at: Date.now()
+    })
+    context.run.error = context.run.error
+      ? `${context.run.error}; param-restore failed: ${msg}`
+      : `param-restore failed: ${msg}`
+    context.run.status = 'failed'
+    await context.persist()
+  }
+}
+
 async function selftest() {
   if (parseArgs(['--allow-ui-mutations']).allowUiMutations !== true)
     {throw new Error('UI mutation authorization parsing failed.')}
+  const parsedParams = parseArgs(['--param', '040101:A=1', '--param', 'B=0'])
+  if (parsedParams.param.length !== 2)
+    {throw new Error('Repeated --param parsing failed.')}
   const runtime = resolveProjectRuntime(path.join(tmpdir(), 'df-web-example'))
   if (runtime.family !== 'his' || runtime.nodeMajor !== 18)
     {throw new Error('HIS runtime fallback failed.')}
@@ -502,7 +827,49 @@ async function selftest() {
     {throw new Error('Read-only SQL gate failed.')}
   if (!existsSync(uiReviewScriptPath()))
     {throw new Error('ui-spec-review scanner is missing from the skill pack.')}
-  return [evidence('command', 'pass', 'Harness runtime and read-only SQL gates passed.')]
+  if (!existsSync(paramConsistencyScriptPath()))
+    {throw new Error('dfhis-company-environment his-param-consistency.mjs is missing.')}
+  if (!existsSync(dataChangeCheckerScriptPath()))
+    {throw new Error('dfhis-data-change-sql check_data_change.py is missing.')}
+  const sqlSelf = await runCommand(
+    ['python3', '-I', dataChangeCheckerScriptPath(), 'selftest', '--json'],
+    { cwd: __dirname, env: process.env, capture: true }
+  )
+  if (!sqlSelf.ok) {
+    throw new Error(`SQL release gate selftest failed: ${sqlSelf.stderr || sqlSelf.stdout}`)
+  }
+  const sqlTmpDir = await mkdtemp(path.join(tmpdir(), 'df-sql-gate-'))
+  const badSqlFile = path.join(sqlTmpDir, 'bad.sql')
+  await writeFile(badSqlFile, 'ALTER TABLE zy_feiyong1 ADD COLUMN x smallint;\n')
+  let blockedAsExpected = false
+  try {
+    await runSqlReleaseGate(
+      { repo: sqlTmpDir, options: { sqlFile: [badSqlFile] } },
+      { requireAtLeastOne: true }
+    )
+  } catch (err) {
+    blockedAsExpected = String(err).includes('规则 5.3')
+  }
+  if (!blockedAsExpected) {
+    throw new Error('SQL release gate failed to block bare object SQL in selftest.')
+  }
+  const goodSqlFile = path.join(sqlTmpDir, '15.3_SP20__01__df_jj_zhuyuan.sql')
+  await writeFile(
+    goodSqlFile,
+    'ALTER TABLE df_jj_zhuyuan.zy_feiyong1 ADD COLUMN IF NOT EXISTS x smallint;\n'
+  )
+  await runSqlReleaseGate(
+    { repo: sqlTmpDir, options: { sqlFile: [goodSqlFile], releaseFile: true } },
+    { requireAtLeastOne: true }
+  )
+  await paramConsistencySelftest()
+  return [
+    evidence(
+      'command',
+      'pass',
+      'Harness runtime, read-only SQL gates, CloudHIS 1.1~6.4 SQL release gate, and dfhis-company-environment parameter consistency bridge passed.'
+    )
+  ]
 }
 
 async function writeReport(report, reportDirectory) {
@@ -532,6 +899,11 @@ async function writeReport(report, reportDirectory) {
 async function runStage(stage, context) {
   if (stage === 'intake') {return [evidence('runtime', 'pass', 'Repository intake completed.')]}
   if (stage === 'doctor') {return doctor(context)}
+  if (stage === 'param-inspect') {return paramInspect(context)}
+  if (stage === 'param-verify') {return paramVerify(context)}
+  if (stage === 'param-prepare' || stage === 'param-apply') {return paramPrepare(context)}
+  if (stage === 'param-restore') {return paramRestore(context)}
+  if (stage === 'sql-gate') {return runSqlReleaseGate(context, { requireAtLeastOne: true })}
   if (stage === 'verify') {return verify(context)}
   if (stage === 'ui-review') {return uiReview(context)}
   if (stage === 'ui-e2e-sandbox') {return uiE2eSandbox(context)}
@@ -541,6 +913,42 @@ async function runStage(stage, context) {
   if (stage === 'smoke') {return smoke(context)}
   if (stage === 'selftest') {return selftest()}
   throw new Error(`Unknown action: ${stage}`)
+}
+
+function buildWorkflowStages(action, options) {
+  const hasParamOverrides =
+    (Array.isArray(options.param) && options.param.length > 0) ||
+    Boolean(options.paramSpecFile ?? options.specFile)
+  const paramBefore = hasParamOverrides ? ['param-prepare'] : []
+  const paramAfter = hasParamOverrides ? ['param-restore'] : []
+
+  if (action === 'full') {
+    return [
+      'doctor',
+      ...paramBefore,
+      'verify',
+      ...(options.uiTestScript ? ['ui-e2e-sandbox'] : []),
+      'database',
+      ...paramAfter,
+      'jenkins',
+      'deploy',
+      'smoke'
+    ]
+  }
+  if (action === 'build') {
+    return [
+      'doctor',
+      ...paramBefore,
+      'verify',
+      ...(options.uiTestScript ? ['ui-e2e-sandbox'] : []),
+      ...paramAfter,
+      'jenkins'
+    ]
+  }
+  if ((action === 'verify' || action === 'ui-e2e-sandbox') && hasParamOverrides) {
+    return [...paramBefore, action, ...paramAfter]
+  }
+  return [action]
 }
 
 async function main() {
@@ -563,12 +971,7 @@ async function main() {
   const selectedService = selectService(catalog, options.service ?? resumedRun?.serviceId, repo)
   const environment = selectEnvironment(catalog, options.environment ?? resumedRun?.environmentId)
   const service = bindServiceEnvironment(selectedService, environment)
-  const stages =
-    action === 'full'
-      ? ['doctor', 'verify', ...(options.uiTestScript ? ['ui-e2e-sandbox'] : []), 'database', 'jenkins', 'deploy', 'smoke']
-      : action === 'build'
-        ? ['doctor', 'verify', ...(options.uiTestScript ? ['ui-e2e-sandbox'] : []), 'jenkins']
-        : [action]
+  const stages = buildWorkflowStages(action, options)
   const head = await gitHead(repo)
   const run =
     resumedRun ??
@@ -601,6 +1004,7 @@ async function main() {
     environment,
     options,
     run,
+    statePath,
     allowMutations: options.allowMutations === true,
     persist: () => saveWorkflowRun(statePath, run)
   }
@@ -614,6 +1018,8 @@ async function main() {
     run.status = 'failed'
     run.completedAt = Date.now()
     run.error = error instanceof Error ? error.message : String(error)
+  } finally {
+    await ensureParamRestoredInFinally(context)
   }
   run.ok = run.status === 'passed'
   run.artifacts = await writeReport(run, options.reportDir ?? path.dirname(statePath))

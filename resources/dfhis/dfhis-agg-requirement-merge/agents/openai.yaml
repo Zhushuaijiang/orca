@@ -1,0 +1,6 @@
+interface:
+  display_name: "agg 15.3 单需求合入"
+  short_description: "按来源服务、分支和需求编号向统一聚合服务移植代码并完成回归测试"
+  default_prompt: "使用 $dfhis-agg-requirement-merge，将我指定的agg服务、来源分支和需求变更合入agg-service的15.3分支并完成测试。"
+policy:
+  allow_implicit_invocation: true

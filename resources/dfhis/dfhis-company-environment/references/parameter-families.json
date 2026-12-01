@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "defaultFamily": "gy_canshu",
+  "families": {
+    "gy_canshu": {
+      "description": "HIS 全局/系统/应用参数表 (df_zhushuju.gy_canshu) + Redis GONGYONG:CANSHUXX (TTL=-1) + 前端 IndexedDB window.db.tb_canshu (10h)",
+      "schema": "df_zhushuju",
+      "table": "gy_canshu",
+      "primaryKeyColumn": "zhujianid",
+      "keyColumn": "canshuid",
+      "scopeColumn": "yingyongid",
+      "valueColumn": "canshuzhi",
+      "defaultScope": "00",
+      "fallbackStrategy": "app_prefix2_00",
+      "redis": {
+        "keyTemplate": "GONGYONG:CANSHUXX:${key}",
+        "evictionMode": "del_key",
+        "fieldFromScope": true,
+        "ttlSeconds": -1
+      },
+      "verifyApi": {
+        "path": "/gy-jichufw/canShuXxWh/getCanShuZhi",
+        "batchPath": "/gy-jichufw/canShuXxWh/getList",
+        "method": "POST",
+        "queryParams": {
+          "yingYongId": "${scope}",
+          "canShuId": "${key}",
+          "moRenZhi": "${defaultValue}"
+        },
+        "responsePath": "returnData"
+      },
+      "browserCache": {
+        "storage": "IndexedDB",
+        "table": "window.db.tb_canshu",
+        "ttlHours": 10,
+        "clearExpression": "window.db && window.db.tb_canshu && typeof window.db.tb_canshu.clear === 'function' ? window.db.tb_canshu.clear() : null",
+        "routePattern": "**/gy-jichufw/canShuXxWh/{getList,getCanShuZhi,getCacheList,getCacheCanShuZhi}*"
+      }
+    },
+    "gy_peizhixx": {
+      "description": "HIS 平台配置信息表 (df_zhushuju.gy_peizhixx)",
+      "schema": "df_zhushuju",
+      "table": "gy_peizhixx",
+      "primaryKeyColumn": "peizhiid",
+      "keyColumn": "peizhiid",
+      "scopeColumn": null,
+      "valueColumn": "peizhizhi",
+      "defaultScope": null,
+      "fallbackStrategy": "exact",
+      "redis": {
+        "keyTemplate": "GONGYONG:PEIZHIXX:${key}",
+        "evictionMode": "del_key",
+        "fieldFromScope": false,
+        "ttlSeconds": -1
+      }
+    },
+    "gz_guize": {
+      "description": "HIS/CDSS 规则启用与条件配置族 (df_zhushuju.gz_guize)，跨分类迁移与缓存重建见 dfhis-rule-cache-consistency",
+      "schema": "df_zhushuju",
+      "table": "gz_guize",
+      "primaryKeyColumn": "guizeid",
+      "keyColumn": "guizeid",
+      "scopeColumn": null,
+      "valueColumn": "qiyongbz",
+      "defaultScope": null,
+      "fallbackStrategy": "exact",
+      "redis": {
+        "keyTemplate": "GONGYONG:GUIZE:${key}",
+        "evictionMode": "del_key",
+        "fieldFromScope": false,
+        "ttlSeconds": -1
+      }
+    }
+  }
+}

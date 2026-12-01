@@ -1,0 +1,83 @@
+{
+ "workItem": "DFHIS-32802",
+ "env": "http://192.168.1.151:8015 (152 Jenkins build)",
+ "deployedConfig": {
+  "xiTongId": "04",
+  "xiTongMc": "df-web-menzhenysz",
+  "homePath": "/appHome",
+  "position": {
+   "need": true
+  },
+  "version": "2.0.1",
+  "date": "2026.10.19_16:18:52",
+  "branch": "RC_2.16.1_250514",
+  "commit": "517865bf8759bcf2b5ab1075c77f78e27aa6f682"
+ },
+ "loginUser": {
+  "yongHuId": "DBA",
+  "zhiGongXm": "CS系统管理员"
+ },
+ "pickedPatient": {
+  "jiuZhenId": "159381",
+  "jiuZhenKh": "114",
+  "xingMing": "陈富香",
+  "jiuZhenKsMc": "急诊科门诊",
+  "jiuZhenZt": 0,
+  "jiuZhenYsId": "113606",
+  "jiuZhenYsXm": "王娜",
+  "jieZhenSj": null
+ },
+ "trigger": "vm-doubleClick:doubleClick-called",
+ "urlAfterTrigger": "http://192.168.1.151:8015/apps/04/mz_159381/menZhenBl",
+ "anchorCallsKeyFields": [
+  {
+   "maoDianDm": "172",
+   "jiuZhenId": "159381",
+   "currentJiuZhenXx_jiuZhenYsId": null,
+   "currentJiuZhenXx_jiuZhenYsXm": null,
+   "patientInfo_dtoZjJiuZhenXx_jiuZhenYsId": "113606",
+   "patientInfo_dtoZjJiuZhenXx_jiuZhenYsXm": "王娜"
+  },
+  {
+   "maoDianDm": "1",
+   "jiuZhenId": "159381",
+   "currentJiuZhenXx_jiuZhenYsId": "DBA",
+   "currentJiuZhenXx_jiuZhenYsXm": "CS系统管理员",
+   "patientInfo_dtoZjJiuZhenXx_jiuZhenYsId": "DBA",
+   "patientInfo_dtoZjJiuZhenXx_jiuZhenYsXm": "CS系统管理员"
+  }
+ ],
+ "assertions": {
+  "loginUser": {
+   "yongHuId": "DBA",
+   "zhiGongXm": "CS系统管理员"
+  },
+  "pickedPatient": {
+   "jiuZhenId": "159381",
+   "jiuZhenKh": "114",
+   "xingMing": "陈富香",
+   "jiuZhenKsMc": "急诊科门诊",
+   "jiuZhenZt": 0,
+   "jiuZhenYsId": "113606",
+   "jiuZhenYsXm": "王娜",
+   "jieZhenSj": null
+  },
+  "dbJiuZhenYsIdBeforeJieZhen": "113606",
+  "foundJieZhenAnchorCall": true,
+  "anchorMaoDianDm": "1",
+  "anchorCurrentJiuZhenXx": {
+   "jiuZhenId": "159381",
+   "jiuZhenZt": 0,
+   "jiuZhenYsId": "DBA",
+   "jiuZhenYsXm": "CS系统管理员",
+   "jiuZhenKsMc": "急诊科门诊"
+  },
+  "anchorPatientInfoDto": {
+   "jiuZhenYsId": "DBA",
+   "jiuZhenYsXm": "CS系统管理员"
+  },
+  "anchorHasCurrentJiuZhenXx": true,
+  "pass": true
+ },
+ "pass": true
+}

@@ -11,7 +11,10 @@
         "PGPORT": "5000",
         "PGDATABASE": "df_his",
         "PGUSER": "df_zhushuju",
-        "PGPASSWORD": "hisdev@2024"
+        "PGPASSWORD": "hisdev@2024",
+        "REDIS_HOST": "192.168.1.54",
+        "REDIS_PORT": "6379",
+        "REDIS_PASSWORD": "cloudhis@2123"
       },
       "jenkins": {
         "baseUrl": "http://192.168.1.56:8080",
@@ -60,7 +63,10 @@
         "PGPORT": "5432",
         "PGDATABASE": "df_his",
         "PGUSER": "df_zhushuju",
-        "PGPASSWORD": "xjbnhtest@2024"
+        "PGPASSWORD": "xjbnhtest@2024",
+        "REDIS_HOST": "192.168.1.154",
+        "REDIS_PORT": "6379",
+        "REDIS_PASSWORD": "cloudhis@2123"
       },
       "jenkins": {
         "baseUrl": "http://192.168.1.150:8081",

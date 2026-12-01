@@ -60,9 +60,10 @@ For DFHIS qiankun frontends, do not conclude "the sub-app cannot render locally"
 Self-test screenshots are delivery evidence and must reach the work item:
 
 1. Copy final images to `{需求目录}/evidence/screenshots/` with DFHIS-id-prefixed descriptive names.
-2. Compress each image; the Yunxiao MCP rejects large request bodies with `HTTP 413 Payload Too Large`. Use `sips -Z 1100 -s format jpeg -s formatOptions 45 in.png --out out.jpg` (`-s pixelsWide` combined with `-s format` silently writes nothing).
+2. Compress each image; the Yunxiao MCP rejects large request bodies with `HTTP 413 Payload Too Large`. Use `sips -Z 1100 -s format jpeg -s formatOptions 45 in.png --out out.jpg` (`-s pixelsWide` combined with `-s format` silently writes nothing). When cropping an evidence region, do it in two passes: `sips -c H W --cropOffset Y X in.png --out /tmp/crop.png`, then the resize/format pass; combining crop with resize/format in one command produced wrong geometry and oversized output (2026-11-15).
 3. Upload with `scripts/upload_yunxiao_attachment.py --requirement-dir {需求目录} --file {image}`; it returns `attachmentId` and an `embedMarkdown` image link.
 4. Post a comment whose body embeds those `embedMarkdown` links via `scripts/comment_yunxiao.py`, so the images render inline on the work item, and record the attachment/comment ids in the handoff document.
+5. Full-resolution images and screen recordings: skip the JPEG downscale and post the original file to `POST https://openapi-rdc.aliyuncs.com/oapi/v1/projex/organizations/{orgId}/workitems/{workItemId}/attachments` with header `x-yunxiao-token` and multipart `file` (measured 2026-11-01: 7.37 MB mp4 accepted, id/size read back unchanged; ≤10 MB limit still applies). The 100 KB cap is an MCP-gateway body limit only.
 
 
 ## Authentication and environment evidence
@@ -71,6 +72,15 @@ Self-test screenshots are delivery evidence and must reach the work item:
 - Use approved environment references and read-only parameter/account checks to obtain credentials. Never guess, brute-force, scrape browser tokens, or write secrets into the repository.
 - If a tool is missing, use the repository-selected runtime, an installed browser, a temporary isolated database driver, or a test-only shim. Auxiliary shims cannot replace the real child mount or business workflow.
 - If three materially different safe approaches fail, stop with the exact blocker, evidence, and responsible owner/action. Do not repeat an unchanged deterministic command.
+
+## Defect not reproducible on the latest build
+
+When a reported defect cannot be reproduced on the build currently deployed in the feedback environment, do not invent a code fix. Close as `blocked` (owner `qa`) with a retest request:
+
+- Prove deployment identity before concluding: frontend package `Last-Modified` / `config.json` build stamp, CDN kernel bundle `Last-Modified` plus size/md5, and the reporter's session time (attachment timestamps, visit completion time). If the reporter's session predates the deployment — or the old bundle is no longer served — state that the two versions cannot be compared byte-for-byte.
+- Static proof alone is not enough: run the real UI path with instrumentation (wrap `scrollIntoView` / `focus` / `setSelection` / the suspect library entry in `addInitScript`, sample `scrollTop`, record call stacks) and report zero-call counts, stable scroll position and unchanged `activeElement` as evidence.
+- Add one discriminating control run (for example, fill the reportedly required-empty field, then repeat the action) so QA can separate "precondition missing" from "already fixed".
+- Closeout: keep the original work-item status, do not move to 开发测试, do not hand off to a developer, do not write structured completion fields. Post exactly one comment asking QA to retest on the latest build with the control run, record comment/attachment ids in the archive, and keep the contract `blocked`, owner `qa`.
 
 ## Closeout
 

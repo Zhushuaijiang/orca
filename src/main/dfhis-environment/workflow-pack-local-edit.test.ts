@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -189,5 +189,47 @@ describe('DFHIS workflow pack local edits', () => {
       existsSync(path.join(homeDirectory, '.agents', 'skills', 'dfhis-domain-menzhen', 'SKILL.md'))
     ).toBe(true)
     expect(messages.some((m) => m.includes('Pruned 1 retired skill(s)'))).toBe(true)
+  })
+
+  it('replaces colliding symlinks in agent skill homes instead of failing with EISDIR', async () => {
+    const homeDirectory = await createTemporaryDirectory()
+    const userDataDirectory = await createTemporaryDirectory()
+    const externalSkillDir = await createTemporaryDirectory()
+    process.env.ORCA_USER_DATA_PATH = userDataDirectory
+
+    await writeFile(
+      path.join(externalSkillDir, 'SKILL.md'),
+      '---\nname: qc-ai-199-preprod\n---\nlegacy symlinked copy\n',
+      'utf8'
+    )
+    const codexSkillsDir = path.join(homeDirectory, '.codex', 'skills')
+    const claudeSkillsDir = path.join(homeDirectory, '.claude', 'skills')
+    await mkdir(codexSkillsDir, { recursive: true })
+    await mkdir(claudeSkillsDir, { recursive: true })
+    await symlink(externalSkillDir, path.join(codexSkillsDir, 'qc-ai-199-preprod'))
+    await symlink(
+      path.join(externalSkillDir, 'missing-target'),
+      path.join(claudeSkillsDir, 'qc-ai-199-preprod')
+    )
+
+    const manifestPath = await writeRemoteSkillPackManifest(userDataDirectory, [
+      ...DFHIS_WORKFLOW_PACK_NAMES,
+      'qc-ai-199-preprod'
+    ])
+    await installRemoteDfHisWorkflowPack(manifestPath, homeDirectory)
+
+    const codexStat = await lstat(path.join(codexSkillsDir, 'qc-ai-199-preprod'))
+    const claudeStat = await lstat(path.join(claudeSkillsDir, 'qc-ai-199-preprod'))
+    expect(codexStat.isSymbolicLink()).toBe(false)
+    expect(codexStat.isDirectory()).toBe(true)
+    expect(claudeStat.isSymbolicLink()).toBe(false)
+    expect(claudeStat.isDirectory()).toBe(true)
+    await expect(
+      readFile(path.join(codexSkillsDir, 'qc-ai-199-preprod', 'SKILL.md'), 'utf8')
+    ).resolves.toContain('remote qc-ai-199-preprod skill')
+    // External symlink target itself must remain untouched
+    await expect(readFile(path.join(externalSkillDir, 'SKILL.md'), 'utf8')).resolves.toContain(
+      'legacy symlinked copy'
+    )
   })
 })

@@ -1,6 +1,6 @@
 ---
 name: ui-spec-review
-description: Review HIS frontend code (Vue/React/CSS/SCSS) against the 28 UI specifications — layout background #E9E9EC, 8px spacing, 4px radius, Dx tables, form grid 12px gutter, text color #1A1A1A, line height 22px/18px, button-group alignment, and modal 90%×80% sizing. Use as the UI gate for HIS frontend requirements before claiming completion, or when reviewing tables, forms, modals, colors, typography, buttons, or layout for compliance.
+description: "Review HIS frontend code (Vue/React/CSS/SCSS) against the 28 UI specifications — layout background #E9E9EC, 8px spacing, 4px radius, Dx tables, form grid 12px gutter, text color #1A1A1A, line height 22px/18px, button-group alignment, and modal 90%×80% sizing. Use as the UI gate for HIS frontend requirements before claiming completion, or when reviewing tables, forms, modals, colors, typography, buttons, or layout for compliance."
 ---
 
 # UI Specification Review (HIS 前端)
@@ -87,7 +87,11 @@ Organize findings by category with `file:line`:
 
 - `references/ui-specs.md` — all 28 UI specifications by category. Read when starting a review.
 - `scripts/ui-spec-review.mjs` — deterministic scanner for mechanically checkable rules; supports `--repo`, `--changed-only`, `--json`, and `selftest`.
+- `--changed-only` 扫描相对 `HEAD` 改动和未跟踪的可扫描文件，报告覆盖整份文件。判断本次新增违规时，用同一组改动文件及其未修改版本逐条对比告警。DFHIS-33034 的条码打印页据此确认 14 条告警均为基线存量。改动已提交且工作树干净时，`--changed-only` 会返回 `scannedFiles=0`。
+- **对已提交的改动做定向扫描**。cherry-pick 后直接用 `--changed-only` 会漏掉合并提交中的 Vue 文件。用 `git diff --name-status <合并前基线> <合并结果>` 确定影响范围，再用 `git show <ref>:<path>` 将可扫描文件的两个版本按原相对路径导出到两个临时目录，分别运行同一版 `ui-spec-review.mjs --repo <目录> --json`。新增文件只扫描结果侧，改名文件按旧、新路径配对。按相应文件、规范编号、去掉首尾空白的片段和违规详情逐条匹配，一条基线告警只能抵消一条，行号用于定位。复核文件清单和扫描数量，保存两份报告和新增告警。DFHIS-32980 的 SP20 合并记录 `df-web-menzhenysz.ui-delta.json` 显示基线扫描 1 个 Vue 文件，合并结果扫描 2 个，原有 8 条告警均匹配。
 - `agents/ui-spec-review-gate.yaml` — gate agent definition for UI-related gates.
+- **扫描器没有 `--help` 分支，别用 `--help` 探查用法（2026-11-13 实证）**：`parseArgs` 对未知 `--xxx` 一律「吃掉下一个参数当值」，所以 `--help`（以及紧随其后的参数）会被静默消费，脚本**仍会真的执行一次扫描**（`--repo` 缺省会回落到当前工作目录，`his-workflow.mjs ui-review` 包装层还会在没有 `--changed-only` 时做全仓扫描）。正确做法：用法只认 `--repo` / `--changed-only` / `--json` / `selftest` 四项，直接查本 SKILL.md；误触发的那次扫描要单独记 exit code 与 JSON，**不能当成门禁结果**。
+- **核对实际扫描范围**。全仓扫描会纳入历史文件，例如 2026-11-13 VTE 全仓报告中的 145 条告警均来自 `examples/` 等未改目录。用本轮变更文件与基线的同范围报告判定新增告警。看到 `scannedFiles=0` 时，先查改动清单。纯 JS 测试变更属于扫描范围外，已提交的 Vue 变更按上面的提交对比法重扫（DFHIS-33012、DFHIS-32980）。
 
 ## Safety
 
