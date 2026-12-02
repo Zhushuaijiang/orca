@@ -12,16 +12,20 @@ function Out-C([string]$tag, [string]$s, [int]$maxLines) {
     }
 }
 
+$runTag = Get-Date -Format 'HHmmss'
+Clear-Host
 try {
+    Write-Output ('BEGIN ' + $runTag + ' CLEANUP_OK')
     $explicitRemove = @(
-        'sec', 'LokiSecure', 'NacosSecure', 'DbSecure', 'KsSecure', 'PortalSecure',
-        'lokiHeaders', 'headers', 'hisAuthHeaders', 'nacosAccessToken', 'nacosConfigText',
-        'basic', 'cred', 'plain', 'tok', 'token', 'loginResp', 'pageBuf'
+        'sec', 'LokiSecure', 'NacosSecure', 'DbSecure', 'PgSecure', 'KsSecure', 'PortalSecure',
+        'lokiBase', 'lokiDsId', 'lokiHeaders', 'headers', 'hisAuthHeaders',
+        'nacosBase', 'nacosAccessToken', 'nacosConfigText',
+        'pgHost', 'pgConn', 'basic', 'cred', 'plain', 'tok', 'token', 'loginResp', 'pageBuf'
     )
     $allBefore = @(Get-Variable -Scope Global)
     $targets = @($allBefore | Where-Object {
         ($explicitRemove -contains $_.Name) -or
-        ($_.Name -match '^(?i)(dfhis|probe|ops|loki|nacos|hisAuth)') -or
+        ($_.Name -match '^(?i)(dfhis|probe|ops|loki|nacos|pg|hisAuth)') -or
         ($_.Name -match '(?i)(secret|passw|cred|token|bearer|cookie|jwt)')
     })
     $removedNames = @()
@@ -35,11 +39,11 @@ try {
     $afterVars = @(Get-Variable -Scope Global)
     $remainingSuspect = @(
         $afterVars |
-        Where-Object { $_.Name -match '(?i)(secret|passw|cred|token|loki|nacos|hisAuth|bearer|jwt)' } |
+        Where-Object { $_.Name -match '(?i)(secret|passw|cred|token|loki|nacos|pg|hisAuth|bearer|jwt)' } |
         ForEach-Object { $_.Name } |
         Sort-Object -Unique
     )
-    Write-Output ('CLEANUP REMOVED=' + $removedNames.Count + ' LEFT=' + $remainingSuspect.Count)
+    Write-Output ('CLEANUP_OK REMOVED=' + $removedNames.Count + ' LEFT=' + $remainingSuspect.Count)
     if ($remainingSuspect.Count -gt 0) {
         Out-C 'LEFT_NAMES ' ($remainingSuspect -join ',') 3
     }
@@ -47,4 +51,4 @@ try {
 catch {
     Write-Output ('ERR L' + $_.InvocationInfo.ScriptLineNumber + ' ' + $_.Exception.GetType().Name)
 }
-Write-Output 'END'
+Write-Output ('END ' + $runTag)

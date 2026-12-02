@@ -4,6 +4,58 @@ import { listTools, openMcpSession, type McpConnection } from '../yunxiao/mcp-ht
 
 const REQUIRED_HIS_MCP_TOOLS = ['dfhis_agent_chat'] as const
 
+const YUNXIAO_TOKEN_COMMAND =
+  process.platform === 'win32' ? 'setx YUNXIAO_ACCESS_TOKEN ...' : 'export YUNXIAO_ACCESS_TOKEN=...'
+const HIS_MCP_TOKEN_COMMAND =
+  process.platform === 'win32' ? 'setx HIS_MCP_TOKEN ...' : 'export HIS_MCP_TOKEN=...'
+
+export function checkYunxiaoMcpPrerequisite(): DfHisEnvironmentPrerequisiteResult {
+  const connection = getOfficialYunxiaoConnection()
+  if (!connection) {
+    return {
+      id: 'yunxiao-mcp',
+      label: 'Yunxiao MCP',
+      status: 'missing',
+      summary: 'YUNXIAO_ACCESS_TOKEN is not set',
+      detail: 'Paste the Yunxiao access token in DFHIS Setup, then click Save & install.',
+      command: YUNXIAO_TOKEN_COMMAND,
+      fixable: true
+    }
+  }
+  return {
+    id: 'yunxiao-mcp',
+    label: 'Yunxiao MCP',
+    status: 'ok',
+    summary: 'Token configured',
+    detail: connection.url,
+    fixable: false
+  }
+}
+
+export function checkHisMcpPrerequisite(): DfHisEnvironmentPrerequisiteResult {
+  const connection = getHisMcpConnection()
+  if (!connection.bearerToken && !connection.hasQueryToken) {
+    return {
+      id: 'his-mcp',
+      label: 'HIS MCP business expert',
+      status: 'missing',
+      summary: 'HIS MCP credentials are required for business-semantics verification',
+      detail:
+        'Configure HIS MCP so diagnosis, rule, dictionary, tenant, and cross-station decisions can be verified before implementation.',
+      command: HIS_MCP_TOKEN_COMMAND,
+      fixable: true
+    }
+  }
+  return {
+    id: 'his-mcp',
+    label: 'HIS MCP business expert',
+    status: 'ok',
+    summary: 'Credentials configured',
+    detail: connection.url,
+    fixable: false
+  }
+}
+
 const REQUIRED_YUNXIAO_MCP_TOOLS = [
   'get_current_organization_info',
   'get_current_user',

@@ -5,7 +5,6 @@ import type {
   DfHisEnvironmentInstallResult,
   DfHisEnvironmentPrerequisiteResult
 } from '../../shared/dfhis-environment-types'
-import { getHisMcpConnection, getOfficialYunxiaoConnection } from '../yunxiao/mcp-connections'
 import {
   readDfHisEnvironmentConfigSync,
   saveDfHisEnvironmentConfig,
@@ -36,9 +35,15 @@ import {
   runDfHisCommandWithInput
 } from '../dfhis-environment/cli-prerequisites'
 import {
+  checkHisMcpPrerequisite,
   checkHisMcpToolsPrerequisite,
+  checkYunxiaoMcpPrerequisite,
   checkYunxiaoMcpToolsPrerequisite
 } from '../dfhis-environment/mcp-tool-prerequisites'
+import {
+  checkHisRemoteOpsMcpPrerequisite,
+  ensureHisRemoteOpsMcpInstalled
+} from '../dfhis-environment/his-remote-ops-mcp'
 import { describeYgtCompanyEnvironmentStatus } from '../dfhis-environment/ygt-company-environment'
 import { startSkillContributionScheduler } from '../skill-contributions/scheduler'
 
@@ -52,66 +57,29 @@ export {
   ensureDfHisWorkflowPackInstalled,
   getDfHisSkillPath
 } from '../dfhis-environment/dfhis-workflow-pack-installer'
-
-const YUNXIAO_TOKEN_COMMAND =
-  process.platform === 'win32' ? 'setx YUNXIAO_ACCESS_TOKEN ...' : 'export YUNXIAO_ACCESS_TOKEN=...'
-const HIS_MCP_TOKEN_COMMAND =
-  process.platform === 'win32' ? 'setx HIS_MCP_TOKEN ...' : 'export HIS_MCP_TOKEN=...'
+export {
+  checkHisMcpPrerequisite,
+  checkYunxiaoMcpPrerequisite
+} from '../dfhis-environment/mcp-tool-prerequisites'
 
 function refreshDfHisWorkflowPackInBackground(): void {
-  void ensureDfHisWorkflowPackInstalled().catch((error: unknown) => {
+  void (async () => {
+    try {
+      const config = readDfHisEnvironmentConfigSync()
+      await pullAndEnsureDfHisWorkflowPack(config.dfhisSkillPackUrl)
+    } catch (error: unknown) {
+      console.warn(
+        '[dfhis] workflow pack auto-refresh failed:',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+    await ensureHisRemoteOpsMcpInstalled()
+  })().catch((error: unknown) => {
     console.warn(
-      '[dfhis] workflow pack auto-refresh failed:',
+      '[dfhis] HIS remote ops MCP auto-refresh failed:',
       error instanceof Error ? error.message : String(error)
     )
   })
-}
-
-export function checkYunxiaoMcpPrerequisite(): DfHisEnvironmentPrerequisiteResult {
-  const connection = getOfficialYunxiaoConnection()
-  if (!connection) {
-    return {
-      id: 'yunxiao-mcp',
-      label: 'Yunxiao MCP',
-      status: 'missing',
-      summary: 'YUNXIAO_ACCESS_TOKEN is not set',
-      detail: 'Paste the Yunxiao access token in DFHIS Setup, then click Save & install.',
-      command: YUNXIAO_TOKEN_COMMAND,
-      fixable: true
-    }
-  }
-  return {
-    id: 'yunxiao-mcp',
-    label: 'Yunxiao MCP',
-    status: 'ok',
-    summary: 'Token configured',
-    detail: connection.url,
-    fixable: false
-  }
-}
-
-export function checkHisMcpPrerequisite(): DfHisEnvironmentPrerequisiteResult {
-  const connection = getHisMcpConnection()
-  if (!connection.bearerToken && !connection.hasQueryToken) {
-    return {
-      id: 'his-mcp',
-      label: 'HIS MCP business expert',
-      status: 'missing',
-      summary: 'HIS MCP credentials are required for business-semantics verification',
-      detail:
-        'Configure HIS MCP so diagnosis, rule, dictionary, tenant, and cross-station decisions can be verified before implementation.',
-      command: HIS_MCP_TOKEN_COMMAND,
-      fixable: true
-    }
-  }
-  return {
-    id: 'his-mcp',
-    label: 'HIS MCP business expert',
-    status: 'ok',
-    summary: 'Credentials configured',
-    detail: connection.url,
-    fixable: false
-  }
 }
 
 async function checkGitLabPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
@@ -156,12 +124,14 @@ async function checkGitLabPrerequisite(): Promise<DfHisEnvironmentPrerequisiteRe
 
 export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResult> {
   await ensureDfHisWorkflowPackInstalled()
+  await ensureHisRemoteOpsMcpInstalled()
   const [
     git,
     python,
     gitlab,
     yunxiaoMcpTools,
     hisMcpTools,
+    hisRemoteOpsMcp,
     dfhisWorkflowPack,
     hisCodeRoot,
     hisWorkflowCatalog,
@@ -173,6 +143,7 @@ export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResu
     checkGitLabPrerequisite(),
     checkYunxiaoMcpToolsPrerequisite(),
     checkHisMcpToolsPrerequisite(),
+    checkHisRemoteOpsMcpPrerequisite(),
     checkDfHisWorkflowPackPrerequisites(),
     checkHisCodeRootPrerequisite(),
     checkHisWorkflowCatalogPrerequisite(),
@@ -189,6 +160,7 @@ export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResu
       checkHisMcpPrerequisite(),
       yunxiaoMcpTools,
       hisMcpTools,
+      hisRemoteOpsMcp,
       ...dfhisWorkflowPack,
       ...(magicApiSkillPack ? [magicApiSkillPack] : []),
       hisCodeRoot,
@@ -229,6 +201,7 @@ export async function installDfHisEnvironment(
     ...(await ensureDfHisCliPrerequisitesInstalled()),
     await installGitLabAccess(config),
     ...(await pullAndEnsureDfHisWorkflowPack(config.dfhisSkillPackUrl)),
+    ...(await ensureHisRemoteOpsMcpInstalled()),
     ...(await pullAndEnsureMagicApiSkillPack(config.magicApiSkillPackUrl)),
     describeYgtCompanyEnvironmentStatus(),
     await ensureArchiveWorkspace(config)

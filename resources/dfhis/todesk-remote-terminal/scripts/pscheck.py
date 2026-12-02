@@ -65,8 +65,14 @@ def strip_strings_and_comments(text, problems):
             j = i + 1
             while j < n:
                 if text[j] == '`':
-                    masked.extend([' ', ' '])
-                    j += 2
+                    if j + 1 < n and text[j + 1] == '\n':
+                        line += 1
+                        masked.extend([' ', '\n'])
+                    elif j + 1 < n:
+                        masked.extend([' ', ' '])
+                    else:
+                        masked.append(' ')
+                    j += min(2, n - j)
                     continue
                 if text[j] == '"':
                     if j + 1 < n and text[j + 1] == '"':
@@ -142,7 +148,7 @@ def check_text(raw_bytes):
             ln = masked.count('\n', 0, m.start()) + 1
             problems.append(f'assignment to automatic/reserved variable ${m.group(1)} at line {ln}')
 
-    for m in re.finditer(r'(?:^|[;{])\s*exit(?:\s+\d+|\s*(?=[;\r\n}]|$))', masked, flags=re.IGNORECASE | re.MULTILINE):
+    for m in re.finditer(r'(?<![.\w$-])exit(?![\w-])', masked, flags=re.IGNORECASE):
         ln = masked.count('\n', 0, m.start()) + 1
         problems.append(f'bare `exit` at line {ln} will close the remote PowerShell window (use return/throw)')
 
@@ -171,6 +177,8 @@ def run_selftest():
         ('Write-Output "中文"\n'.encode('utf-8'), 'non-ASCII'),
         (b'$matches = @()\n', 'automatic/reserved'),
         (b'if ($true) { exit 1 }\n', 'bare `exit`'),
+        (b'if ($true) { $rc = 1 } exit $rc\n', 'bare `exit`'),
+        (b'exit -1\n', 'bare `exit`'),
         (b'$x = $a ?? $b\n', 'null-coalescing'),
         (b'Write-Output 1 && Write-Output 2\n', 'pipeline chain'),
         (b'if ($true) { Write-Output "hi"\n', 'unclosed {'),

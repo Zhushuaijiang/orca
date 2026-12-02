@@ -9,8 +9,8 @@ description: 在用户 Windows 真机上用 DF.HIS.Launcher（云HIS壳）验证
 
 ## 测试机通道（2026-11-08 实证）
 
-- 机器：`ssh -p 2261 13406@119.3.123.58`（Windows，桌面"云HIS"图标即壳入口；凭据问用户要，BatchMode 免密可用）。与同主机的 8081 Nexus（已死）是两回事，别混。沙箱拦出网 SSH，须非沙箱执行（同项目 auto-memory sandbox-git-ssh-fakeip 口径）。
-- 投文件：`scp -P 2261 -o BatchMode=yes <local> '13406@119.3.123.58:D:/dir/file'`（盘符冒号路径整串加引号）。
+- 机器：`ssh -p 2261 <ssh-user>@119.3.123.58`（Windows，桌面"云HIS"图标即壳入口；凭据问用户要，BatchMode 免密可用）。与同主机的 8081 Nexus（已死）是两回事，别混。沙箱拦出网 SSH，须非沙箱执行（同项目 auto-memory sandbox-git-ssh-fakeip 口径）。
+- 投文件：`scp -P 2261 -o BatchMode=yes <local> '<ssh-user>@119.3.123.58:D:/dir/file'`（盘符冒号路径整串加引号）。
 - 跑命令：内联用 `powershell -NoProfile -EncodedCommand <UTF-16LE base64>`（绕开引号转义，构造法见 orca-windows-remote-forensics 技能 SSH 节），长脚本 scp .ps1 落盘执行。机器已装 node（`Get-Command node` 可用），可直接跑代理。
 - 临时产物集中放独立目录（如 `D:\dfhis33088`，按工单号命名），与壳安装目录隔离。
 

@@ -14,7 +14,7 @@ Load `his-evidence-prompt-guide` alongside this skill: it owns evidence grading,
 用户一次给出多条 DFHIS 工单并要求“看看状态、推进开发任务”时，按批量推进处理：主会话只做调度，不代劳。主会话直接改码、跑测试、提交推送或回写云效会被用户叫停（本次已推 4 个需求分支后才纠正）。单条工单只有在用户明确要求“你来改/在当前会话做”时才按本技能 Intake 流程亲自实施。
 
 1. 只读核对每条工单的现状与卡点，先输出状态表；不改代码、不写云效。
-2. `orca terminal list --json` 先逐单查重，再决定派发：对每条工单用工单号/需求主题在**全量**终端标题里搜——既有会话标题形如「处理 DFHIS-33057 需求」或旧需求名（如「33065 门诊患者页签回退」），其目录常挂在业务仓的 worktree 下，不在 `/Users/jianzhu/workspace/yunxiao` 聚合目录；不要按 `worktreePath == 聚合目录` 过滤、`head` 截断后就判「无会话」并批量新建。2026-11-05 实证：5 条新工单未查重即批量 `agent launch --agent kimi`（标题「你负责 …」），4 条均已有在跑会话，只能事后关闭重复终端、给既有会话补发下一步，动作翻倍。是否真在跑以 `orca terminal read --terminal <handle> --screen` 实时活动/屏幕内容为准。
+2. `orca terminal list --json` 先逐单查重，再决定派发：对每条工单用工单号/需求主题在**全量**终端标题里搜——既有会话标题形如「处理 DFHIS-33057 需求」或旧需求名（如「33065 门诊患者页签回退」），其目录常挂在业务仓的 worktree 下，不在 `${YUNXIAO_WORKSPACE:-~/workspace/yunxiao}` 聚合目录；不要按 `worktreePath == 聚合目录` 过滤、`head` 截断后就判「无会话」并批量新建。2026-11-05 实证：5 条新工单未查重即批量 `agent launch --agent kimi`（标题「你负责 …」），4 条均已有在跑会话，只能事后关闭重复终端、给既有会话补发下一步，动作翻倍。是否真在跑以 `orca terminal read --terminal <handle> --screen` 实时活动/屏幕内容为准。
 3. 会话在跑：`orca terminal send --terminal <handle> --text "<任务与已完成边界>" --enter --json`；会话已退出：`orca agent launch --agent claude --worktree id:<repoId>::<path> --prompt "<任务>" --json`；没有对应工作树：`orca worktree create --repo id:<repoId> --name <任务> --no-parent --base-branch <分支> --agent claude --prompt "<任务>" --json`（分支未 fetch 到 Orca 仓库先 `git fetch` 再创建，Orca 也接受远端 ref `origin/<分支>`——2026-11-05 实证）。多条并行走码的新会话按需求归属仓各建独立 worktree，不要全塞进同一个共享 worktree 目录（如 yunxiao 聚合目录）——并行 git 操作会互相踩；共享目录只放只读调研/评测类任务。`orca repo list --json` 里同一 `displayName` 常有多条（主检出 + 历史需求 worktree 的副本）：2026-11-16 `df-web-menzhenysz` 同时存在 5 条，`worktree create --repo` 必须选主检出那条 repo id——按 `path` 定位聚合工作区内的业务仓（如 `.../his/web/lc/df-web-menzhenysz`），不要按名称取第一条，也不要在历史需求 worktree 的 clone 上派生新分支。
 4. `agent launch` 返回的 handle 在 agent 启动后可能换代：随即对它 `terminal send`/`terminal close` 报 `terminal_handle_stale` 时，重新 `terminal list` 取同 worktree 最新 handle 再操作（`--tab` 变体同样会撞 stale）；`terminal close` 会杀掉该 agent，仅用于撤销误建/重复新建的会话。
 5. `orca terminal wait --terminal <handle> --for tui-idle --timeout-ms N --json` 超时会返回 `{"ok":false,"error":{"code":"timeout"}}` 且退出码 1：这是等待窗口到期，不是被派会话失败。先 `terminal list --worktree <id> --json` 确认仍 connected，再用 `terminal read --terminal <handle> --screen --json` 看实时进度；需要继续等就以后台方式重挂更长 timeout（如 600000ms）。不要把后台等待任务的 failed 通知当成修复失败汇报给用户。
@@ -49,7 +49,7 @@ Todo-pool claim snapshots go stale (2026-10-27 DFHIS-32923 实测): before any w
 
 For every PRD, immediately after the compact contract write a concise **“需求意图与最终诉求”** section before source evidence, code analysis, or detailed questions. It must state: the underlying business problem (not feature names), the final business outcome, the value to the primary roles, and the end-to-end closure standard. For a complex parent requirement, add at most five product decision questions with recommended options and business consequences; keep only 1-3 implementation blockers in the Contract, and place detailed questions in a collapsed appendix or the relevant child requirement.
 
-**旧需求归档已迁外置盘（2026-11-05 磁盘迁移）**：`/Users/jianzhu/workspace/yunxiao/<单号>` 找不到旧需求目录时，不要判「未归档」后重跑归档脚本——较早的归档被整体移到 `/Volumes/扩展盘/WorkBuddy归档/磁盘迁移-20261105/yunxiao-old/<单号>/`（本机路径，其他主机不套用；先直接看该路径，仍找不到再 `mdfind -name "<单号>"`）。续办旧需求直接读外置盘上的归档；`update_yunxiao_completion_fields.py --requirement-dir` 指向该目录（须含 `raw.json`）即可回写，外置盘未挂载时无法回写，如实上报。归档内 `code/<repo>` worktree 随迁已失效（`.git` 仍指向原 gitdir，`git worktree list` 显示 prunable），需要代码时从 `/Users/jianzhu/workspace/yunxiao/_git-cache/<repo>` 重新 `git worktree add`（本地分支仍在，可能被 prunable 条目占名）。实证：2026-11-26 DFHIS-32800 补合 15.3 线时原路径为空，外置盘路径下 `raw.json` 在位。
+**旧需求归档迁移至外置/冷备目录的兜底规则**：`${YUNXIAO_WORKSPACE:-~/workspace/yunxiao}/<单号>` 找不到旧需求目录时，若本机配置了可选历史冷备目录环境变量 `$YUNXIAO_ARCHIVE_MOUNT`（例如外置归档盘 `yunxiao-old/<单号>/`），先检查该路径，仍找不到再通过系统索引或归档脚本确认，不要盲判「未归档」后覆盖重跑。续办冷备旧需求直接读取对应归档目录；`update_yunxiao_completion_fields.py --requirement-dir` 指向该目录（须含 `raw.json`）即可回写，外置盘未挂载时无法回写须如实上报。归档内随迁的 `code/<repo>` worktree 可能已失效（`.git` 指向原 gitdir、`git worktree list` 显示 prunable），需要代码时从 `${YUNXIAO_WORKSPACE:-~/workspace/yunxiao}/_git-cache/<repo>` 或本地 HIS 多仓重新 `git worktree add`（本地分支仍在，注意先清理 prunable 条目）。实证：2026-11-26 DFHIS-32800 补合 15.3 线时原路径为空，冷备归档下 `raw.json` 在位。
 
 ## 需求描述样例：产品 / 实施视角（2026-11-10 用户纠正）
 
@@ -88,6 +88,7 @@ Reading rules:
 
 全量盘点类请求（"找出近两个月所有 X 的需求，列完整清单"）只读，不写云效。以下事实直接影响结论正确性：
 
+- **`search_workitems` 必填空间与类型三元组**：调用云效 MCP `search_workitems` 必须显式传 `organizationId="64cc7343a0c93ee7446892d5"`、`spaceId`（`云HIS项目` DFHIS 为 `ef1714938822a5e4090b6229c7`；`HIS客户需求反馈` ORIGIN 为 `861cf73fff19343cb479aca872`）及 `category`（需求传 `Req`，缺陷传 `Bug`），漏传会直接报 `-32603` 内部错误。
 - **时间字段是 `gmtCreate` / `gmtModified`**（毫秒 epoch）。写成 `gmtCreated` / `createdAt` / `modifiedAt` 一律返回 `None`，会让时间过滤静默失效。
 - **`search_workitems` 翻页**：`perPage` 上限 200，且 `page * perPage <= 10000`；`includeDetails=True` 可直接拿 `customFieldValues`、描述。响应为 `{items, pagination:{total,totalPages}}`。宣称"全量"前必须断言**翻页取得的唯一 ID 数 == API total**，并把每页原始响应落盘。
 - **`list_workitem_activities` 的字段历史会被服务端截断**：`oldValue` / `newValue` 文本约 1004 字符、以 `...` 结尾（本次 20,604 条活动里 302 份如此）。历史字段只能当线索，不能当完整脚本/完整定义证据；被截断的条目单列"历史截断"，不能补写成事实。
@@ -138,7 +139,7 @@ Complex requirement stage ownership and acceptance mapping follow [quality-contr
 
 Before code changes, read [delivery-workflow.md](references/delivery-workflow.md). It contains the isolated-worktree, edit guard, tests, commit, push, attachment, comment, and structured-field rules.
 
-- **Antigravity CLI 自动化待办池路由**：在 Antigravity CLI（`agy`）及 Orca「云效待办池」处理 HIS 代码类需求时，编码（GLM-5.4）、隔离沙箱验证与两轮独立评审（Kimi 3.1 Pro）改走 `his-deliver` 技能；待 `stage=ready` 并由当前 Gemini 完成全仓业务终审后，再将候选差异落入工单交付工作区执行下文提交、推送与云效回写。
+- **Antigravity CLI 自动化待办池路由**：在 Antigravity CLI（`agy`）及 Orca「云效待办池」处理 HIS 代码类需求时，定位入口并跑通最小红测后优先用 `his-deliver` 的 `deliver.py start <工单号> --spec <spec.json>` 一次生成前置分析/PRD/快照/计划产物并启动后台「GLM-5.4 编码 → 隔离沙箱验证 → Kimi 3.1 Pro 两轮独立评审」；待 `stage=ready` 并由当前 Gemini 完成全仓业务终审后，再将候选差异落入工单交付工作区执行下文提交、推送与云效回写。
 
 Hard constraints:
 
