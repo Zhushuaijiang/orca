@@ -15,7 +15,7 @@ vi.mock('@/store', () => ({
   useAppStore: { getState: () => state }
 }))
 
-vi.mock('@/lib/agent-catalog', () => ({
+vi.mock('@/lib/agent-catalog/agent-catalog', () => ({
   getAgentCatalog: () => [{ id: 'codex' }]
 }))
 

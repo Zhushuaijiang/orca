@@ -22,8 +22,10 @@ import {
 } from '../scheduling-automations/yunxiao-field-value-normalization'
 import type { StoreRuntimeState } from './store-runtime-state'
 import type { YunxiaoTodoPoolOperations } from './yunxiao-todo-pool-operations'
-import type { WriteSchedulingOperations } from './write-scheduling'
-import { scheduleSave } from './write-scheduling'
+import type { WriteSchedulingOperations } from './profile-writing/write-scheduling'
+import { scheduleSave } from './profile-writing/write-scheduling'
+
+const YUNXIAO_TODO_POOL_DOMAINS = ['yunxiaoTodoPool'] as const
 
 type YunxiaoTodoPoolClaimsRuntime = Pick<StoreRuntimeState, 'state'>
 
@@ -207,7 +209,7 @@ export class YunxiaoTodoPoolClaimOperations {
       claimed.push(next)
       return next
     })
-    scheduleSave(this[yunxiaoTodoPoolClaimsContext].scheduling)
+    scheduleSave(this[yunxiaoTodoPoolClaimsContext].scheduling, YUNXIAO_TODO_POOL_DOMAINS)
     return claimed
   }
 
@@ -256,7 +258,7 @@ export class YunxiaoTodoPoolClaimOperations {
         return next
       })
     if (recovered.length > 0) {
-      scheduleSave(this[yunxiaoTodoPoolClaimsContext].scheduling)
+      scheduleSave(this[yunxiaoTodoPoolClaimsContext].scheduling, YUNXIAO_TODO_POOL_DOMAINS)
     }
     return recovered
   }
@@ -270,7 +272,7 @@ export class YunxiaoTodoPoolClaimOperations {
   }): YunxiaoTodoPoolItem[] {
     const updatedItems = this.updateYunxiaoTodoPoolClaimStatus(args)
     if (updatedItems.length > 0) {
-      scheduleSave(this[yunxiaoTodoPoolClaimsContext].scheduling)
+      scheduleSave(this[yunxiaoTodoPoolClaimsContext].scheduling, YUNXIAO_TODO_POOL_DOMAINS)
     }
     return updatedItems
   }

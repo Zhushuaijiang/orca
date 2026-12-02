@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lazyZodSchema } from './schema/lazy-zod-schema'
 import { AUXILIARY_TASKS, isAuxiliaryTaskId, type AuxiliaryTaskId } from './auxiliary-model-types'
 import { auxiliaryAgentSupportsImages } from './auxiliary-image-agents'
 import {
@@ -10,22 +11,24 @@ import {
   type AutomaticTaskDecision,
   type AutomaticTaskRoute
 } from './automatic-task-routing-types'
-import type { GlobalSettings } from './global-settings-types'
+import type { GlobalSettings } from './settings/global-settings-types'
 import type { TuiAgent } from './agent-launch/catalog/tui-agent'
 
-export const AutomaticTaskDecisionSchema = z.object({
-  task: z.custom<AuxiliaryTaskId>(
-    (value) =>
-      typeof value === 'string' &&
-      isAuxiliaryTaskId(value) &&
-      AUXILIARY_TASKS.some((task) => task.id === value && task.kind !== 'guarded-review')
-  ),
-  difficulty: z.enum(TASK_DIFFICULTIES),
-  reason: z.string().trim().min(1).max(1000),
-  confidence: z.number().finite().min(0).max(1),
-  mode: z.enum(['analysis', 'change']).optional(),
-  keepPrimary: z.boolean().optional()
-})
+export const AutomaticTaskDecisionSchema = lazyZodSchema(() =>
+  z.object({
+    task: z.custom<AuxiliaryTaskId>(
+      (value) =>
+        typeof value === 'string' &&
+        isAuxiliaryTaskId(value) &&
+        AUXILIARY_TASKS.some((task) => task.id === value && task.kind !== 'guarded-review')
+    ),
+    difficulty: z.enum(TASK_DIFFICULTIES),
+    reason: z.string().trim().min(1).max(1000),
+    confidence: z.number().finite().min(0).max(1),
+    mode: z.enum(['analysis', 'change']).optional(),
+    keepPrimary: z.boolean().optional()
+  })
+)
 
 export function parseAutomaticTaskDecision(output: string): AutomaticTaskDecision {
   const json = output

@@ -1,6 +1,6 @@
 import type { AuxiliaryTaskId } from './auxiliary-model-types'
 import { resolveAuxiliaryModelRoute } from './auxiliary-model-settings'
-import type { GlobalSettings } from './global-settings-types'
+import type { GlobalSettings } from './settings/global-settings-types'
 import type { TuiAgent } from './agent-launch/catalog/tui-agent'
 
 export type AuxiliaryTaskLaunch = {
@@ -24,11 +24,7 @@ export function resolveAuxiliaryTaskLaunch(args: {
     (args.settings.defaultTuiAgent && args.settings.defaultTuiAgent !== 'blank'
       ? args.settings.defaultTuiAgent
       : null)
-  const route = resolveAuxiliaryModelRoute(
-    args.settings.auxiliaryModels,
-    args.task,
-    primary
-  )
+  const route = resolveAuxiliaryModelRoute(args.settings.auxiliaryModels, args.task, primary)
   const agentId = args.agentOverride ?? route?.agentId ?? primary
   if (!agentId || args.settings.disabledTuiAgents?.includes(agentId)) {
     throw new Error(`Choose an enabled auxiliary agent for ${args.task}.`)

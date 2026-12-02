@@ -1,11 +1,14 @@
-import { buildYunxiaoTerminalEnv } from '../../../dfhis-environment/terminal-env'
+import {
+  buildYunxiaoFolderTerminalEnv,
+  stripInheritedAgentHookRuntimeEnv
+} from './yunxiao-folder-terminal-env'
 import { OrcaRuntimeWithBrowserWorkspaceRouting } from '../../browser/client-pages/runtime-browser-workspace-routing'
 
 import {
   floatingWorkspaceToWorktree,
   isFloatingWorkspaceSelector
-} from '../../../../shared/floating-workspace-worktree'
-import { resolveFloatingTerminalCwd } from '../../../ipc/floating-workspace-directory'
+} from '../../../../shared/workspace/identity/floating-workspace-worktree'
+import { resolveFloatingTerminalCwd } from '../../../ipc/worktrees/floating-workspace-directory'
 import type { BrowserNetworkExecutionHost } from '../../../../shared/browser/client-hosting/browser-network-execution-host'
 import {
   type ExecutionHostId,
@@ -13,7 +16,7 @@ import {
   getConnectionExecutionHostId,
   getWorktreeExecutionHostId,
   parseExecutionHostId
-} from '../../../../shared/execution-host'
+} from '../../../../shared/execution-host/execution-host'
 import { resolveRuntimeBrowserNetworkExecutionHost } from '../../browser/network/runtime-browser-network-execution-host'
 import { resolveLocalProjectRuntimeForWorktreeId } from '../../../workspaces/execution-host/local-project-runtime-resolution'
 import { getRegisteredSshState } from '../../../ssh/targets/ssh-target-registry'
@@ -21,8 +24,12 @@ import {
   resolveWorktreeHostRouting,
   resolveWorktreeLaunchHost
 } from '../../workspaces/catalog/worktree-launch-host-repo'
-import { folderWorkspaceKey, parseWorkspaceKey } from '../../../../shared/workspace-scope'
+import {
+  folderWorkspaceKey,
+  parseWorkspaceKey
+} from '../../../../shared/workspace/identity/workspace-scope'
 import type { FolderWorkspace } from '../../../../shared/folder-workspaces/folder-workspace-types'
+import { launchTargetGitSelector } from '../../workspaces/catalog/launch-target-git-selector'
 import type { ResolvedWorktree } from '../../workspaces/catalog/runtime-worktree-path-identity'
 import type { Worktree } from '../../../../shared/worktree/types'
 import { folderWorkspaceToWorktree } from '../../../../shared/folder-workspaces/folder-workspace-worktree'
@@ -30,7 +37,7 @@ import type { TerminalWorkspaceLaunchScope } from '../../orchestration/terminal-
 import { resolveTerminalStartupCwd } from '../../../../shared/shell/launch/terminal-startup-cwd'
 
 import type { ResolvedTerminalWorkspaceLaunchTarget } from './terminal-workspace-launch-target'
-import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/constants'
+import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/identity/floating-workspace-id'
 import { homedir } from 'node:os'
 import { getExplicitWorktreeIdSelector } from '../../workspaces/catalog/runtime-worktree-selection'
 import { getRepoIdFromWorktreeId, worktreeIdsEqual } from '../../../../shared/worktree/id'
@@ -39,14 +46,6 @@ import { getPtyExecutionHost } from '../../../../shared/terminal/pty/lifecycle/t
 import { WorktreeIdRequiresFullPathError } from '../../workspaces/lineage/worktree-id-requires-full-path-error'
 import { triggerTerminalSpawnPushTargetMaterialization } from './runtime-terminal-spawn-push-target-materialization'
 import { resolveCreatedWorktreeTerminalTarget } from './runtime-created-worktree-terminal-target'
-const AGENT_HOOK_RUNTIME_ENV_KEYS = [
-  'ORCA_AGENT_HOOK_PORT',
-  'ORCA_AGENT_HOOK_TOKEN',
-  'ORCA_AGENT_HOOK_ENV',
-  'ORCA_AGENT_HOOK_VERSION',
-  'ORCA_AGENT_HOOK_TRANSPORT',
-  'ORCA_AGENT_HOOK_ENDPOINT'
-] as const
 
 export type TerminalWorkspaceCreationEvidence = [
   createdWorktree?: Worktree,
@@ -134,7 +133,7 @@ export abstract class OrcaRuntimeWithResolveBrowserNetworkExecutionHostForWorktr
   async resolveTerminalWorkspaceLaunchScope(
     selector: string,
     createdWorktree?: Worktree,
-    options: { wslUserAct?: boolean } = {},
+    options: { wslUserAct?: boolean; readOnly?: boolean } = {},
     resolvedWorktree?: ResolvedWorktree,
     resolvedFolder?: FolderWorkspace
   ): Promise<TerminalWorkspaceLaunchScope> {
@@ -152,7 +151,7 @@ export abstract class OrcaRuntimeWithResolveBrowserNetworkExecutionHostForWorktr
   protected async resolveTerminalWorkspaceLaunchTarget(
     selector: string,
     createdWorktree?: Worktree,
-    options: { wslUserAct?: boolean } = {},
+    options: { wslUserAct?: boolean; readOnly?: boolean } = {},
     resolvedWorktree?: ResolvedWorktree,
     resolvedFolder?: FolderWorkspace,
     checkPath = true
@@ -175,7 +174,8 @@ export abstract class OrcaRuntimeWithResolveBrowserNetworkExecutionHostForWorktr
       selector,
       options,
       resolvedFolder,
-      checkPath
+      // A read must not touch the disk: a WSL UNC path would start its distro.
+      checkPath && !options.readOnly
     )
     if (folderScope) {
       return {
@@ -184,9 +184,7 @@ export abstract class OrcaRuntimeWithResolveBrowserNetworkExecutionHostForWorktr
       }
     }
 
-    const workspaceSelector = selector.startsWith('id:') ? selector.slice(3) : selector
-    const parsed = parseWorkspaceKey(workspaceSelector)
-    const worktreeSelector = parsed?.type === 'worktree' ? `id:${parsed.worktreeId}` : selector
+    const worktreeSelector = launchTargetGitSelector(selector) ?? selector
     const worktree =
       resolvedWorktree ??
       resolveCreatedWorktreeTerminalTarget(this.store, selector, createdWorktree) ??
@@ -200,7 +198,8 @@ export abstract class OrcaRuntimeWithResolveBrowserNetworkExecutionHostForWorktr
     const repo = resolution.repo ?? this.store?.getRepo(worktree.repoId) ?? null
     triggerTerminalSpawnPushTargetMaterialization(
       worktree.path,
-      worktree.pushTarget,
+      // A read must not add remotes or fetch; only a spawn prepares the push target.
+      options.readOnly ? undefined : worktree.pushTarget,
       repo,
       this.store,
       worktree.repoId,
@@ -223,13 +222,9 @@ export abstract class OrcaRuntimeWithResolveBrowserNetworkExecutionHostForWorktr
     baseEnv: Record<string, string>,
     agentTeamsEnv?: Record<string, string>
   ): Record<string, string> {
-    const cleanBaseEnv = { ...baseEnv }
-    for (const key of AGENT_HOOK_RUNTIME_ENV_KEYS) {
-      delete cleanBaseEnv[key]
-    }
     // Spawn stamps pane ids and jcode dir; match the window's ORCA_WORKSPACE_ID for every workspace kind.
     const env = {
-      ...cleanBaseEnv,
+      ...stripInheritedAgentHookRuntimeEnv(baseEnv),
       ...agentTeamsEnv,
       ...this.buildAgentHookPtyEnv?.(),
       ORCA_WORKSPACE_ID: scope.id
@@ -237,26 +232,13 @@ export abstract class OrcaRuntimeWithResolveBrowserNetworkExecutionHostForWorktr
     if (!scope.folderWorkspace) {
       return env
     }
-    // Why: a linked Yunxiao requirement workspace carries the DFHIS environment
-    // (requirement dir, code root, MCP credentials) into every spawned PTY.
-    const linkedRepo = scope.folderWorkspace.linkedTask?.repoId
-      ? (this.store
-          ?.getRepos()
-          .find((repo) => repo.id === scope.folderWorkspace?.linkedTask?.repoId) ?? null)
-      : null
-    return buildYunxiaoTerminalEnv(
-      scope.folderWorkspace,
-      {
-        ...env,
-        ORCA_WORKSPACE_ID: scope.id,
-        ORCA_PROJECT_GROUP_ID: scope.folderWorkspace.projectGroupId,
-        ORCA_WORKSPACE_ROOT: scope.path
-      },
-      {
-        codeWorkspaceRoot: linkedRepo?.path,
-        workspaceRoot: scope.path
-      }
-    )
+    return buildYunxiaoFolderTerminalEnv({
+      folderWorkspace: scope.folderWorkspace,
+      scopeId: scope.id,
+      scopePath: scope.path,
+      env,
+      repos: this.store?.getRepos() ?? []
+    })
   }
 
   protected getValidatedExplicitWorktreeIdSelector(selector: string | undefined): string | null {

@@ -9,8 +9,11 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { useAppStore } from '@/store'
-import type { AiVaultAgent, AiVaultSession } from '../../../../shared/ai-vault/contracts/ai-vault-types'
-import type { DashboardAgentRow as DashboardAgentRowData } from '@/components/dashboard/useDashboardData'
+import type {
+  AiVaultAgent,
+  AiVaultSession
+} from '../../../../shared/ai-vault/contracts/ai-vault-types'
+import type { DashboardAgentRow as DashboardAgentRowData } from '@/components/dashboard/rows/dashboard-agent-row'
 import { translate } from '@/i18n/i18n'
 import { SessionActionMenuItems } from '../right-sidebar/ai-vault/session-list/AiVaultSessionActionMenuItems'
 import {
@@ -21,14 +24,14 @@ import {
   type AiVaultSessionResumeTargetState
 } from '../right-sidebar/ai-vault/session-actions/ai-vault-session-resume'
 import { useAiVaultSessionLaunchActions } from '../right-sidebar/ai-vault/session-actions/ai-vault-session-launch-actions'
-import { canContinueAiVaultSessionInNewSession } from '../right-sidebar/ai-vault/session-actions/ai-vault-session-continuation'
+import { canContinueAiVaultSessionInNewSession } from '../../../../shared/ai-vault/resume/ai-vault-session-continuation'
 import {
   canOpenAiVaultSessionLogInOrca,
   canUseLocalAiVaultSessionPathActions
 } from '../right-sidebar/ai-vault/session-actions/ai-vault-session-path-actions'
 import { openAiVaultSessionLogInOrca } from '../right-sidebar/ai-vault/session-actions/ai-vault-session-log-open'
 import { AgentSessionContinuationDialog } from '@/components/agent-session-continuation/AgentSessionContinuationDialog'
-import { CLOSE_ALL_CONTEXT_MENUS_EVENT } from '@/lib/close-all-context-menus'
+import { CLOSE_ALL_CONTEXT_MENUS_EVENT } from '@/lib/overlay-interaction/close-all-context-menus'
 import {
   shouldSuppressContextMenuFollowUpClick,
   WORKTREE_CONTEXT_MENU_SCOPE_ATTR
@@ -300,7 +303,7 @@ export function WorktreeAgentSessionContextMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {launchActions.continuationRequest && (
+      {launchActions.continuationOpen && (
         <AgentSessionContinuationDialog
           open
           request={launchActions.continuationRequest}

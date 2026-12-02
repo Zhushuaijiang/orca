@@ -1,5 +1,5 @@
 import { SessionTokenUsageSection } from '../../ai-vault-session-token-usage'
-import { isAntigravityReferenceSession } from '../../../../../../shared/antigravity-session-origin'
+import { isAntigravityReferenceSession } from '../../../../../../shared/agent-session/lifecycle/provider-handles/antigravity-session-origin'
 
 import type React from 'react'
 import {
@@ -8,20 +8,29 @@ import {
   FolderGit2,
   MessageSquare,
   MessageSquarePlus,
-  MessagesSquare,
   Play,
   SquareTerminal
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
+import { cn } from '@/lib/class-names'
 import {
   isAiVaultSessionResumableContent,
   type AiVaultScope,
   type AiVaultSession
 } from '../../../../../../shared/ai-vault/contracts/ai-vault-types'
-import { translate } from '@/i18n/i18n'
-import { useTranslate, type Translate } from '@/i18n/use-translate'
+import { useAppStore } from '@/store/index'
+import { nativeChatPreferenceFor } from '../../../../../../shared/agent-launch/choices/structured-native-chat-launch-route'
+import {
+  adoptsCliConversations,
+  CLI_CONVERSATION_ADOPTING_AGENTS
+} from '../../../../../../shared/agent-session/view/structured-agent-cli-conversation-adoption'
+import { useTranslate } from '@/i18n/use-translate'
+import {
+  conversationRoleLabel,
+  SessionDetailEmptyState,
+  WorktreePathHint
+} from './AiVaultSessionDetailsParts'
 import { FirstPromptCard } from './ai-vault-first-prompt-card'
 import { ResumeInNewCliTooltipText } from '../session-actions/ai-vault-session-cli-fork-copy'
 import {
@@ -36,6 +45,7 @@ import { SessionUnsavedConversationNotice } from './AiVaultSessionUnsavedNotice'
 import { useAiVaultSessionAccount } from '../accounts/ai-vault-session-account'
 import { SessionAccountSection } from '../accounts/AiVaultSessionAccount'
 import { SessionReceiptSection } from './AiVaultSessionReceiptSection'
+import { ResumeInNewChatButton } from './AiVaultResumeInNewChatButton'
 import './ai-vault-session-worktree'
 import {
   aiVaultResumeInSessionWorkspaceLabel,
@@ -88,12 +98,29 @@ export function SessionInlineDetails({
   const referenceSession = isAntigravityReferenceSession(session)
   const hasResumableContent = isAiVaultSessionResumableContent(session)
   const showResumeInWorktree = hasResumableContent && Boolean(resumeActions.worktree.worktreeId)
+  // Native resume ignores the target and opens the chat in its owning workspace.
   const showResumeInNewTab =
     hasResumableContent &&
-    (!resumeActions.worktree.worktreeId || Boolean(resumeActions.newTab.worktreeId))
+    (!resumeActions.worktree.worktreeId ||
+      (!session.structuredSession && Boolean(resumeActions.newTab.worktreeId)))
+  // Native activation ignores terminal target eligibility, so either resumable target is enough.
+  const resumeInWorktreeDisabled =
+    resumeActions.worktree.disabled && (!session.structuredSession || resumeActions.newTab.disabled)
   const promptPreview = sessionPromptPreview(session)
   const detailTurns = sessionDetailConversationTurns(session, 3)
   const accountLabel = useAiVaultSessionAccount(session)
+  // Chat first where chat is the default for a chat that can take the row over; buttons keep their surface.
+  const chatFirst =
+    useAppStore(
+      (state) =>
+        adoptsCliConversations(session.agent) &&
+        CLI_CONVERSATION_ADOPTING_AGENTS[session.agent].some((agent) =>
+          nativeChatPreferenceFor(state.settings, agent)
+        )
+    ) && onResumeInNewChat !== undefined
+  const resumeInNewChatButton = onResumeInNewChat ? (
+    <ResumeInNewChatButton primary={chatFirst} onResume={onResumeInNewChat} />
+  ) : null
 
   return (
     <div
@@ -115,12 +142,13 @@ export function SessionInlineDetails({
         onResumeInNewCli ||
         onOpenLog) ? (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-sidebar-border/80 bg-sidebar-accent/15 px-3 py-2">
+          {chatFirst ? resumeInNewChatButton : null}
           {showResumeInWorktree ? (
             <Button
               type="button"
-              variant="default"
+              variant={chatFirst ? 'secondary' : 'default'}
               size="xs"
-              disabled={resumeActions.worktree.disabled}
+              disabled={resumeInWorktreeDisabled}
               draggable={false}
               onClick={(event) => {
                 event.stopPropagation()
@@ -137,7 +165,7 @@ export function SessionInlineDetails({
           {showResumeInNewTab ? (
             <Button
               type="button"
-              variant={showResumeInWorktree ? 'secondary' : 'default'}
+              variant={showResumeInWorktree || chatFirst ? 'secondary' : 'default'}
               size="xs"
               disabled={resumeActions.newTab.disabled}
               draggable={false}
@@ -149,32 +177,14 @@ export function SessionInlineDetails({
             >
               <Play className="size-3.5" />
               {referenceSession
-                ? t('aiVault.continueInCliNewTab', 'Continue in CLI in New Tab')
+                ? t('aiVault.continueInCliNewTab', 'Continue in CLI tab')
                 : t(
                     'auto.components.right.sidebar.AiVaultSessionRow.resumeInNewTab',
                     'Resume in New Tab'
                   )}
             </Button>
           ) : null}
-          {onResumeInNewChat ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              draggable={false}
-              onClick={(event) => {
-                event.stopPropagation()
-                onResumeInNewChat()
-              }}
-              className="h-7 shrink-0 px-2.5 text-[11px]"
-            >
-              <MessagesSquare className="size-3.5" />
-              {t(
-                'auto.components.right.sidebar.AiVaultSessionRow.resumeInNewNativeChat',
-                'Resume in New Chat'
-              )}
-            </Button>
-          ) : null}
+          {chatFirst ? null : resumeInNewChatButton}
           {onResumeInNewCli ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -214,10 +224,7 @@ export function SessionInlineDetails({
               className="h-7 shrink-0 px-2.5 text-[11px]"
             >
               <MessageSquarePlus className="size-3.5" />
-              {t(
-                'components.agentSessionContinuation.handOffToAnotherAgent',
-                'Hand Off to Another Agent'
-              )}
+              {t('components.agentSessionContinuation.handOffToAnotherAgent', 'Hand off to agent')}
             </Button>
           ) : null}
           {onOpenLog ? (
@@ -349,7 +356,9 @@ function WorktreeMetadataLines({
   return (
     <div className="grid min-w-0 gap-1 text-[11px] leading-4">
       <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-        {shouldShowAiVaultWorktreeStatusBadge(worktreeInfo.status, { vaultScope }) ? (
+        {shouldShowAiVaultWorktreeStatusBadge(worktreeInfo.status, {
+          vaultScope
+        }) ? (
           <>
             <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.04em] text-muted-foreground">
               {aiVaultWorktreeStatusLabel(worktreeInfo.status, worktreeInfo.worktreeId, t)}
@@ -366,52 +375,4 @@ function WorktreeMetadataLines({
       ) : null}
     </div>
   )
-}
-
-function WorktreePathHint({
-  compactPath,
-  fullPath
-}: {
-  compactPath: string
-  fullPath: string
-}): React.JSX.Element {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <div className="min-w-0 truncate font-mono text-[11px] leading-4 text-muted-foreground">
-          {compactPath}
-        </div>
-      </TooltipTrigger>
-      <TooltipContent side="top" sideOffset={4} className="max-w-sm break-all font-mono text-xs">
-        {fullPath}
-      </TooltipContent>
-    </Tooltip>
-  )
-}
-
-function SessionDetailEmptyState({ message }: { message: string }): React.JSX.Element {
-  return (
-    <div className="rounded-md border border-dashed border-sidebar-border/80 px-2.5 py-2 text-[11px] leading-4 text-muted-foreground">
-      {message}
-    </div>
-  )
-}
-
-function conversationRoleLabel(
-  role: AiVaultSession['previewMessages'][number]['role'],
-  t: Translate = translate
-): string {
-  if (role === 'user') {
-    return t('auto.components.right.sidebar.AiVaultSessionDetails.userRole', 'You')
-  }
-  if (role === 'assistant') {
-    return t('auto.components.right.sidebar.AiVaultSessionDetails.agentRole', 'Agent')
-  }
-  if (role === 'tool') {
-    return t('auto.components.right.sidebar.AiVaultSessionDetails.toolRole', 'Tool')
-  }
-  if (role === 'system') {
-    return t('auto.components.right.sidebar.AiVaultSessionDetails.systemRole', 'System')
-  }
-  return t('auto.components.right.sidebar.AiVaultSessionDetails.sessionRole', 'Session')
 }

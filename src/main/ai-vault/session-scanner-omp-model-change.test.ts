@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { scanAiVaultSessions } from './session-scanner'
-import { isolatedScanRoots, jsonLines } from './session-scanner-test-fixtures'
+import { isolatedScanRoots, jsonLines } from './scanner-fixtures/session-scanner-test-fixtures'
 
 // Why: split out of session-scanner.test.ts to stay under the max-lines lint
 // budget; the case is self-contained and shares only the scan fixtures.

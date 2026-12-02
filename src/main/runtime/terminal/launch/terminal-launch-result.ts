@@ -1,9 +1,11 @@
 import { terminalLaunchFacts } from '../../../../shared/agent-session/lifecycle/agent-session-resume'
+import type { RuntimeTerminalCreate } from '../../../../shared/terminal/runtime/runtime-terminal-create-contract'
 import { admitStablePaneAdoption } from '../identity/runtime-terminal-pane-identity'
 import type { RuntimePtyController } from '../lifecycle/runtime-pty-controller-contract'
 import type { TerminalCreateOptions } from './terminal-create-options'
 import type { RuntimePtyWorktreeRecord } from '../records/runtime-terminal-state-records'
 import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
+import { recordFreshLaunch } from './launch-evidence'
 import {
   copySleepingAgentLaunchConfig,
   resolveLaunchCommandPaneAgent,
@@ -51,24 +53,50 @@ export function recordTerminalLaunchMetadata(
   pty: RuntimePtyWorktreeRecord,
   result: TerminalSpawnResult,
   launch: ReturnType<typeof resolveTerminalLaunchResult>,
-  command: string | undefined
+  command: string | undefined,
+  terminalIdentity?: {
+    setPtyLaunchIdentity(
+      record: RuntimePtyWorktreeRecord,
+      launchToken: string | null,
+      launchIncarnationId: string | null
+    ): void
+  }
 ): TuiAgent | null {
+  const writeLaunchIdentity = (
+    record: RuntimePtyWorktreeRecord,
+    token: string | null,
+    incarnation: string | null
+  ) => {
+    if (terminalIdentity) {
+      terminalIdentity.setPtyLaunchIdentity(record, token, incarnation)
+    } else {
+      record.launchToken = token
+      record.launchIncarnationId = incarnation
+    }
+  }
+  // Its own spawn's count: a reattach or a remote host without one leaves none behind.
+  pty.spawnHostTerminalUsage = result.hostTerminalUsage
   if (launch.adoptedStablePane) {
-    // A lower owner can supply facts before this runtime has a launch record.
-    if (!pty.launchConfig && result.launchConfig) {
+    // A lower owner can supply facts before this runtime has a launch record, unless its launch ended.
+    if (!pty.launchConfig && result.launchConfig && pty.launchEvidence?.kind !== 'gone') {
       pty.launchConfig = copySleepingAgentLaunchConfig(result.launchConfig)
     }
-    pty.launchToken ??= result.launchToken ?? null
+    const nextToken = pty.launchToken ?? result.launchToken ?? null
+    const nextIncarnation =
+      nextToken && !pty.launchIncarnationId ? pty.incarnationId : pty.launchIncarnationId
+    writeLaunchIdentity(pty, nextToken, nextIncarnation)
     pty.launchAgent ??= result.launchAgent ?? null
-    if (pty.launchToken && !pty.launchIncarnationId) {
-      pty.launchIncarnationId = pty.incarnationId
-    }
     return null
   }
   pty.launchConfig = launch.launchConfig ? copySleepingAgentLaunchConfig(launch.launchConfig) : null
-  pty.launchToken = launch.launchToken ?? null
-  pty.launchIncarnationId = launch.launchToken ? pty.incarnationId : null
+  const nextToken = launch.launchToken ?? null
+  writeLaunchIdentity(pty, nextToken, nextToken ? pty.incarnationId : null)
   pty.launchAgent = launch.launchAgent ?? null
+  recordFreshLaunch(pty, {
+    agent: pty.launchAgent ?? undefined,
+    token: pty.launchToken ?? undefined,
+    config: pty.launchConfig ?? undefined
+  })
   if (result.agentResumeRefused) {
     pty.launchCommandAgent = null
     return null
@@ -93,5 +121,55 @@ export function terminalLaunchPublicFacts(
       ? { agentSessionDisposition: result.agentSessionEnsure.disposition }
       : {}),
     ...(adoptedStablePane ? { isReattach: true as const } : {})
+  }
+}
+
+export function mobileSessionTerminalPublishOptions(args: {
+  tabId: string
+  leafId: string
+  launch: ReturnType<typeof resolveTerminalLaunchResult>
+  presentation: string | undefined
+  savedStartupCwd: string
+  workspacePath: string
+}) {
+  return {
+    tabId: args.tabId,
+    leafId: args.leafId,
+    title: args.launch.effectiveTitle ?? null,
+    activate: args.presentation === 'focused',
+    selectIfNoActiveTab: args.presentation !== 'background',
+    ...(args.launch.effectiveViewMode ? { viewMode: args.launch.effectiveViewMode } : {}),
+    ...(args.savedStartupCwd !== args.workspacePath ? { startupCwd: args.savedStartupCwd } : {})
+  }
+}
+
+export function buildCreatedTerminalReply(
+  result: TerminalSpawnResult,
+  launch: ReturnType<typeof resolveTerminalLaunchResult>,
+  pty: RuntimePtyWorktreeRecord | null,
+  executionHostMetadata: Pick<
+    RuntimeTerminalCreate,
+    'executionHostId' | 'hostPlatform' | 'incarnationId'
+  >,
+  placement: {
+    handle: string
+    savedStartupCwd: string
+    tabId: string
+    paneKey: string
+    worktreeId: string
+    surface: RuntimeTerminalCreate['surface']
+    warning?: string
+  }
+): RuntimeTerminalCreate {
+  const { surface, warning, ...rest } = placement
+  return {
+    ...terminalLaunchPublicFacts(result, launch.adoptedStablePane, pty),
+    ...rest,
+    ptyId: result.id,
+    title: pty?.title ?? launch.effectiveTitle ?? null,
+    ...executionHostMetadata,
+    surface,
+    ...(result.startupCwdFallback ? { startupCwdFallback: result.startupCwdFallback } : {}),
+    ...(warning ? { warning } : {})
   }
 }

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { expect } from './helpers/orca-app'
+import { expect } from './desktop/electron-fixtures/orca-app'
 import {
   test,
   auxiliaryModels,
@@ -8,12 +8,12 @@ import {
   ledger,
   ledgerPath,
   cliEntry
-} from './helpers/auxiliary-workflow-fixture'
-import { FAKE_AGENT_WINDOWS_SHELL } from './helpers/fake-agent-command-override'
-import { waitForActiveWorktree, waitForSessionReady } from './helpers/store'
-import { waitForActivePaneHookDescriptor } from './helpers/terminal'
-import { RuntimeClient } from '../../src/cli/runtime-client'
-import { runProcess } from '../../src/shared/child-process/run-process'
+} from './desktop/electron-fixtures/auxiliary-workflow-fixture'
+import { FAKE_AGENT_WINDOWS_SHELL } from './agents/session-fixtures/fake-agent-command-override'
+import { waitForActiveWorktree, waitForSessionReady } from './desktop/renderer-probes/store'
+import { waitForActivePaneHookDescriptor } from './terminal/input/terminal-active-pane'
+import { RuntimeClient } from '../../src/cli/runtime/client'
+import { runProcess } from '@orca/process-host'
 
 test('discusses, dispatches task models, settles workers and returns review to the original terminal', async ({
   orcaPage,

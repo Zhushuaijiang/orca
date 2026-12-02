@@ -4,7 +4,7 @@ import type { JSX } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { translate } from '@/i18n/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@/lib/class-names'
 import type {
   YunxiaoTodoPoolStatus,
   YunxiaoWorkItemCategory,

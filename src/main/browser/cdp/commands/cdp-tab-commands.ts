@@ -1,9 +1,10 @@
+import { redactKagiSessionToken } from '../../../../shared/browser/navigation/browser-url'
 import { webContents } from 'electron'
 import type {
   BrowserTabInfo,
   BrowserTabListResult,
   BrowserTabSwitchResult
-} from '../../../../shared/runtime-browser-contracts'
+} from '../../../../shared/browser/runtime/runtime-browser-contracts'
 import { BrowserError } from '../../browser-error'
 import type { CdpBridgeState } from './cdp-bridge-state'
 import type { CdpDebuggerLifecycle } from '../debugger/cdp-debugger-lifecycle'
@@ -47,8 +48,8 @@ export class CdpTabCommands {
     }
     return {
       browserPageId: resolvedPageId,
-      url: guest.getURL(),
-      title: guest.getTitle()
+      url: redactKagiSessionToken(guest.getURL()),
+      title: redactKagiSessionToken(guest.getTitle())
     }
   }
 
@@ -64,8 +65,8 @@ export class CdpTabCommands {
       tabs.push({
         browserPageId: tabId,
         index,
-        url: guest.getURL(),
-        title: guest.getTitle(),
+        url: redactKagiSessionToken(guest.getURL()),
+        title: redactKagiSessionToken(guest.getTitle()),
         active: wcId === this.bridgeState.activeWebContentsId
       })
       index++

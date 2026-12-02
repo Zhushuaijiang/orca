@@ -1,5 +1,5 @@
 import { useAppStore } from '@/store'
-import { activateTabAndFocusPane } from '@/lib/activate-tab-and-focus-pane'
+import { activateTabAndFocusPane } from '@/lib/workspace/tabs/activate-tab-and-focus-pane'
 import { launchSleepingAgentSession } from './agent-session/resume/sleeping-agent-session-launch'
 import {
   activateAndRevealFolderWorkspace,
@@ -8,7 +8,7 @@ import {
 import type { AiVaultSession } from '../../../shared/ai-vault/contracts/ai-vault-types'
 import type { SleepingAgentSessionRecord } from '../../../shared/agent-session/lifecycle/agent-session-resume'
 import { parsePaneKey } from '../../../shared/workspace-layout/stable-pane-id'
-import { parseWorkspaceKey } from '../../../shared/workspace-scope'
+import { parseWorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
 
 function activateWorkspace(workspaceId: string): void {
   const scope = parseWorkspaceKey(workspaceId)

@@ -4,11 +4,11 @@ import { useAppStore } from '@/store'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import { bindTaskPageJiraItemSourceContext } from './jira/task-page-jira-item-source-context'
-import type { LinkedWorkItemSummary } from '@/lib/new-workspace'
+import type { LinkedWorkItemSummary } from '@/lib/workspace/creation/new-workspace'
 import { getJiraIssueWorkspaceSeed } from './task-page-source-context'
 import { findJiraIssueDefaultRepo } from '../../../../shared/jira/jira-project-reference'
-import { getRepoWorkspaceCreationTargetHint } from '@/lib/project-host-workspace-target'
-import type { TaskPageJiraListEffectsModel } from './jira/use-task-page-jira-list-effects'
+import { getRepoWorkspaceCreationTargetHint } from '@/lib/workspace/creation/project-host-workspace-target'
+import type { TaskPageJiraListEffectsModel } from './jira/listing/use-task-page-jira-list-effects'
 
 export function useTaskPageJiraComposerActions(model: TaskPageJiraListEffectsModel): {
   openComposerForJiraItem: (issue: JiraIssue) => void

@@ -3,7 +3,7 @@ import { useAppStore } from '@/store'
 import { translate } from '@/i18n/i18n'
 import { buildAiVaultResumeStartupForWorktree } from '../../lib/agent-session/resume/history/ai-vault-resume-command'
 import { prepareAiVaultSessionForResume } from '../../lib/agent-session/resume/history/ai-vault-session-resume-preparation'
-import { launchAiVaultSessionInNewTab } from '@/lib/launch-ai-vault-session'
+import { launchAiVaultSessionInNewTab } from '@/lib/agent-session/resume/history/launch-ai-vault-session'
 import {
   activateAndRevealFolderWorkspace,
   activateAndRevealWorktree
@@ -17,13 +17,13 @@ import {
 import {
   LOCAL_EXECUTION_HOST_ID,
   normalizeExecutionHostId
-} from '../../../../shared/execution-host'
+} from '../../../../shared/execution-host/execution-host'
 import {
   createNormalizedPathInsideOrEqualMatcher,
   normalizeRuntimePathForComparison
-} from '../../../../shared/cross-platform-path'
-import { parseWslUncPath } from '../../../../shared/wsl-paths'
-import { parseWorkspaceKey } from '../../../../shared/workspace-scope'
+} from '../../../../shared/file-access/cross-platform-path'
+import { parseWslUncPath } from '../../../../shared/file-access/wsl-paths'
+import { parseWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
 import { resumeSleepingWorkspaceSession } from '@/lib/sleeping-workspace-session-restore'
 import {
   resolveAgentRowWorkspaceTarget,
@@ -40,10 +40,10 @@ type OpenAgentSessionIdentity = {
 type VaultRestoreState = Pick<
   AppState,
   | 'agentStatusByPaneKey'
+  | 'agentConversationsByPaneKey'
   | 'folderWorkspaces'
   | 'pendingStartupByTabId'
   | 'repos'
-  | 'retainedAgentsByPaneKey'
   | 'settings'
   | 'tabsByWorktree'
   | 'worktreesByRepo'
@@ -67,16 +67,28 @@ function collectOpenAgentSessions(
     worktreeId === workspaceId || tabIds.has(paneKey.slice(0, paneKey.indexOf(':')))
   const identities: OpenAgentSessionIdentity[] = []
 
-  for (const entry of Object.values(state.agentStatusByPaneKey)) {
+  const liveEntries =
+    typeof (state.agentStatusByPaneKey as { values?: unknown }).values === 'function'
+      ? Array.from(state.agentStatusByPaneKey.values())
+      : Object.values(
+          state.agentStatusByPaneKey as unknown as Record<
+            string,
+            NonNullable<ReturnType<AppState['agentStatusByPaneKey']['get']>>
+          >
+        )
+  for (const entry of liveEntries) {
     if (entry.providerSession && belongsToWorkspace(entry.worktreeId, entry.paneKey)) {
       identities.push({ agent: entry.agentType, sessionId: entry.providerSession.id })
     }
   }
-  for (const retained of Object.values(state.retainedAgentsByPaneKey)) {
-    if (retained.worktreeId === workspaceId && retained.entry.providerSession) {
+  for (const conversation of Object.values(state.agentConversationsByPaneKey ?? {})) {
+    if (
+      belongsToWorkspace(conversation.worktreeId, conversation.paneKey) &&
+      conversation.providerSession
+    ) {
       identities.push({
-        agent: retained.agentType,
-        sessionId: retained.entry.providerSession.id
+        agent: conversation.agent,
+        sessionId: conversation.providerSession.id
       })
     }
   }

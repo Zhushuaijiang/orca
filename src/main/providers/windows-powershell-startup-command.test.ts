@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildWindowsPowerShellSpawnAttempts } from './windows-shell-fallback-chain'
-import { resolveWindowsShellLaunchArgs } from './windows-shell-args'
+import { buildWindowsPowerShellSpawnAttempts } from './shell-launch/windows/shell-fallback-chain'
+import { resolveWindowsShellLaunchArgs } from './shell-launch/windows/shell-args'
 import {
   buildWindowsShellStartupEnvironment,
   POWERSHELL_STARTUP_COMMAND_ENV
@@ -22,7 +22,7 @@ describe('PowerShell startup command transport', () => {
       expect(env[POWERSHELL_STARTUP_COMMAND_ENV]).toBe(command)
       expect(env.PATH).toBe('C:\\bin')
       expect(launch.startupCommandDeliveredInShellArgs).toBe(true)
-      expect(launch.shellArgs[3].length).toBeLessThan(28_000)
+      expect(launch.shellArgs[3].length).toBeLessThan(32_000)
       const bootstrap = Buffer.from(launch.shellArgs[3], 'base64').toString('utf16le')
       expect(bootstrap).not.toContain(command)
       expect(bootstrap.indexOf('Remove-Item Env:')).toBeLessThan(
@@ -43,7 +43,7 @@ describe('PowerShell startup command transport', () => {
     )
     expect(launch.startupCommandEnv).toBe(command)
     expect(launch.startupCommandDeliveredInShellArgs).toBe(true)
-    expect(launch.shellArgs[3].length).toBeLessThan(28_000)
+    expect(launch.shellArgs[3].length).toBeLessThan(32_000)
   })
 
   it('carries long commands on every Windows shell attempt', () => {

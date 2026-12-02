@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentStatusEntry } from '../../../../shared/agent-status/contracts/agent-status-types'
 import type { AiVaultSession } from '../../../../shared/ai-vault/contracts/ai-vault-types'
 import type { FolderWorkspace, Repo, Worktree } from '../../../../shared/types'
-import type { DashboardAgentRow } from '@/components/dashboard/useDashboardData'
+import type { DashboardAgentRow } from '@/components/dashboard/rows/dashboard-agent-row'
 import {
   findVaultSessionForAgentRow,
   resolveAgentRowWorkspaceTarget,
@@ -105,19 +105,6 @@ describe('shouldShowAgentSessionContextMenu', () => {
     expect(
       shouldShowAgentSessionContextMenu(
         makeAgentRow({ providerSession: { key: 'session_id', id: 'session-1' } })
-      )
-    ).toBe(true)
-  })
-
-  it('shows for a retained row with a provider session id', () => {
-    expect(
-      shouldShowAgentSessionContextMenu(
-        makeAgentRow(
-          { providerSession: { key: 'session_id', id: 'session-1' } },
-          {
-            rowSource: 'retained'
-          }
-        )
       )
     ).toBe(true)
   })

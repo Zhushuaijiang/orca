@@ -6,7 +6,7 @@ import {
 import { LOCAL_COMMIT_MESSAGE_HOST_KEY } from './source-control/ai/generation/commit-message-host-key'
 import { resolveAuxiliaryModelRoute } from './auxiliary-model-settings'
 import type { AuxiliaryTaskId } from './auxiliary-model-types'
-import type { GlobalSettings } from './global-settings-types'
+import type { GlobalSettings } from './settings/global-settings-types'
 import type { ResolvedSourceControlAiGenerationParams } from './source-control/ai/source-control-ai-operation-resolution'
 import { removeAuxiliaryRecipeModelArgs } from './auxiliary-recipe-model-args'
 import type { TuiAgent } from './agent-launch/catalog/tui-agent'
@@ -19,7 +19,8 @@ export function getAuxiliaryBaselineAgentSpec(
   primaryAgent?: TuiAgent | null
 ) {
   const primary =
-    primaryAgent ?? (settings.defaultTuiAgent && settings.defaultTuiAgent !== 'blank'
+    primaryAgent ??
+    (settings.defaultTuiAgent && settings.defaultTuiAgent !== 'blank'
       ? settings.defaultTuiAgent
       : null)
   const agent = resolveCommitMessageAgentChoice(null, primary, settings.disabledTuiAgents)
@@ -32,7 +33,10 @@ export function getAuxiliaryBaselineAgentSpec(
 
 export function resolveAuxiliaryGenerationParams(
   settings: Partial<
-    Pick<GlobalSettings, 'defaultTuiAgent' | 'agentCmdOverrides' | 'disabledTuiAgents' | 'auxiliaryModels'>
+    Pick<
+      GlobalSettings,
+      'defaultTuiAgent' | 'agentCmdOverrides' | 'disabledTuiAgents' | 'auxiliaryModels'
+    >
   >,
   task: AuxiliaryTaskId,
   baseline: ResolvedSourceControlAiGenerationParams,
@@ -42,9 +46,10 @@ export function resolveAuxiliaryGenerationParams(
   const route = resolveAuxiliaryModelRoute(
     settings.auxiliaryModels,
     task,
-    primaryAgent ?? (settings.defaultTuiAgent && settings.defaultTuiAgent !== 'blank'
-      ? settings.defaultTuiAgent
-      : null)
+    primaryAgent ??
+      (settings.defaultTuiAgent && settings.defaultTuiAgent !== 'blank'
+        ? settings.defaultTuiAgent
+        : null)
   )
   if (!route) {
     return { ok: true, params: baseline }

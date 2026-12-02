@@ -1,21 +1,25 @@
-import type { AiVaultTokenUsage } from '../../../../shared/ai-vault/contracts/ai-vault-types'
-import { wslGatedReaddir } from '../../../native-chat/wsl-transcript-fs-access'
-import { addTokenUsage } from '../../session-scanner-token-values'
 import { dirname, join } from 'node:path'
-import { throwIfAiVaultScanCancelled, waitForAiVaultScan } from '../../ai-vault-scan-cancellation'
+import {
+  throwIfAiVaultScanCancelled,
+  waitForAiVaultScan
+} from '../../scan-lifecycle/ai-vault-scan-cancellation'
 import {
   openTranscriptReadStream,
+  wslGatedReaddir,
   wslGatedReadFile
-} from '../../../native-chat/wsl-transcript-fs-access'
-import { WslTranscriptFsError } from '../../../native-chat/wsl-transcript-fs-error'
+} from '../../../native-chat/transcript-filesystem/wsl-transcript-fs-access'
+import { WslTranscriptFsError } from '../../../native-chat/transcript-filesystem/wsl-transcript-fs-error'
 import { createInterface } from 'node:readline'
-import type { AiVaultSession } from '../../../../shared/ai-vault/contracts/ai-vault-types'
+import type {
+  AiVaultSession,
+  AiVaultTokenUsage
+} from '../../../../shared/ai-vault/contracts/ai-vault-types'
 import {
   createAccumulator,
   finalizeSession,
   updateTimeline
-} from '../../session-scanner-accumulator'
-import { addSessionContent, addSessionText } from '../../session-scanner-messages'
+} from '../../parsing/session-scanner-accumulator'
+import { addSessionContent, addSessionText } from '../../parsing/session-scanner-messages'
 import {
   kimiPrimaryAgentWirePath,
   kimiSessionIdFromStatePath,
@@ -24,10 +28,14 @@ import {
 } from './session-scanner-kimi-paths'
 import type { FileWithMtime, SessionAccumulator } from '../../session-scanner-types'
 import type { TranscriptMessageSink } from '../../transcripts/session-transcript-consumers'
-import { asRecord } from '../../session-scanner-record-value'
-import { extractContentText, normalizeTitleText } from '../../session-scanner-text-normalization'
-import { extractString, parseJsonObject } from '../../session-scanner-values'
-import { numberValue } from '../../session-scanner-token-values'
+import { asRecord } from '../../parsing/session-record-fields'
+import {
+  extractContentText,
+  normalizeTitleText
+} from '../../parsing/session-scanner-text-normalization'
+import { extractString } from '../../../../shared/text/trimmed-string'
+import { parseJsonObject } from '../../parsing/session-json-object'
+import { addTokenUsage, numberValue } from '../../parsing/session-scanner-token-values'
 
 // State supplies metadata, session_index supplies cwd, and the wire transcript supplies messages and usage.
 export async function parseKimiSessionFile(
@@ -74,12 +82,13 @@ export async function parseKimiSessionFile(
 
   accumulator.title = normalizeTitleText(extractString(stateRecord.title) ?? '')
   accumulator.fallbackTitle = normalizeTitleText(extractString(stateRecord.lastPrompt) ?? '')
-  updateTimeline(accumulator, extractString(stateRecord.createdAt))
-  updateTimeline(accumulator, extractString(stateRecord.updatedAt))
+  // Older Kimi state stores ISO strings; v2 state stores epoch milliseconds.
+  updateTimeline(accumulator, stateRecord.createdAt)
+  updateTimeline(accumulator, stateRecord.updatedAt)
 
   const primaryWirePath = kimiPrimaryAgentWirePath(file.path, stateRecord)
   await consumeKimiWireTranscript(accumulator, primaryWirePath, signal)
-  await consumeKimiSubagentUsage(accumulator, file.path, primaryWirePath)
+  await consumeKimiSubagentUsage(accumulator, file.path, primaryWirePath, signal)
 
   return finalizeSession(accumulator, platform)
 }
@@ -87,15 +96,23 @@ export async function parseKimiSessionFile(
 async function consumeKimiSubagentUsage(
   accumulator: SessionAccumulator,
   statePath: string,
-  primaryWirePath: string
+  primaryWirePath: string,
+  signal?: AbortSignal
 ): Promise<void> {
   let entries
   try {
-    entries = await wslGatedReaddir(join(dirname(statePath), 'agents'), 'scan')
+    entries = await waitForAiVaultScan(
+      wslGatedReaddir(join(dirname(statePath), 'agents'), 'scan', signal),
+      signal
+    )
   } catch (error) {
+    throwIfAiVaultScanCancelled(signal)
     // Same rule as the primary transcript: a gate refusal must not be cached
     // as an under-counted session.
-    if (error instanceof WslTranscriptFsError) {
+    if (
+      error instanceof WslTranscriptFsError ||
+      (error instanceof Error && error.name === 'AbortError')
+    ) {
       throw error
     }
     return
@@ -108,15 +125,16 @@ async function consumeKimiSubagentUsage(
     if (wirePath === primaryWirePath) {
       continue
     }
-    await consumeKimiWireUsage(accumulator, wirePath)
+    await consumeKimiWireUsage(accumulator, wirePath, signal)
   }
 }
 
 async function consumeKimiWireUsage(
   accumulator: SessionAccumulator,
-  wirePath: string
+  wirePath: string,
+  signal?: AbortSignal
 ): Promise<void> {
-  const input = openTranscriptReadStream(wirePath, { encoding: 'utf-8' }, 'scan')
+  const input = openTranscriptReadStream(wirePath, { encoding: 'utf-8' }, 'scan', signal)
   const lines = createInterface({ input, crlfDelay: Infinity })
   try {
     for await (const line of lines) {
@@ -126,9 +144,13 @@ async function consumeKimiWireUsage(
       }
     }
   } catch (error) {
+    throwIfAiVaultScanCancelled(signal)
     // Subagent transcript not flushed yet — its usage simply stays uncounted.
     // A gate refusal instead means a partial count must not be cached.
-    if (error instanceof WslTranscriptFsError) {
+    if (
+      error instanceof WslTranscriptFsError ||
+      (error instanceof Error && error.name === 'AbortError')
+    ) {
       throw error
     }
   } finally {

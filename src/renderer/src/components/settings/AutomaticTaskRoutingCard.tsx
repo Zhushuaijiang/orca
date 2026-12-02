@@ -1,5 +1,5 @@
 import { translate } from '@/i18n/i18n'
-import type { GlobalSettings } from '../../../../shared/global-settings-types'
+import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import type { AutomaticTaskRoutingSettings } from '../../../../shared/automatic-task-routing-types'
 import { AuxiliaryModelRouteFields } from './AuxiliaryModelRouteFields'
 import { Card, CardContent } from '../ui/card'

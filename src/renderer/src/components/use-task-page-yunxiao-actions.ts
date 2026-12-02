@@ -1,14 +1,14 @@
 import { useCallback } from 'react'
 
 import { useAppStore } from '@/store'
+import type { LinkedWorkItemSummary } from '@/lib/workspace/creation/new-workspace'
 import {
   getLinkedWorkItemSuggestedName,
-  getLinkedWorkItemWorkspaceName,
-  type LinkedWorkItemSummary
-} from '@/lib/new-workspace'
+  getLinkedWorkItemWorkspaceName
+} from '../../../shared/workspace/naming/workspace-name'
 import { buildYunxiaoWorkspaceSource } from '../../../shared/new-workspace/workspace-source'
 import type { TaskSourceContext } from '../../../shared/work-items/task-source-context'
-import type { Repo } from '../../../shared/repo-types'
+import type { Repo } from '../../../shared/repository/repo-types'
 import type { YunxiaoWorkItem } from '../../../shared/types'
 import {
   buildCodeMergeLinkedWorkItem,

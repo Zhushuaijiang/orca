@@ -2,13 +2,12 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createGlobalSettingsFixture } from '../../shared/global-settings-test-fixture'
+import { createGlobalSettingsFixture } from '../../shared/settings/global-settings-test-fixture'
 import { getCommitMessageAgentSpec } from '../../shared/source-control/ai/generation/commit-message-agent-spec'
 import { TUI_AGENT_CONFIG, isTuiAgent } from '../../shared/agent-launch/catalog/tui-agent-config'
 import { createAuxiliaryRuntimeTarget as target } from './auxiliary-generation-test-fixture'
 import { resolveAuxiliaryWorkspaceTarget } from './auxiliary-workspace-target'
 import { RuntimeAuxiliaryGeneration } from './runtime-auxiliary-generation'
-
 
 const temporaryDirectories: string[] = []
 afterEach(async () => {

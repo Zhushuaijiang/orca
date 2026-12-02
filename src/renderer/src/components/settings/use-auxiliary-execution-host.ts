@@ -1,8 +1,8 @@
 import { useAppStore } from '../../store'
-import { getResolvedExecutionHostIdForWorktree } from '@/lib/resolved-worktree-execution-host'
+import { getResolvedExecutionHostIdForWorktree } from '@/lib/workspace/ownership/resolved-worktree-execution-host'
 import { runtimeTargetForOwnerEnvironment } from '../../runtime/rpc/targets/runtime-client-target'
-import { useActiveProjectSkillRuntime } from '@/hooks/useActiveProjectSkillRuntime'
-import type { GlobalSettings } from '../../../../shared/global-settings-types'
+import { useActiveProjectSkillRuntime } from '@/hooks/skills/runtime/useActiveProjectSkillRuntime'
+import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 
 export function useAuxiliaryExecutionHost(settings: GlobalSettings): string {
   const worktree = useAppStore((state) => state.activeWorktreeId)

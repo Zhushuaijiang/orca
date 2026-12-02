@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { mockPtyProcess } from './testing/pty-subprocess-test-harness'
+function mockPtyProcess() {
+  const dataListeners = new Set<(data: string) => void>()
+  const exitListeners = new Set<(event: { exitCode: number }) => void>()
+  return {
+    onData: (cb: (data: string) => void) => {
+      dataListeners.add(cb)
+      return { dispose: () => dataListeners.delete(cb) }
+    },
+    onExit: (cb: (event: { exitCode: number }) => void) => {
+      exitListeners.add(cb)
+      return { dispose: () => exitListeners.delete(cb) }
+    },
+    _simulateData: (data: string) => {
+      for (const cb of Array.from(dataListeners)) {
+        cb(data)
+      }
+    },
+    _simulateExit: (exitCode: number) => {
+      for (const cb of Array.from(exitListeners)) {
+        cb({ exitCode })
+      }
+    }
+  }
+}
 import { wslPtyStartupShouldRetry } from './wsl-pty-startup'
 
 describe('wslPtyStartupShouldRetry', () => {

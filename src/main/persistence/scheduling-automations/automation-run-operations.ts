@@ -1,22 +1,32 @@
-import type { YunxiaoRequirementGateOutcome, YunxiaoTodoPoolItem, YunxiaoTodoPoolStatus } from '../../../shared/yunxiao-types'
-import { reconcileAutomationRunTodoPool } from './automation-run-todo-pool-state'
-export { setAutomationRunYunxiaoTodoPoolClaim } from './automation-run-todo-pool-state'
-import { normalizeAutomationYunxiaoTodoPoolClaim } from './yunxiao-automation-todo-pool-source'
-import { normalizeYunxiaoRequirementGateOutcomes } from './yunxiao-requirement-contract-normalization'
+import type {
+  YunxiaoRequirementGateOutcome,
+  YunxiaoTodoPoolItem,
+  YunxiaoTodoPoolStatus
+} from '../../../shared/yunxiao-types'
+import {
+  reconcileAutomationRunTodoPool,
+  resolveUpdatedRunYunxiaoFields,
+  setAutomationRunYunxiaoTodoPoolClaim
+} from './automation-run-todo-pool-state'
+export { setAutomationRunYunxiaoTodoPoolClaim }
 import { randomUUID } from 'node:crypto'
-import { isFinalAutomationRunStatus } from '../../../shared/automations/history/automation-run'
+import { isDeepStrictEqual } from 'node:util'
+import {
+  AUTOMATION_RUN_CANCELLED_ERROR,
+  isFinalAutomationRunStatus,
+  type AutomationDispatchResult,
+  type AutomationRun,
+  type AutomationRunStatus,
+  type AutomationRunTrigger,
+  type ReadonlyAutomationRun
+} from '../../../shared/automations/history/automation-run'
+import { markAutomationRunResultIgnored } from './automation-run-ignored-results'
+import { guardAutomationRunUpdate, resultErrorCodeFields } from './automation-run-update-guard'
 import { normalizeSetupSkippedContent } from './automation-setup-skipped-content'
 import { invalidateLocalWorktreeMetadataPruneInputs } from '../../workspaces/catalog/local-worktree-metadata-prune-gate'
 import type { Automation } from '../../../shared/automations/automation-definition'
-import type {
-  AutomationDispatchResult,
-  AutomationRun,
-  AutomationRunStatus,
-  AutomationRunsPage,
-  AutomationRunTrigger
-} from '../../../shared/automations/history/automation-run'
-import type { PersistedState } from '../../../shared/persisted-state-types'
-import { extractYunxiaoRequirementGateOutcomesFromSnapshot } from '../../../shared/yunxiao-requirement-gate-outcome'
+import type { PersistedState } from '../../../shared/orca-profiles/persisted-state-types'
+import { runHasEvent, type AutomationRunEvent } from '../../../shared/automation-event-triggers'
 import {
   nextAutomationRunNumber,
   pruneAutomationRuns
@@ -25,8 +35,7 @@ import {
   compareAutomationRunsNewestFirst,
   paginateAutomationRuns
 } from '../../../shared/automations/history/automation-run-cursor'
-import type { HostWorktreeTarget } from '../../../shared/worktree/host-qualified-identity'
-import { parseWorkspaceKey } from '../../../shared/workspace-scope'
+import { foldOccurrence, touchAutomation } from './automation-run-occurrence-folding'
 import {
   normalizeAutomationPrecheckResult,
   normalizeAutomationRunOutputSnapshot,
@@ -34,19 +43,30 @@ import {
   normalizeAutomationRunTerminalPtyId,
   normalizeAutomationRunWorkspaceDisplayName
 } from './automation-context-migration'
+export { snapshotAutomationRunWorkspaceDisplayName } from './automation-run-workspace-display-name'
+
+import {
+  computeCreatedAutomationRunDelta,
+  replaceAutomationRunById,
+  type AutomationRunsDelta
+} from '../loading-store/automation-state/automation-runs-change-tracker'
 
 export type AutomationRunOperations = {
   state: PersistedState
   flush: () => void
-  recordAutomationRunsMutation?: (runs: readonly AutomationRun[]) => void
+  recordAutomationRunsDelta?: (
+    delta: AutomationRunsDelta | null,
+    prev: readonly AutomationRun[] | undefined,
+    next: readonly AutomationRun[]
+  ) => void
   recordManualRun: () => void
   getWorkspaceDisplayName: (workspaceId: string | null | undefined) => string | null
-  applyYunxiaoRequirementGateOutcome: (args: {
+  applyYunxiaoRequirementGateOutcome?: (args: {
     runId: string
     itemIds?: readonly string[]
     outcome: YunxiaoRequirementGateOutcome
   }) => YunxiaoTodoPoolItem[]
-  updateYunxiaoTodoPoolClaimStatus: (args: {
+  updateYunxiaoTodoPoolClaimStatus?: (args: {
     runId: string
     itemIds?: readonly string[]
     excludeItemIds?: readonly string[]
@@ -59,18 +79,8 @@ export type AutomationRunOperations = {
   }) => YunxiaoTodoPoolItem[]
 }
 
-function touchAutomation(state: PersistedState, automationId: string, now: number): void {
-  if (!state.automations.some((entry) => entry.id === automationId)) {
-    return
-  }
-  state.automations = state.automations.map((entry) =>
-    entry.id === automationId ? { ...entry, lastRunAt: now, updatedAt: now } : entry
-  )
-}
-
-function sortedAutomationRuns(state: PersistedState, automationId?: string): AutomationRun[] {
-  const runs = state.automationRuns ?? []
-  return [...(automationId ? runs.filter((run) => run.automationId === automationId) : runs)]
+function normalizedNewestFirst(runs: readonly AutomationRun[]): readonly ReadonlyAutomationRun[] {
+  return runs
     .map((run) => ({
       ...run,
       precheckResult: normalizeAutomationPrecheckResult(run.precheckResult)
@@ -78,8 +88,27 @@ function sortedAutomationRuns(state: PersistedState, automationId?: string): Aut
     .sort(compareAutomationRunsNewestFirst)
 }
 
-export function listAutomationRuns(state: PersistedState, automationId?: string): AutomationRun[] {
-  return sortedAutomationRuns(state, automationId)
+export function listAutomationRuns(state: PersistedState, automationId?: string) {
+  const runs = state.automationRuns ?? []
+  return normalizedNewestFirst(
+    automationId ? runs.filter((run) => run.automationId === automationId) : runs
+  )
+}
+
+/** Each named automation's runs, newest first, from one pass over the run history. */
+export function listAutomationRunsByAutomation(
+  state: PersistedState,
+  automationIds: readonly string[]
+) {
+  const wanted = new Set(automationIds)
+  if (wanted.size === 0) {
+    return new Map<string, readonly ReadonlyAutomationRun[]>()
+  }
+  const grouped = Map.groupBy(
+    (state.automationRuns ?? []).filter((run) => wanted.has(run.automationId)),
+    (run) => run.automationId
+  )
+  return new Map([...grouped].map(([id, runs]) => [id, normalizedNewestFirst(runs)]))
 }
 
 export function listAutomationRunsPage(
@@ -87,18 +116,26 @@ export function listAutomationRunsPage(
   automationId: string | undefined,
   limit = 100,
   cursor?: string
-): AutomationRunsPage {
-  return paginateAutomationRuns(sortedAutomationRuns(state, automationId), limit, cursor)
+) {
+  return paginateAutomationRuns(listAutomationRuns(state, automationId), limit, cursor)
 }
 
 export function createAutomationRun(
   operations: AutomationRunOperations,
   automation: Automation,
   scheduledFor: number,
-  trigger: AutomationRunTrigger = 'scheduled'
+  trigger: AutomationRunTrigger = 'scheduled',
+  event?: AutomationRunEvent,
+  // Chosen ahead when something must name the run before it exists.
+  id: string = randomUUID()
 ): AutomationRun {
+  // An event run is keyed by its source event; others by their occurrence.
   const existing = (operations.state.automationRuns ?? []).find(
-    (run) => run.automationId === automation.id && run.scheduledFor === scheduledFor
+    (run) =>
+      run.automationId === automation.id &&
+      (trigger === 'event'
+        ? run.trigger === 'event' && event !== undefined && runHasEvent(run, event.key)
+        : run.trigger !== 'event' && run.scheduledFor === scheduledFor)
   )
   if (existing) {
     return existing
@@ -109,7 +146,7 @@ export function createAutomationRun(
     (operations.state.automationRuns ?? []).filter((run) => run.automationId === automation.id)
   )
   const run: AutomationRun = {
-    id: randomUUID(),
+    id,
     automationId: automation.id,
     runNumber,
     runContext: automation.runContext ?? null,
@@ -120,7 +157,7 @@ export function createAutomationRun(
     trigger,
     workspaceId: automation.workspaceId,
     workspaceDisplayName: operations.getWorkspaceDisplayName(automation.workspaceId),
-    sessionKind: 'terminal',
+    sessionKind: automation.bot ? 'chat' : 'terminal',
     chatSessionId: null,
     terminalSessionId: null,
     terminalPaneKey: null,
@@ -134,13 +171,29 @@ export function createAutomationRun(
     error: null,
     startedAt: null,
     dispatchedAt: null,
-    createdAt: now
+    createdAt: now,
+    ...(event ? { event } : {}),
+    // Every event run names its source, even with no actor: a bot request it sends is marked as started by it.
+    ...(event
+      ? {
+          triggeredBy: {
+            source: event.source,
+            event: event.event,
+            ...(event.actor ? { actor: event.actor } : {}),
+            ...(event.actorId ? { actorId: event.actorId } : {}),
+            ...(event.place ? { place: event.place } : {})
+          }
+        }
+      : {})
   }
-  operations.state.automationRuns = pruneAutomationRuns([
-    ...(operations.state.automationRuns ?? []),
-    run
-  ])
-  operations.recordAutomationRunsMutation?.(operations.state.automationRuns ?? [])
+  const prev = operations.state.automationRuns
+  const next = pruneAutomationRuns([...(prev ?? []), run])
+  operations.state.automationRuns = next
+  operations.recordAutomationRunsDelta?.(
+    computeCreatedAutomationRunDelta(prev, next, run),
+    prev,
+    next
+  )
   if (trigger === 'manual') {
     operations.recordManualRun()
   }
@@ -148,14 +201,15 @@ export function createAutomationRun(
   return run
 }
 
+/** With an event, folds only into an event row, which then carries that latest event. */
 export function recordRepeatedAutomationSkip(
   operations: AutomationRunOperations,
   automationId: string,
   error: string,
-  scheduledFor: number
+  scheduledFor: number,
+  event?: AutomationRunEvent
 ): AutomationRun | null {
-  const runs = operations.state.automationRuns ?? []
-  const latest = runs
+  const latest = (operations.state.automationRuns ?? [])
     .filter((run) => run.automationId === automationId)
     .reduce<AutomationRun | null>(
       (newest, run) => (!newest || run.createdAt > newest.createdAt ? run : newest),
@@ -163,60 +217,28 @@ export function recordRepeatedAutomationSkip(
     )
   if (
     !latest ||
-    latest.status !== 'skipped_unavailable' ||
-    latest.trigger !== 'scheduled' ||
+    (latest.status !== 'skipped_unavailable' && latest.status !== 'skipped_missed') ||
+    latest.trigger !== (event ? 'event' : 'scheduled') ||
     latest.error !== error
   ) {
     return null
   }
-  if ((latest.lastOccurrenceAt ?? latest.scheduledFor) === scheduledFor) {
-    return latest
-  }
-  const now = Date.now()
-  const updated: AutomationRun = {
-    ...latest,
-    occurrenceCount: (latest.occurrenceCount ?? 1) + 1,
-    lastOccurrenceAt: scheduledFor
-  }
-  // Replace the array to invalidate identity-keyed list projections.
-  operations.state.automationRuns = runs.map((run) => (run.id === latest.id ? updated : run))
-  operations.recordAutomationRunsMutation?.(operations.state.automationRuns)
-  touchAutomation(operations.state, automationId, now)
-  operations.flush()
-  return updated
-}
-
-/** Rewrites of the same error (e.g. usage writes) keep its code; a different error drops a stale one. */
-function resultErrorCodeFields(
-  result: AutomationDispatchResult,
-  previous: AutomationRun
-): Pick<AutomationRun, 'errorCode' | 'errorParams'> {
-  const source = result.errorCode
-    ? result
-    : result.error && result.error === previous.error
-      ? previous
-      : null
-  if (!result.error || !source?.errorCode) {
-    return {}
-  }
-  return {
-    errorCode: source.errorCode,
-    ...(source.errorParams ? { errorParams: source.errorParams } : {})
-  }
+  return foldOccurrence(operations, latest, scheduledFor, event)
 }
 
 export function updateAutomationRun(
   operations: AutomationRunOperations,
   result: AutomationDispatchResult
 ): AutomationRun {
-  const index = (operations.state.automationRuns ?? []).findIndex(
-    (entry) => entry.id === result.runId
+  const guarded = guardAutomationRunUpdate(
+    (operations.state.automationRuns ?? []).find((entry) => entry.id === result.runId),
+    result
   )
-  if (index === -1) {
-    throw new Error('Automation run not found.')
+  if ('ignored' in guarded) {
+    return guarded.ignored
   }
+  const { previous } = guarded
   const now = Date.now()
-  const previous = operations.state.automationRuns[index]
   const { errorCode: _code, errorParams: _params, ...current } = previous
   const workspaceId = result.workspaceId ?? current.workspaceId
   const workspaceDisplayName = Object.hasOwn(result, 'workspaceDisplayName')
@@ -225,26 +247,6 @@ export function updateAutomationRun(
   const outputSnapshot = Object.hasOwn(result, 'outputSnapshot')
     ? normalizeAutomationRunOutputSnapshot(result.outputSnapshot)
     : normalizeAutomationRunOutputSnapshot(current.outputSnapshot)
-  const snapshotYunxiaoRequirementOutcomes = normalizeYunxiaoRequirementGateOutcomes(
-    extractYunxiaoRequirementGateOutcomesFromSnapshot(outputSnapshot)
-  )
-  const resultYunxiaoRequirementOutcomes = Object.hasOwn(result, 'yunxiaoRequirementOutcomes')
-    ? normalizeYunxiaoRequirementGateOutcomes(result.yunxiaoRequirementOutcomes)
-    : null
-  const resultYunxiaoRequirementOutcome = Object.hasOwn(result, 'yunxiaoRequirementOutcome')
-    ? normalizeYunxiaoRequirementGateOutcomes(
-        result.yunxiaoRequirementOutcome ? [result.yunxiaoRequirementOutcome] : null
-      )
-    : null
-  const nextYunxiaoRequirementOutcomes = Object.hasOwn(result, 'yunxiaoRequirementOutcomes')
-    ? (resultYunxiaoRequirementOutcomes ?? snapshotYunxiaoRequirementOutcomes)
-    : Object.hasOwn(result, 'yunxiaoRequirementOutcome')
-      ? (resultYunxiaoRequirementOutcome ?? snapshotYunxiaoRequirementOutcomes)
-      : (snapshotYunxiaoRequirementOutcomes ??
-        normalizeYunxiaoRequirementGateOutcomes(current.yunxiaoRequirementOutcomes) ??
-        normalizeYunxiaoRequirementGateOutcomes(
-          current.yunxiaoRequirementOutcome ? [current.yunxiaoRequirementOutcome] : null
-        ))
   const updated: AutomationRun = {
     ...current,
     status: result.status,
@@ -270,17 +272,20 @@ export function updateAutomationRun(
     precheckResult: Object.hasOwn(result, 'precheckResult')
       ? normalizeAutomationPrecheckResult(result.precheckResult)
       : normalizeAutomationPrecheckResult(current.precheckResult),
-    yunxiaoTodoPoolClaim: Object.hasOwn(result, 'yunxiaoTodoPoolClaim')
-      ? normalizeAutomationYunxiaoTodoPoolClaim(result.yunxiaoTodoPoolClaim)
-      : normalizeAutomationYunxiaoTodoPoolClaim(current.yunxiaoTodoPoolClaim),
-    yunxiaoRequirementOutcomes: nextYunxiaoRequirementOutcomes,
-    yunxiaoRequirementOutcome: nextYunxiaoRequirementOutcomes?.[0] ?? null,
+    ...resolveUpdatedRunYunxiaoFields(current, result, outputSnapshot),
     usage: Object.hasOwn(result, 'usage') ? (result.usage ?? null) : (current.usage ?? null),
-    error: result.error ?? null,
+    // Its other fields (terminal references, usage) still update; its outcome is the cancel.
+    error:
+      previous.error === AUTOMATION_RUN_CANCELLED_ERROR ? previous.error : (result.error ?? null),
     ...resultErrorCodeFields(result, previous),
     startedAt: current.startedAt ?? now,
     dispatchedAt:
       result.status === 'dispatched' ? (result.dispatchedAt ?? now) : current.dispatchedAt,
+    ...(result.handledInTurn ? { handledInTurn: true as const } : {}),
+    // Launch evidence is durable: the first recorded dispatch-start time survives later rewrites.
+    ...((current.launchedAt ?? result.launchedAt) !== undefined
+      ? { launchedAt: current.launchedAt ?? result.launchedAt }
+      : {}),
     // Later updates (completion) keep the dispatch's note.
     ...(result.setupSkippedReason === 'setup-changed'
       ? {
@@ -289,12 +294,16 @@ export function updateAutomationRun(
         }
       : {})
   }
-  // Replace the array to invalidate identity-keyed list projections.
-  operations.state.automationRuns = operations.state.automationRuns.map((run) =>
-    run.id === result.runId ? updated : run
-  )
+  // A late same-status result (e.g. dispatch_failed after cancel) that changes no effective field must
+  // not replace history, touch the automation, flush, or re-announce.
+  if (isFinalAutomationRunStatus(previous.status) && isDeepStrictEqual(previous, updated)) {
+    return markAutomationRunResultIgnored(previous)
+  }
+  const prev = operations.state.automationRuns
+  const { nextRuns, delta } = replaceAutomationRunById(prev, result.runId, updated)
+  operations.state.automationRuns = nextRuns
   reconcileAutomationRunTodoPool(operations, updated)
-  operations.recordAutomationRunsMutation?.(operations.state.automationRuns)
+  operations.recordAutomationRunsDelta?.(delta, prev, nextRuns)
   if (!isFinalAutomationRunStatus(current.status) && isFinalAutomationRunStatus(updated.status)) {
     // Final runs stop pinning workspace metadata (#17775).
     invalidateLocalWorktreeMetadataPruneInputs()
@@ -302,35 +311,4 @@ export function updateAutomationRun(
   touchAutomation(operations.state, updated.automationId, now)
   operations.flush()
   return updated
-}
-
-export function snapshotAutomationRunWorkspaceDisplayName(
-  operations: AutomationRunOperations,
-  target: HostWorktreeTarget,
-  displayName: string
-): number {
-  const normalizedDisplayName = normalizeAutomationRunWorkspaceDisplayName(displayName)
-  if (!normalizedDisplayName) {
-    return 0
-  }
-  // Folder UUIDs are globally unique even when the run's project host differs.
-  const hostScoped = parseWorkspaceKey(target.id)?.type !== 'folder'
-  let updatedCount = 0
-  operations.state.automationRuns = (operations.state.automationRuns ?? []).map((run) => {
-    if (
-      run.workspaceId !== target.id ||
-      // Match same-ID runs by host when their context provides proof.
-      (hostScoped && run.runContext && run.runContext.hostId !== target.hostId) ||
-      run.workspaceDisplayName === normalizedDisplayName
-    ) {
-      return run
-    }
-    updatedCount += 1
-    return { ...run, workspaceDisplayName: normalizedDisplayName }
-  })
-  if (updatedCount > 0) {
-    operations.recordAutomationRunsMutation?.(operations.state.automationRuns ?? [])
-    operations.flush()
-  }
-  return updatedCount
 }

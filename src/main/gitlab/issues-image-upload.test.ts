@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type * as GlUtils from './gl-utils'
-
 const {
   glabExecFileAsyncMock,
   glabApiWithHeadersMock,
@@ -22,21 +20,23 @@ const {
   releaseMock: vi.fn()
 }))
 
-vi.mock('./gl-utils', async () => {
-  const actual = await vi.importActual<typeof GlUtils>('./gl-utils')
-  return {
-    ...actual,
-    glabExecFileAsync: glabExecFileAsyncMock,
-    glabApiWithHeaders: glabApiWithHeadersMock,
-    getIssueProjectRef: getIssueProjectRefMock,
-    resolveIssueSource: resolveIssueSourceMock,
-    getGlabKnownHosts: getGlabKnownHostsMock,
-    acquire: acquireMock,
-    release: releaseMock
-  }
-})
+vi.mock('../git/command-runner/hosted-cli/glab-exec-file', () => ({
+  glabExecFileAsync: glabExecFileAsyncMock
+}))
+vi.mock('./requests/glab-request-admission', () => ({
+  glabApiWithHeaders: glabApiWithHeadersMock,
+  acquire: acquireMock,
+  release: releaseMock
+}))
+vi.mock('./issues/gitlab-issue-source-resolution', () => ({
+  getIssueProjectRef: getIssueProjectRefMock,
+  resolveIssueSource: resolveIssueSourceMock
+}))
+vi.mock('./projects/gitlab-known-host-probe', () => ({
+  getGlabKnownHosts: getGlabKnownHostsMock
+}))
 
-import { createIssue } from './issues'
+import { createIssue } from './issues/gitlab-issue-queries'
 
 describe('gitlab issue inline image uploads', () => {
   beforeEach(() => {

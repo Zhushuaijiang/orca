@@ -1,12 +1,17 @@
-import { closeTestStores, createStore, testState, makeRepo } from '../persistence/persistence-test-harness'
+import {
+  closeTestStores,
+  createStore,
+  testState,
+  makeRepo
+} from '../persistence/persistence-test-harness'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { YunxiaoWorkItem } from '../../shared/yunxiao-types'
-import type { AutomationLauncher } from './automation-launch'
-import { runNowSettled } from './automation-run-now-settled.test-fixture'
-import { AutomationService } from './service'
+import type { AutomationLauncher } from './launch/automation-launch'
+import { runNowSettled } from './testing/automation-run-now-settled.test-fixture'
+import { AutomationService } from './automation-service'
 
 vi.mock('electron', () => ({
   app: {

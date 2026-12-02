@@ -1,36 +1,35 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { prepareAutomaticRoutingMessage } from '../../../shared/automatic-routing-instructions'
+import { HOST_TEST_SESSION as SESSION } from './host/testing/structured-agent-session-host-test-data.test-fixture'
 import {
-  attach,
-  CALLER,
-  envelope,
-  hostTestState
-} from './host/testing/structured-agent-session-host-test-harness'
-import { HOST_TEST_SESSION as SESSION } from './host/testing/structured-agent-session-host-test-data'
-import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
+  createQueuedMessageTestRig,
+  type QueuedMessageTestRig
+} from './host/testing/structured-agent-session-queued-message-rig.test-fixture'
+
+let rig: QueuedMessageTestRig | undefined
+
+afterEach(async () => {
+  await rig?.dispose()
+  rig = undefined
+})
 
 describe('automatic routing in native message delivery', () => {
   it('delivers routing instructions while retaining the original user message and receipt', async () => {
-    const { host, dispatch } = hostTestState()
-    host.deps.prepareUserMessage = (record, body) =>
-      prepareAutomaticRoutingMessage(body, { automatic: { enabled: true } }, record.provider)
-    await attach()
-    const body: AgentJournalMessageItem = {
-      kind: 'message',
-      role: 'user',
-      blocks: [{ type: 'text', text: 'Review this change.' }]
-    }
-    expect(
-      await host.send(CALLER, { envelope: envelope('agentSession.send', { body }), body })
-    ).toMatchObject({ ok: true })
-    await vi.waitFor(() => expect(dispatch).toHaveBeenCalledOnce())
-    const delivered = dispatch.mock.calls[0]?.[0].body
+    rig = await createQueuedMessageTestRig({
+      hostDeps: {
+        prepareUserMessage: (record, body) =>
+          prepareAutomaticRoutingMessage(body, { automatic: { enabled: true } }, record.provider)
+      }
+    })
+    await rig.send('Review this change.').result
+    await vi.waitFor(() => expect(rig!.dispatch).toHaveBeenCalledOnce())
+    const delivered = rig.dispatch.mock.calls[0]?.[0].body
     expect(delivered?.blocks).toHaveLength(2)
     expect(delivered?.blocks[1]).toMatchObject({
       type: 'text',
       text: expect.stringContaining('--primary-agent codex')
     })
-    const history = await host.history({ sessionId: SESSION, direction: 'tail' })
+    const history = await rig.host.history({ sessionId: SESSION, direction: 'tail' })
     if (!history.ok) {
       throw new Error('Journal history unavailable')
     }
@@ -38,23 +37,28 @@ describe('automatic routing in native message delivery', () => {
       history.page.items.some(
         (item) =>
           item.body.kind === 'message' &&
-          JSON.stringify(item.body.blocks) === JSON.stringify(body.blocks)
+          JSON.stringify(item.body.blocks) ===
+            JSON.stringify([{ type: 'text', text: 'Review this change.' }])
       )
     ).toBe(true)
-    expect(body.blocks).toHaveLength(1)
   })
+
   it('keeps supervised-worker messages outside automatic routing', async () => {
-    const { host, dispatch } = hostTestState()
-    host.deps.prepareUserMessage = (record, body) =>
-      prepareAutomaticRoutingMessage(body, { automatic: { enabled: true } }, record.provider, true)
-    await attach()
-    const body: AgentJournalMessageItem = {
-      kind: 'message',
-      role: 'user',
-      blocks: [{ type: 'text', text: 'Worker follow-up.' }]
-    }
-    await host.send(CALLER, { envelope: envelope('agentSession.send', { body }), body })
-    await vi.waitFor(() => expect(dispatch).toHaveBeenCalledOnce())
-    expect(dispatch.mock.calls[0]?.[0].body.blocks).toEqual(body.blocks)
+    rig = await createQueuedMessageTestRig({
+      hostDeps: {
+        prepareUserMessage: (record, body) =>
+          prepareAutomaticRoutingMessage(
+            body,
+            { automatic: { enabled: true } },
+            record.provider,
+            true
+          )
+      }
+    })
+    await rig.send('Worker follow-up.').result
+    await vi.waitFor(() => expect(rig!.dispatch).toHaveBeenCalledOnce())
+    expect(rig.dispatch.mock.calls[0]?.[0].body.blocks).toEqual([
+      { type: 'text', text: 'Worker follow-up.' }
+    ])
   })
 })

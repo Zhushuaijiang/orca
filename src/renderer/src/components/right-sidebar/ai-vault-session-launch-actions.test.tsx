@@ -2,7 +2,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AiVaultSession } from '../../../../shared/ai-vault/contracts/ai-vault-types'
-import type { Repo } from '../../../../shared/repo-types'
+import type { Repo } from '../../../../shared/repository/repo-types'
 import type { Worktree } from '../../../../shared/worktree/types'
 import type { AiVaultSessionResumeTargetState } from './ai-vault/session-actions/ai-vault-session-resume'
 
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/store', () => ({ useAppStore: { getState: mocks.getState } }))
-vi.mock('@/lib/activate-tab-and-focus-pane', () => ({
+vi.mock('@/lib/workspace/tabs/activate-tab-and-focus-pane', () => ({
   activateTabAndFocusPane: mocks.activateTabAndFocusPane
 }))
 vi.mock('@/lib/worktree-activation', () => ({
@@ -36,7 +36,7 @@ vi.mock('@/lib/ai-vault-resume-command', () => ({
 vi.mock('@/lib/ai-vault-session-resume-preparation', () => ({
   prepareAiVaultSessionForResume: mocks.prepareSession
 }))
-vi.mock('@/lib/launch-ai-vault-session', () => ({
+vi.mock('@/lib/agent-session/resume/history/launch-ai-vault-session', () => ({
   launchAiVaultSessionInNewTab: mocks.launchSession
 }))
 vi.mock('@/lib/activate-ai-vault-structured-session', () => ({

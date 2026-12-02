@@ -1,0 +1,71 @@
+import { win32 as pathWin32 } from 'node:path'
+import { resolveWindowsShellLaunchArgs } from './shell-args'
+import { WindowsCmdStartupCommandError } from '../../windows-cmd-startup-command'
+import type { WindowsShellWslContext } from './shell-args'
+import {
+  resolveWindowsPowerShellSpawnChain,
+  type WindowsPowerShellResolveOptions
+} from './powershell-executable'
+
+export type WindowsShellSpawnAttempt = {
+  shellPath: string
+  shellArgs: string[]
+  effectiveCwd: string
+  validationCwd: string
+  startupCommandDeliveredInShellArgs: boolean
+  startupCommandEnv?: string
+}
+
+function toAttempt(
+  shellPath: string,
+  cwd: string,
+  defaultCwd: string,
+  wslContext: WindowsShellWslContext | undefined,
+  startupCommand: string | undefined
+): WindowsShellSpawnAttempt {
+  const resolved = resolveWindowsShellLaunchArgs(
+    shellPath,
+    cwd,
+    defaultCwd,
+    wslContext,
+    startupCommand
+  )
+  return {
+    shellPath,
+    shellArgs: resolved.shellArgs,
+    effectiveCwd: resolved.effectiveCwd,
+    validationCwd: resolved.validationCwd,
+    startupCommandDeliveredInShellArgs: resolved.startupCommandDeliveredInShellArgs === true,
+    ...(resolved.startupCommandEnv !== undefined
+      ? { startupCommandEnv: resolved.startupCommandEnv }
+      : {})
+  }
+}
+
+/** Requested PowerShell → inbox PowerShell → cmd.exe, with absolute ConPTY-safe paths and per-shell argv.
+ * Store alias stubs fail CreateProcessW (5); non-PowerShell requests retain their single-shell path. */
+export function buildWindowsPowerShellSpawnAttempts(args: {
+  shellPath: string
+  cwd: string
+  defaultCwd: string
+  wslContext?: WindowsShellWslContext
+  startupCommand?: string
+  resolveOptions?: WindowsPowerShellResolveOptions
+}): WindowsShellSpawnAttempt[] {
+  const basename = pathWin32.basename(args.shellPath).toLowerCase()
+  if (basename !== 'pwsh.exe' && basename !== 'powershell.exe') {
+    return []
+  }
+  const chain = resolveWindowsPowerShellSpawnChain(basename, args.resolveOptions)
+  return chain.flatMap((candidate) => {
+    try {
+      return [toAttempt(candidate, args.cwd, args.defaultCwd, args.wslContext, args.startupCommand)]
+    } catch (error) {
+      // An incompatible cmd fallback must not block a valid PowerShell launch or truncate its prompt.
+      if (error instanceof WindowsCmdStartupCommandError) {
+        return []
+      }
+      throw error
+    }
+  })
+}

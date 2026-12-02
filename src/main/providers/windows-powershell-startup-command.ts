@@ -1,4 +1,4 @@
-import { encodePowerShellCommand } from '../../shared/powershell-command-encoding'
+import { encodePowerShellCommand } from '../../shared/shell/launch/powershell-command-encoding'
 import {
   getPowerShellOsc133Bootstrap,
   getPowerShellOsc133StartupCommandMark
@@ -6,8 +6,8 @@ import {
 import { quoteStartupArg } from '../../shared/agent-launch/startup/tui-agent-startup-shell'
 
 const POWERSHELL_STARTUP_COMMAND_TEXT_MAX_CHARS = 6000
-// Includes ~400 encoded chars for the startup command mark so real commands keep the prior budget.
-const POWERSHELL_ENCODED_COMMAND_ARG_MAX_CHARS = 28_400
+// Leaves ~950 chars for executable path + flags under CreateProcess's 32,767-char limit.
+const POWERSHELL_ENCODED_COMMAND_ARG_MAX_CHARS = 31_800
 
 export const POWERSHELL_STARTUP_COMMAND_ENV = 'ORCA_POWERSHELL_STARTUP_COMMAND'
 

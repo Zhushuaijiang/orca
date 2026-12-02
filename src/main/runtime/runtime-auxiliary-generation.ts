@@ -13,13 +13,13 @@ import {
 import type { ResolvedSourceControlAiGenerationParams } from '../../shared/source-control-ai'
 import type { TuiAgent } from '../../shared/agent-launch/catalog/tui-agent'
 import { resolveAuxiliaryTaskLaunch } from '../../shared/auxiliary-task-launch'
-import { cancelLocalGeneration } from '../text-generation/source-control-generation-lanes'
-import { prepareLocalCommitMessageAgentEnv } from '../text-generation/commit-message-agent-environment'
-import { spawnSourceControlAgent } from '../text-generation/source-control-agent-launch'
+import { cancelLocalGeneration } from '../text-generation/execution/source-control-generation-lanes'
+import { prepareLocalCommitMessageAgentEnv } from '../text-generation/execution/commit-message-agent-environment'
+import { spawnSourceControlAgent } from '../text-generation/execution/source-control-agent-launch'
 import {
   commandBackslashMode,
   executeGenerationPlan
-} from '../text-generation/source-control-text-generation-requests'
+} from '../text-generation/requests/source-control-text-generation-requests'
 import {
   modelDiscoveryHostKeyForTarget,
   localAgentRuntimeTargetForTarget,

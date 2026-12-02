@@ -4,8 +4,8 @@ import { LoaderCircle, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { TabsContent } from '@/components/ui/tabs'
 import { useTranslate } from '@/i18n/use-translate'
-import { hasBoundedCommentBodyText } from '@/lib/comment-body-submit-state'
-import type { GitLabWorkItem } from '../../../../shared/gitlab-types'
+import { hasBoundedCommentBodyText } from '@/lib/source-control/review/comments/comment-body-submit-state'
+import type { GitLabWorkItem } from '../../../../shared/gitlab/gitlab-types'
 import type { GitLabItemDialogState } from './use-gitlab-item-dialog-state'
 import type { GitLabReviewActions } from './use-gitlab-review-actions'
 
@@ -122,15 +122,13 @@ export function GitLabFilesTab({ item, state, reviewActions, onOpenFiles }: Prop
                     ) : null}
                   </div>
                   <div className="shrink-0 text-[11px] text-muted-foreground">
-                    <span className="text-[var(--git-decoration-added)]">
-                      +{file.additions}
-                    </span>{' '}
-                    <span className="text-[var(--git-decoration-deleted)]">
-                      -{file.deletions}
-                    </span>
+                    <span className="text-[var(--git-decoration-added)]">+{file.additions}</span>{' '}
+                    <span className="text-[var(--git-decoration-deleted)]">-{file.deletions}</span>
                   </div>
                 </div>
-                {file.diff ? <GitLabMRFileDiff diff={file.diff} /> : (
+                {file.diff ? (
+                  <GitLabMRFileDiff diff={file.diff} />
+                ) : (
                   <div className="px-3 py-3 text-xs text-muted-foreground">
                     {t('auto.components.GitLabItemDialog.007423f585', 'Diff content unavailable.')}
                   </div>

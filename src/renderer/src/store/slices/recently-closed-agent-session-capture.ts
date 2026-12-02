@@ -1,6 +1,6 @@
 import type { SleepingAgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-resume'
 import type { AppState } from '../types'
-import { collectSleepingAgentSessionRecordsForWorktree } from './agent-status/agent-status-recovery-collection'
+import { collectSleepingAgentSessionRecordsForWorktree } from './agent-status/sleep-recovery/agent-status-recovery-collection'
 
 export function collectRecentlyClosedAgentSessions(
   state: AppState,
@@ -11,8 +11,8 @@ export function collectRecentlyClosedAgentSessions(
   const paneKeys = [
     ...new Set(
       [
-        ...Object.keys(state.agentStatusByPaneKey),
-        ...Object.keys(state.retainedAgentsByPaneKey),
+        ...Array.from(state.agentStatusByPaneKey.keys()),
+        ...Object.keys(state.agentConversationsByPaneKey ?? {}),
         ...Object.keys(state.sleepingAgentSessionsByPaneKey)
       ].filter((paneKey) => paneKey.startsWith(panePrefix))
     )

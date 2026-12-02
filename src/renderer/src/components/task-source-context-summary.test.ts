@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   getTaskSourceAvailabilityNotice,
   getTaskSourceContextSummary
-} from './task-source-context-summary'
-import { getExecutionHostLabel } from '../../../shared/execution-host'
+} from './task-page/source-selection/task-source-context-summary'
+import { getExecutionHostLabel } from '../../../shared/execution-host/execution-host'
 
 const LOCAL_HOST_LABEL = getExecutionHostLabel('local')
 

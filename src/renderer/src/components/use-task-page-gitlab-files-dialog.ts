@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { getTaskPageRepoSourceContext } from './task-page/task-page-source-context'
-import type { GitLabWorkItem } from '../../../shared/gitlab-types'
-import type { Repo } from '../../../shared/repo-types'
+import type { GitLabWorkItem } from '../../../shared/gitlab/gitlab-types'
+import type { Repo } from '../../../shared/repository/repo-types'
 
 /**
  * State chain for the GitLab MR/issue files dialog: the list raises items via

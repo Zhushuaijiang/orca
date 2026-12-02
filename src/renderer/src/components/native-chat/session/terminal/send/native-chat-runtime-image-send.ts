@@ -1,16 +1,27 @@
 import { applyYunxiaoRequirementPromptGate } from '../../../../../../../shared/yunxiao-requirement-prompt-gate'
-import { sendNativeChatObservedWrites } from './native-chat-observed-send'
-import { agentImagePasteWrites } from '../../../../../../../shared/agent-image-paste'
-import { agentImagePastePath } from '../../../../../../../shared/agent-image-paste-path'
+import {
+  sendNativeChatObservedWrites,
+  type NativeChatObservedWrite
+} from './native-chat-observed-send'
+import {
+  agentImagePasteWrites,
+  getAgentImageHandling
+} from '../../../../../../../shared/native-chat/input/composer/agent-image-paste'
+import { agentImagePastePath } from '../../../../../../../shared/native-chat/input/composer/agent-image-paste-path'
 import type { AgentType } from '../../../../../../../shared/agent-status/contracts/agent-status-types'
+import {
+  BRACKETED_PASTE_END,
+  BRACKETED_PASTE_START
+} from '../../../../../../../shared/terminal/input/terminal-bracketed-paste-text'
 import { sendRuntimePtyInput } from '@/runtime/hosted-terminals/input/runtime-terminal-input-send'
-import { NATIVE_CHAT_SUBMIT_DELAY_MS } from '../../../../../../../shared/native-chat/input/native-chat-answer-stepping'
+import { NATIVE_CHAT_SUBMIT_DELAY_MS } from '../../../../../../../shared/native-chat/input/questions/native-chat-answer-stepping'
 import {
   buildNativeChatImagePasteBytes,
   buildNativeChatPasteBytes,
   NATIVE_CHAT_SUBMIT
-} from '../../../../../../../shared/native-chat/input/native-chat-paste-bytes'
+} from '../../../../../../../shared/native-chat/input/composer/native-chat-paste-bytes'
 import { enqueueNativeChatPtySend } from './native-chat-pty-send-queue'
+import { afterNativeChatPasteLands, readNativeChatInputLine } from './native-chat-paste-landed'
 import {
   clearConfirmDurationMs,
   clearThenWrite,
@@ -34,18 +45,23 @@ export function sendNativeChatMessageWithImageAttachments(
   const gatedText = applyYunxiaoRequirementPromptGate(text)
   const trimmedText = gatedText.trim()
   if (options?.onWriteRejected) {
-    const writes = agentImagePasteWrites(
+    const writes: NativeChatObservedWrite[] = agentImagePasteWrites(
       agent,
       imagePaths.map((path) => buildNativeChatImagePasteBytes(agentImagePastePath(agent, path))),
       trimmedText.length > 0
     ).map((data) => ({ data, delayBeforeMs: 0 }))
+    const mentions = typedImageMentions(agent, writes)
     if (trimmedText) {
       writes.push({
         data: buildNativeChatPasteBytes(gatedText),
         delayBeforeMs: NATIVE_CHAT_IMAGE_ATTACHMENT_SETTLE_MS
       })
     }
-    writes.push({ data: NATIVE_CHAT_SUBMIT, delayBeforeMs: NATIVE_CHAT_SUBMIT_DELAY_MS })
+    writes.push({
+      data: NATIVE_CHAT_SUBMIT,
+      delayBeforeMs: NATIVE_CHAT_SUBMIT_DELAY_MS,
+      afterPasteOf: mentions + gatedText
+    })
     return sendNativeChatObservedWrites(ptyId, writes, options)
   }
   const durationMs =
@@ -68,35 +84,56 @@ export function sendNativeChatMessageWithImageAttachments(
             return
           }
           markWriteStarted()
-          for (const payload of agentImagePasteWrites(
+          const lineWasEmpty = readNativeChatInputLine(options?.readInputLine) === ''
+          const imageWrites = agentImagePasteWrites(
             agent,
             imagePaths.map((path) =>
               buildNativeChatImagePasteBytes(agentImagePastePath(agent, path))
             ),
             trimmedText.length > 0
-          )) {
+          )
+          const submitAfterPasteLands = (): void =>
+            afterNativeChatPasteLands({
+              readInputLine: options?.readInputLine,
+              lineWasEmpty,
+              text:
+                typedImageMentions(
+                  agent,
+                  imageWrites.map((data) => ({ data }))
+                ) + gatedText,
+              delay,
+              submit: () => {
+                sendRuntimePtyInput(ptyId, NATIVE_CHAT_SUBMIT, 'driving')
+                markSubmitted()
+              }
+            })
+          for (const payload of imageWrites) {
             sendRuntimePtyInput(ptyId, payload, 'driving')
           }
           if (trimmedText.length > 0) {
             delay(NATIVE_CHAT_IMAGE_ATTACHMENT_SETTLE_MS, () => {
-              sendRuntimePtyInput(ptyId, buildNativeChatPasteBytes(text), 'driving')
-              delay(NATIVE_CHAT_SUBMIT_DELAY_MS, () => {
-                sendRuntimePtyInput(ptyId, NATIVE_CHAT_SUBMIT, 'driving')
-                markSubmitted()
-              })
+              sendRuntimePtyInput(ptyId, buildNativeChatPasteBytes(gatedText), 'driving')
+              delay(NATIVE_CHAT_SUBMIT_DELAY_MS, submitAfterPasteLands)
             })
             return
           }
-          delay(NATIVE_CHAT_SUBMIT_DELAY_MS, () => {
-            sendRuntimePtyInput(ptyId, NATIVE_CHAT_SUBMIT, 'driving')
-            markSubmitted()
-          })
+          delay(NATIVE_CHAT_SUBMIT_DELAY_MS, submitAfterPasteLands)
         },
-        markSubmitted
+        () => markSubmitted('not-submitted')
       )
     },
     {
       onCancelUnsubmitted: () => clearUnsubmittedAgentInput(ptyId, options)
     }
   )
+}
+
+/** Agents without image paste get `@path` mentions, which their input line shows as text. */
+function typedImageMentions(agent: AgentType, writes: readonly { data: string }[]): string {
+  if (getAgentImageHandling(agent) === 'attachment') {
+    return ''
+  }
+  return writes
+    .map((write) => write.data.replace(BRACKETED_PASTE_START, '').replace(BRACKETED_PASTE_END, ''))
+    .join('')
 }

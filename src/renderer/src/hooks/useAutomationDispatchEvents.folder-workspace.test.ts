@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { EVERY_AGENT_CHAT } from '../../../shared/native-chat/every-agent-chat.test-fixture'
-import { launchAutomationTerminalAgent } from '../../../main/automations/automation-terminal-launch'
-import { AutomationDispatchRefusedError } from '../../../main/automations/automation-launch-runner'
+import { launchAutomationTerminalAgent } from '../../../main/automations/launch/automation-terminal-launch'
+import { createAutomationLaunchGate } from '../../../main/automations/launch/automation-launch-gate'
+import { AutomationDispatchRefusedError } from '../../../main/automations/dispatch/automation-launch-runner'
 
 function fakeRuntime() {
   return {
@@ -49,7 +50,8 @@ function launchExistingFolderWorkspace(
         ok: true,
         repo: { id: 'repo-1', displayName: 'repo', ...repoHost }
       } as never,
-      runs: []
+      runs: [],
+      gate: createAutomationLaunchGate(() => true)
     }
   )
 }

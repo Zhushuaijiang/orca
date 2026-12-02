@@ -1,14 +1,14 @@
 import { applyYunxiaoRequirementPromptGate } from '../../../../shared/yunxiao-requirement-prompt-gate'
 import { prepareWorktreeModelStartupInputs } from './runtime-worktree-model-startup'
-import { isWslShellName } from '../../../../shared/local-windows-terminal-runtime'
+import { isWslShellName } from '../../../../shared/shell/launch/local-windows-terminal-runtime'
 import type { SessionOptionValue } from '../../../../shared/native-chat/input/native-chat-session-options'
 import { agentStartedTelemetry } from '../../../agent-launch/agent-started-telemetry'
-import type { AgentLaunchPreferences } from '../../../../shared/agent-session/agent-session-host-authority'
-import type { Repo } from '../../../../shared/repo-types'
+import type { AgentLaunchPreferences } from '../../../../shared/agent-session/lifecycle/operations/agent-session-host-authority'
+import type { Repo } from '../../../../shared/repository/repo-types'
 import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
-import type { WorktreeStartupLaunch } from '../../../../shared/worktree/launch-types'
+import type { WorktreeStartupLaunch } from '../../../../shared/worktree/creation/launch-types'
 import { repoIsRemote } from '../../../../shared/agent-launch/startup/agent-launch-remote'
-import { getRepoSshConnectionId } from '../../../../shared/execution-host'
+import { getRepoSshConnectionId } from '../../../../shared/execution-host/execution-host'
 import { isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'
 import {
   isTuiAgentEnabled,
@@ -21,7 +21,7 @@ import {
   buildAgentDraftLaunchPlan,
   buildAgentStartupPlan
 } from '../../../../shared/agent-launch/startup/tui-agent-startup'
-import { planStartupWithPromptCandidate } from '../../../../shared/startup-line-prompt-carry'
+import { planStartupWithPromptCandidate } from '../../../../shared/agent-launch/startup/startup-line-prompt-carry'
 import {
   launchHostProvesAgentInFront,
   nameLocalTypedLineShell
@@ -40,7 +40,7 @@ type AttributedWorktreeStartupLaunch = WorktreeStartupLaunch & {
 }
 
 type StartupEnvironment = {
-  repo: Repo
+  repo: Pick<Repo, 'path' | 'connectionId' | 'executionHostId'>
   settings: ReturnType<RuntimeStore['getSettings']>
   /** Resolve the execution host's quoting/spawn fact, or the repair error that refuses startup. */
   getLaunchRuntime: (agent: TuiAgent) => ReturnType<typeof resolveStartupAgentLaunchRuntime>
@@ -258,7 +258,7 @@ export async function buildWorktreeStartupForAgent(
 }
 
 export async function resolveWorktreeCreateAgentStartup(
-  args: RuntimeManagedWorktreeCreateArgs,
+  args: Omit<RuntimeManagedWorktreeCreateArgs, 'repoSelector' | 'name'>,
   build: (
     agent: TuiAgent,
     prompt: string | undefined,

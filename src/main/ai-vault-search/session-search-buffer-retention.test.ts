@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest'
 import type { TranscriptMessage } from '../ai-vault/transcripts/session-transcript-consumers'
-import { SessionSearchIndexWriter } from './session-search-index-writer'
+import { SessionSearchIndexWriter } from './storage/session-search-index-writer'
 import {
   openSessionSearchIndexFile,
   syntheticCandidate,
   syntheticSession
-} from './session-search-index-test-fixture'
-import { searchMessageRows } from './session-search-message-rows'
+} from './storage/session-search-index-test-fixture'
+import { searchMessageRows } from './storage/session-search-message-rows'
 
 function heapAfterGc(): number {
   if (!globalThis.gc) {
@@ -18,7 +18,7 @@ function heapAfterGc(): number {
   return process.memoryUsage().heapUsed
 }
 
-it.each(['tool', 'user', 'assistant'] as const)(
+it.each(['user', 'assistant'] as const)(
   'keeps buffered %s rows without retaining their multi-MB messages',
   (role) => {
     const before = heapAfterGc()
@@ -33,10 +33,16 @@ it.each(['tool', 'user', 'assistant'] as const)(
     }
     expect(heapAfterGc() - before).toBeLessThan(2 * 1024 * 1024)
     expect(rows).toHaveLength(64)
-    expect(rows.every((row) => row.text.length === (role === 'tool' ? 3072 : 8000))).toBe(true)
+    expect(rows.every((row) => row.text.length === 8000)).toBe(true)
     expect(rows[63]?.text.startsWith('63:')).toBe(true)
   }
 )
+
+it('skips tool rows without buffering them', () => {
+  expect([
+    ...searchMessageRows([{ role: 'tool', text: 'x'.repeat(1024 * 1024), timestamp: null }])
+  ]).toEqual([])
+})
 
 it('commits named reads before concurrent buffers can fill the scanner heap', async () => {
   const index = await openSessionSearchIndexFile('ss-buffer-retention')

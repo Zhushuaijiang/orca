@@ -1,4 +1,4 @@
-import type { LinkedWorkItemSummary } from '@/lib/new-workspace'
+import type { LinkedWorkItemSummary } from '@/lib/workspace/creation/new-workspace'
 
 export type CodeMergeAction = 'import' | 'preflight' | 'start'
 export type CodeMergeComposerAction = Exclude<CodeMergeAction, 'import'>

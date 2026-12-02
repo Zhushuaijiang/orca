@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { getWindowsCmdPath } from './windows-powershell-executable'
-import { resolveWindowsShellLaunchArgs } from './windows-shell-args'
+import { getWindowsCmdPath } from './shell-launch/windows/powershell-executable'
+import { resolveWindowsShellLaunchArgs } from './shell-launch/windows/shell-args'
 import { windowsPtyShellArgs } from './windows-cmd-startup-command'
 
 describe.skipIf(process.platform !== 'win32')('cmd startup command execution', () => {

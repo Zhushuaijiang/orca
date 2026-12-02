@@ -11,7 +11,7 @@ import {
   isYunxiaoRequirementAgentCommand
 } from '../dfhis-environment/workflow-pack-refresh'
 import type { RuntimeStore } from './construction/runtime-store-contract'
-import type { ExecutionHostId } from '../../shared/execution-host'
+import type { ExecutionHostId } from '../../shared/execution-host/execution-host'
 import { hostWorktreeTarget } from '../../shared/worktree/host-qualified-identity'
 
 // Why: the runtime split turned these OrcaRuntimeService privates into explicit-deps
@@ -63,9 +63,7 @@ export function recordYunxiaoRequirementOutcomeFromAgentStatus(
   if (!existing) {
     return
   }
-  const outcome = extractYunxiaoRequirementGateOutcomesFromText(
-    payload.lastAssistantMessage
-  )?.find(
+  const outcome = extractYunxiaoRequirementGateOutcomesFromText(payload.lastAssistantMessage)?.find(
     (entry) =>
       !entry.requirementContract ||
       !entry.itemId ||

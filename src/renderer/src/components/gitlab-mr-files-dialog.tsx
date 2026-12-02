@@ -9,7 +9,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { GitLabMRFileDiff } from '@/components/gitlab-mr-file-diff'
-import { cn } from '@/lib/utils'
+import { cn } from '@/lib/class-names'
 import { translate } from '@/i18n/i18n'
 import type { GitLabMRFile, GitLabWorkItem, GitLabWorkItemDetails } from '../../../shared/types'
 import type { TaskSourceContext } from '../../../shared/work-items/task-source-context'

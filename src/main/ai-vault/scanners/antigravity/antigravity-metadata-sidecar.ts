@@ -4,12 +4,12 @@ import { aiVaultScanIssueText } from '../../../../shared/ai-vault/scanning/ai-va
 import {
   ANTIGRAVITY_ACP_HOME,
   antigravitySessionOrigin
-} from '../../../../shared/antigravity-session-origin'
-import { wslGatedStat } from '../../../native-chat/wsl-transcript-fs-access'
-import { throwIfAiVaultScanCancelled } from '../../ai-vault-scan-cancellation'
+} from '../../../../shared/agent-session/lifecycle/provider-handles/antigravity-session-origin'
+import { wslGatedStat } from '../../../native-chat/transcript-filesystem/wsl-transcript-fs-access'
+import { throwIfAiVaultScanCancelled } from '../../scan-lifecycle/ai-vault-scan-cancellation'
 import type { SessionSidecarObservation } from '../../parse-cache/session-sidecar-stat'
-import { isMissingTranscriptPathError } from '../../session-scanner-discovery'
-import { recordSessionScanIssue } from '../../session-scan-issues'
+import { isMissingTranscriptPathError } from '../../discovery/session-path-absence'
+import { recordSessionScanIssue } from '../../parsing/session-scan-issues'
 import type { SessionFileDiscovery } from '../../session-scanner-types'
 import { antigravityCachePath } from './session-scanner-antigravity-metadata'
 import {

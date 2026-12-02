@@ -3,7 +3,7 @@ import {
   normalizeAuxiliaryModelSettings,
   resolveAuxiliaryModelRoute
 } from './auxiliary-model-settings'
-import { createGlobalSettingsFixture } from './global-settings-test-fixture'
+import { createGlobalSettingsFixture } from './settings/global-settings-test-fixture'
 import { resolveSourceControlAiForOperation } from './source-control-ai'
 import { resolveAuxiliaryGenerationParams } from './auxiliary-generation-routing'
 import { applyAuxiliaryWorkflowRoute } from './auxiliary-workflow-routing'

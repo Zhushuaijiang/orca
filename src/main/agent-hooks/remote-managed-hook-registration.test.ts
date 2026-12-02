@@ -13,7 +13,6 @@ import { droidHookService } from '../droid/hook-service'
 import { cursorHookService } from '../cursor/hook-service'
 import { commandCodeHookService } from '../command-code/hook-service'
 import { codebuddyHookService } from '../codebuddy/hook-service'
-import { geminiHookService } from '../gemini/hook-service'
 import { antigravityHookService } from '../antigravity/hook-service'
 import { ampHookService } from '../amp/hook-service'
 import { claudeHookService } from '../claude/hook-service'
@@ -42,7 +41,6 @@ describe('remote managed hook installer registration', () => {
       ['claude', claudeHookService],
       ['openclaude', openClaudeHookService],
       ['codex', codexHookService],
-      ['gemini', geminiHookService],
       ['qoder', qoderHookService],
       ['qoder-cn', qoderCnHookService],
       ['qwen-code', qwenCodeHookService],

@@ -14,6 +14,7 @@ import {
   runPtySpawnHealthProbe
 } from './spawn-preflight'
 import { createDaemonPtySubprocessHandle } from './subprocess-handle'
+import { noteTerminalRuntimeReleaseUser } from '../../node-runtime/managed-runtime-release-users'
 import type { StartupCommandDelivery } from '../../../shared/agent-launch/startup/codex-startup-delivery'
 import type { TuiAgent } from '../../../shared/agent-launch/catalog/tui-agent'
 
@@ -133,10 +134,23 @@ export async function createPtySubprocess(opts: PtySubprocessOptions): Promise<S
         ...(spawned.claimStartupEvents ? { startupEvents: spawned.claimStartupEvents() } : {})
       })
 
+    const finalizeHandle = (
+      activeSpawned: SpawnedDaemonPty,
+      activeHandle: SubprocessHandle
+    ): SubprocessHandle => {
+      // Recorded here too: the shell outlives an app that quits before writing its own record.
+      noteTerminalRuntimeReleaseUser(
+        env,
+        [activeSpawned.shellPath, ...launch.shellArgs],
+        activeSpawned.process.pid
+      )
+      return activeHandle
+    }
+
     let spawned = await spawnPty()
     let handle = createHandle(spawned)
     if (!isWslShellPath(spawned.shellPath)) {
-      return handle
+      return finalizeHandle(spawned, handle)
     }
 
     // Why: wsl.exe dies in a few hundred ms with E_UNEXPECTED under spawn load, and
@@ -145,7 +159,7 @@ export async function createPtySubprocess(opts: PtySubprocessOptions): Promise<S
     const retryDelayMs = process.env.VITEST ? 0 : WSL_SERVICE_FAILURE_RETRY_DELAY_MS
     for (let attempt = 1; attempt < WSL_SERVICE_FAILURE_ATTEMPTS; attempt++) {
       if (!(await wslPtyStartupShouldRetry(spawned.process, observeMs))) {
-        return handle
+        return finalizeHandle(spawned, handle)
       }
       if (opts.isCanceled?.()) {
         throw new TerminalAttachCanceledError(opts.sessionId)
@@ -162,7 +176,7 @@ export async function createPtySubprocess(opts: PtySubprocessOptions): Promise<S
       spawned = await spawnPty()
       handle = createHandle(spawned)
     }
-    return handle
+    return finalizeHandle(spawned, handle)
   } finally {
     await work.finish()
     opts.onCreationDisposition?.(await work.completion)

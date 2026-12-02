@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'rea
 
 import { translate } from '@/i18n/i18n'
 import { requestRequirementDeepening } from '@/lib/requirement-deepening-compile'
-import type { GlobalSettings } from '../../../shared/global-settings-types'
+import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import {
   splitDeepenedRequirement,
   type RequirementPackageSplit

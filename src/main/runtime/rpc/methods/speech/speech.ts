@@ -5,15 +5,17 @@ import {
   DictationSetup,
   DictationStart,
   OpenAiSpeechKeySet,
-  SpeechModelAction
-} from '../../../../../shared/rpc-contract/speech-params'
+  SpeechModelAction,
+  SpeechModelDelete,
+  SpeechSetupRead
+} from '../../../../../shared/rpc-contract/speech/speech-params'
 
 export const SPEECH_METHODS = [
   defineMethod({
     name: 'speech.models.list',
     permission: 'workspace',
-    params: null,
-    handler: async (_params, { runtime }) => runtime.listMobileSpeechModels()
+    params: SpeechSetupRead,
+    handler: async (params, { runtime }) => runtime.listMobileSpeechModels(params ?? {})
   }),
   defineMethod({
     name: 'speech.models.download',
@@ -24,8 +26,9 @@ export const SPEECH_METHODS = [
   defineMethod({
     name: 'speech.models.delete',
     permission: 'workspace',
-    params: SpeechModelAction,
-    handler: async (params, { runtime }) => runtime.deleteMobileSpeechModel(params.modelId)
+    params: SpeechModelDelete,
+    handler: async (params, { runtime }) =>
+      runtime.deleteMobileSpeechModel(params.modelId, params.locale)
   }),
   defineMethod({
     name: 'speech.dictation.setup',
@@ -35,7 +38,11 @@ export const SPEECH_METHODS = [
       runtime.configureMobileDictation({
         ...(params.enabled !== undefined ? { enabled: params.enabled } : {}),
         ...(params.modelId !== undefined ? { modelId: params.modelId } : {}),
-        ...(params.dictationMode !== undefined ? { dictationMode: params.dictationMode } : {})
+        ...(params.dictationMode !== undefined ? { dictationMode: params.dictationMode } : {}),
+        ...(params.dictationHoldToRecord !== undefined
+          ? { dictationHoldToRecord: params.dictationHoldToRecord }
+          : {}),
+        locale: params.locale
       })
   }),
   defineMethod({

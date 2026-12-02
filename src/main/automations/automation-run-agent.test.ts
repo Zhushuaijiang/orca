@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Automation, AutomationRun } from '../../shared/automations-types'
 import type { TuiAgent } from '../../shared/agent-launch/catalog/tui-agent'
-import type { Repo } from '../../shared/repo-types'
+import type { Repo } from '../../shared/repository/repo-types'
 import type { Store } from '../persistence'
-import type { AutomationRunWriter } from './automation-run-writer'
-import { requestAutomationDispatch } from './automation-dispatch-request'
+import type { AutomationRunWriter } from './run-history/run-writer'
+import { requestAutomationDispatch } from './dispatch/automation-dispatch-request'
 import { resolveAutomationRunAgent } from './automation-run-agent'
 
 const LOCAL_REPO: Repo = {
@@ -142,6 +142,7 @@ async function dispatchThroughLauncher(agentId: TuiAgent): Promise<Automation | 
         payload = request.automation
         return { workspaceId: 'wt1', terminalSessionId: null }
       },
+      botDispatcher: null,
       resolveTarget: () => target,
       runPrecheck: async () => null,
       markDispatchResult: async () => run,

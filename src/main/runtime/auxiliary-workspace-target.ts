@@ -1,6 +1,6 @@
-import type { GlobalSettings } from '../../shared/global-settings-types'
-import { parseWorkspaceKey } from '../../shared/workspace-scope'
-import { isFloatingWorkspaceSelector } from '../../shared/floating-workspace-worktree'
+import type { GlobalSettings } from '../../shared/settings/global-settings-types'
+import { parseWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
+import { isFloatingWorkspaceSelector } from '../../shared/workspace/identity/floating-workspace-worktree'
 import type { RuntimeGitTarget } from './integrations/git/runtime-git-command-target'
 
 export async function resolveAuxiliaryWorkspaceTarget(

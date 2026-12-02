@@ -1,21 +1,32 @@
-import { DEFAULT_RELEASE_FEED, type GithubReleaseFeedConfig } from '../../updater-release-feed-config'
+import {
+  DEFAULT_RELEASE_FEED,
+  type GithubReleaseFeedConfig
+} from '../../updater-release-feed-config'
 
 export { DEFAULT_RELEASE_FEED }
 import { net } from 'electron'
 import { compareVersions, isPrereleaseVersion, isValidVersion } from './updater-fallback'
-import {
-  FETCH_TIMEOUT_MS,
-  getPlatformManifestReadiness,
-  requestGitHubReleaseHead
-} from './updater-release-readiness'
+import { FETCH_TIMEOUT_MS, getPlatformManifestStatus } from './updater-release-readiness'
+import { PROTOCOL_VERSION } from '../../daemon/protocol/daemon-protocol-version'
+import { isHeldForDaemonProtocol } from './updater-daemon-protocol-hold'
 
 import {
   applyReleaseDelay,
+  isReleaseOldEnough,
   type DatedReleaseTag,
   type ReleaseDelayResult
 } from './updater-release-delay'
+import { listMainRepoReleaseBuildsUntil } from './updater-release-builds'
+import type { ReleaseBuild } from '../../../shared/updater/release-channel'
 
 const MAX_MANIFEST_PROBE_CANDIDATES = 6
+// Releases past the feed don't change and newer ones come from Atom, so a list that settled the delay stays accurate.
+const OLDER_RELEASES_TTL_MS = 6 * 60 * 60 * 1000
+let olderReleasesCache: {
+  tags: DatedReleaseTag[]
+  expiresAt: number
+  exhaustive: boolean
+} | null = null
 
 // Atom includes stable and prerelease tags without channel filtering.
 const ENTRY_RE = /<entry>([\s\S]*?)<\/entry>/g
@@ -72,42 +83,6 @@ async function fetchReleaseFeedTags(
   }
 }
 
-export async function fetchLatestStableReleaseTag(
-  releaseFeed: GithubReleaseFeedConfig = DEFAULT_RELEASE_FEED
-): Promise<string | null> {
-  try {
-    // Resolve only the release-page redirect; installer redirects continue on to signed storage URLs.
-    const latestUrl = releaseFeed.downloadBaseUrl.replace(
-      /\/releases\/download\/?$/,
-      '/releases/latest'
-    )
-    if (latestUrl === releaseFeed.downloadBaseUrl) {
-      return null
-    }
-    const latestOrigin = new URL(latestUrl).origin
-    const tagPrefix = `${new URL(latestUrl).pathname.replace(/\/releases\/latest$/, '')}/releases/tag/`
-    const response = await requestGitHubReleaseHead(latestUrl)
-    if (!response?.redirectUrl || response.statusCode < 300 || response.statusCode >= 400) {
-      return null
-    }
-    const target = new URL(response.redirectUrl, latestUrl)
-    if (target.origin !== latestOrigin || !target.pathname.startsWith(tagPrefix)) {
-      return null
-    }
-    const tag = decodeURIComponent(target.pathname.slice(tagPrefix.length))
-    if (!tag || tag.includes('/')) {
-      return null
-    }
-    const version = normalizeTagToVersion(tag)
-    if (!isValidVersion(version) || isPrereleaseVersion(version)) {
-      return null
-    }
-    return (await getPlatformManifestReadiness(tag, releaseFeed)) === 'ready' ? tag : null
-  } catch {
-    return null
-  }
-}
-
 // Concrete tags keep manifests and downloaded assets on the same release.
 type FetchNewerReleaseTagOptions = {
   includePrerelease?: boolean
@@ -116,12 +91,15 @@ type FetchNewerReleaseTagOptions = {
   releaseFeed?: GithubReleaseFeedConfig
   /** User update delay: only releases public at least this long are offered. */
   minReleaseAgeMs?: number
+  minimumVersion?: string
   now?: number
+  /** Defaults to the running build's protocol; candidates below it are never offered. */
+  runningDaemonProtocolVersion?: number
 }
 
 type FetchNewerReleaseTagsBaseResult =
   | { tags: string[]; state: 'ready' }
-  | { tags: string[]; state: 'no-newer' }
+  | { tags: string[]; state: 'no-newer'; daemonProtocolHeldTag?: string }
   | { tags: string[]; state: 'not-ready'; lastGoodTag?: string }
   | { tags: string[]; state: 'unavailable'; unavailableReason: 'feed' | 'manifest' }
 
@@ -150,42 +128,152 @@ export async function fetchNewerReleaseTagsWithReadiness(
   options: FetchNewerReleaseTagOptions = {}
 ): Promise<FetchNewerReleaseTagsResult> {
   const includePrerelease = options.includePrerelease ?? true
+  const runningProtocol = options.runningDaemonProtocolVersion ?? PROTOCOL_VERSION
   if (maxTags <= 0) {
     return { tags: [], state: 'no-newer' }
   }
   const releaseFeed = options.releaseFeed ?? DEFAULT_RELEASE_FEED
+  const isDefaultFeed = releaseFeed.atomUrl === DEFAULT_RELEASE_FEED.atomUrl
   const tags = await fetchReleaseFeedTags(releaseFeed)
   if (!tags) {
     return { tags: [], state: 'unavailable', unavailableReason: 'feed' }
   }
 
-  // Perf builds require explicit opt-in, even when semver considers them newer.
-  const channelCandidates =
-    options.releaseFilter === 'perf'
-      ? tags.filter(({ tag }) => isPerfPrereleaseTag(tag))
-      : includePrerelease
-        ? tags.filter(({ tag }) => !isPerfPrereleaseTag(tag))
-        : tags.filter(({ version }) => !isPrereleaseVersion(version))
-  if (!options.minReleaseAgeMs || options.minReleaseAgeMs <= 0) {
-    return resolveNewerReleaseTags(channelCandidates, currentVersion, maxTags, releaseFeed)
+  const minimum = options.minimumVersion
+  const candidates = (list: ReleaseFeedTag[]): ReleaseFeedTag[] => {
+    const channel = selectChannelCandidates(list, includePrerelease, options.releaseFilter)
+    return minimum
+      ? channel.filter(({ version }) => compareVersions(version, minimum) >= 0)
+      : channel
   }
+  const channelCandidates = candidates(tags)
+  if (!options.minReleaseAgeMs || options.minReleaseAgeMs <= 0) {
+    if (channelCandidates.length || !minimum || !isDefaultFeed) {
+      return resolveNewerReleaseTags(
+        channelCandidates,
+        currentVersion,
+        maxTags,
+        runningProtocol,
+        releaseFeed
+      )
+    }
+    const older = await fetchOlderReleaseTags(
+      (list) => candidates(list).length > 0,
+      options.now ?? Date.now()
+    )
+    return resolveNewerReleaseTags(
+      candidates(mergeReleaseTags(tags, older ?? [])),
+      currentVersion,
+      maxTags,
+      runningProtocol,
+      releaseFeed
+    )
+  }
+  const now = options.now ?? Date.now()
+  const cutoff = now - options.minReleaseAgeMs
+  // Newest-first lists settle the delay at an aged-out newer release or our own release; an older
+  // line's recent maintenance release does not prove that history is complete.
+  const settlesDelay = (list: ReleaseFeedTag[]): boolean =>
+    list.some(({ version }) => compareVersions(version, currentVersion) === 0) ||
+    candidates(list).some(
+      (entry) =>
+        isReleaseOldEnough(entry, cutoff) && compareVersions(entry.version, currentVersion) > 0
+    ) ||
+    (minimum !== undefined &&
+      candidates(list).some(({ version }) => compareVersions(version, minimum) === 0))
+  // Atom keeps only ~10 entries, so an aged-out release may predate it.
+  // Judge REST pages through the merge so Atom's later `updated` time wins, as it does below.
+  const olderTags =
+    settlesDelay(tags) || !isDefaultFeed
+      ? null
+      : await fetchOlderReleaseTags((older) => settlesDelay(mergeReleaseTags(tags, older)), now)
+  const allTags = olderTags ? mergeReleaseTags(tags, olderTags) : tags
+  const allCandidates = candidates(allTags)
   const { eligible, releaseDelay } = applyReleaseDelay(
-    channelCandidates,
-    tags,
+    allCandidates,
+    allTags,
     currentVersion,
     options.minReleaseAgeMs,
-    options.now ?? Date.now()
+    now
   )
-  return {
-    ...(await resolveNewerReleaseTags(eligible, currentVersion, maxTags, releaseFeed)),
-    releaseDelay
+  const bypassDelayForMinimum = minimum !== undefined && eligible.length === 0
+  const result = await resolveNewerReleaseTags(
+    bypassDelayForMinimum ? allCandidates.toReversed() : eligible,
+    currentVersion,
+    bypassDelayForMinimum ? 1 : maxTags,
+    runningProtocol,
+    releaseFeed
+  )
+  return { ...result, releaseDelay }
+}
+
+// Perf builds require explicit opt-in, even when semver considers them newer.
+function selectChannelCandidates(
+  tags: ReleaseFeedTag[],
+  includePrerelease: boolean,
+  releaseFilter: FetchNewerReleaseTagOptions['releaseFilter']
+): ReleaseFeedTag[] {
+  if (releaseFilter === 'perf') {
+    return tags.filter(({ tag }) => isPerfPrereleaseTag(tag))
   }
+  return includePrerelease
+    ? tags.filter(({ tag }) => !isPerfPrereleaseTag(tag))
+    : tags.filter(({ version }) => !isPrereleaseVersion(version))
+}
+
+async function fetchOlderReleaseTags(
+  settlesDelay: (tags: ReleaseFeedTag[]) => boolean,
+  now: number
+): Promise<ReleaseFeedTag[] | null> {
+  if (
+    olderReleasesCache &&
+    olderReleasesCache.expiresAt > now &&
+    (olderReleasesCache.exhaustive || settlesDelay(olderReleasesCache.tags))
+  ) {
+    return olderReleasesCache.tags
+  }
+  try {
+    const builds = await listMainRepoReleaseBuildsUntil((listed) =>
+      settlesDelay(listed.map(toDatedReleaseTag))
+    )
+    const tags = builds.map(toDatedReleaseTag)
+    // An unsettled list ran to the last page or the cap, so refetching within the TTL finds nothing more.
+    olderReleasesCache = {
+      tags,
+      expiresAt: now + OLDER_RELEASES_TTL_MS,
+      exhaustive: !settlesDelay(tags)
+    }
+    return tags
+  } catch {
+    // Rate limits or outages keep the Atom-only result, which holds the update (fail closed).
+    return null
+  }
+}
+
+function toDatedReleaseTag({ tag, version, publishedAt }: ReleaseBuild): ReleaseFeedTag {
+  const releasedAt = publishedAt ? Date.parse(publishedAt) : Number.NaN
+  return { tag, version, releasedAt: Number.isNaN(releasedAt) ? null : releasedAt }
+}
+
+// Atom entries win; REST pages can repeat a release published while paging.
+function mergeReleaseTags(
+  feedTags: ReleaseFeedTag[],
+  olderTags: ReleaseFeedTag[]
+): ReleaseFeedTag[] {
+  const byTag = new Map<string, ReleaseFeedTag>()
+  for (const entry of [...feedTags, ...olderTags]) {
+    if (!byTag.has(entry.tag)) {
+      byTag.set(entry.tag, entry)
+    }
+  }
+  return [...byTag.values()].sort((left, right) => compareVersions(right.version, left.version))
 }
 
 async function resolveNewerReleaseTags(
   candidates: ReleaseFeedTag[],
   currentVersion: string,
   maxTags: number,
+  runningProtocol: number,
   releaseFeed: GithubReleaseFeedConfig
 ): Promise<FetchNewerReleaseTagsBaseResult> {
   const newestNewerIndex = candidates.findIndex(
@@ -200,13 +288,22 @@ async function resolveNewerReleaseTags(
     newestNewerIndex,
     newestNewerIndex + MAX_MANIFEST_PROBE_CANDIDATES
   )
-  const manifestResults = await Promise.all(
-    probeCandidates.map(async ({ tag, version }) => ({
-      tag,
-      version,
-      readiness: await getPlatformManifestReadiness(tag, releaseFeed)
-    }))
+  const probed = await Promise.all(
+    probeCandidates.map(async ({ tag, version }) => {
+      const manifest = await getPlatformManifestStatus(tag, releaseFeed)
+      const held = isHeldForDaemonProtocol(currentVersion, runningProtocol, version, manifest)
+      return { tag, version, readiness: manifest.readiness, held }
+    })
   )
+  // Held releases are skipped outright so they never become the offer, fallback, or last-good feed.
+  const manifestResults = probed.filter(({ held }) => !held)
+  const daemonProtocolHeldTag = probed.find(({ held }) => held)?.tag
+  if (
+    daemonProtocolHeldTag &&
+    !manifestResults.some(({ version }) => compareVersions(version, currentVersion) > 0)
+  ) {
+    return { tags: [], state: 'no-newer', daemonProtocolHeldTag }
+  }
 
   const primaryIndex = manifestResults.findIndex(
     ({ readiness, version }) =>

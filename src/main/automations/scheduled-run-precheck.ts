@@ -1,7 +1,7 @@
 import type { Store } from '../persistence'
 import type { Automation, AutomationPrecheckResult } from '../../shared/automations-types'
-import { failedPrecheckResult, runAutomationPrecheck } from './precheck-runner'
-import type { AutomationRunTargetResult } from './run-target-resolution'
+import { failedPrecheckResult, runAutomationPrecheck } from './dispatch/precheck-runner'
+import type { AutomationRunTargetResult } from './ownership/run-target-resolution'
 
 /** The precheck a scheduled run owes before its agent starts, if its automation declares one. */
 export async function runScheduledAutomationPrecheck(

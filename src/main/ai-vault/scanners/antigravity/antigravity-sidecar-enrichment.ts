@@ -3,12 +3,12 @@ import { buildAiVaultResumeCommand } from '../../../../shared/ai-vault/resume/ai
 import {
   ANTIGRAVITY_ACP_HOME,
   antigravitySessionOrigin
-} from '../../../../shared/antigravity-session-origin'
-import { WslTranscriptFsError } from '../../../native-chat/wsl-transcript-fs-error'
-import { throwIfAiVaultScanCancelled } from '../../ai-vault-scan-cancellation'
-import { normalizeTitleText } from '../../session-scanner-text-normalization'
+} from '../../../../shared/agent-session/lifecycle/provider-handles/antigravity-session-origin'
+import { WslTranscriptFsError } from '../../../native-chat/transcript-filesystem/wsl-transcript-fs-error'
+import { throwIfAiVaultScanCancelled } from '../../scan-lifecycle/ai-vault-scan-cancellation'
+import { normalizeTitleText } from '../../parsing/session-scanner-text-normalization'
 import type { SessionFileCandidate } from '../../session-scanner-types'
-import { parseJsonObject } from '../../session-scanner-values'
+import { parseJsonObject } from '../../parsing/session-json-object'
 import { observeAntigravityOriginMetadataSidecar } from './antigravity-metadata-sidecar'
 import {
   readAntigravitySummariesIndex,
@@ -18,7 +18,7 @@ import {
   findAntigravityWorkspace,
   indexAntigravityHistory,
   readLocalAntigravityHistory,
-  type AntigravityHistoryIndex
+  type AntigravityWorkspaceIndex
 } from './session-scanner-antigravity-history'
 import {
   antigravityCachePath,
@@ -31,7 +31,7 @@ import {
 } from './session-scanner-antigravity-paths'
 
 type CachedAntigravityMetadata = {
-  historyIndex: AntigravityHistoryIndex
+  historyIndex: AntigravityWorkspaceIndex
   cachePaths: Map<string, string | null>
   summaries: AntigravitySummariesIndex
 }
@@ -90,27 +90,32 @@ export async function enrichAntigravitySessionFromSidecar(
           ),
           readAntigravitySummariesIndex(antigravitySummariesDbPath(historyPath), signal)
         ])
-      const historyIndex = indexAntigravityHistory(history)
-      const cachePaths = antigravityMetadataWorkspaces({
+      const baseHistoryIndex = indexAntigravityHistory(history)
+      const { paths: cachePaths, workspaceUriPathById } = antigravityMetadataWorkspaces({
         metadata: conversationMetadata,
         projects,
         lastConversations
       })
       for (const [id, path] of cachePaths) {
-        if (!historyIndex.byId.has(id)) {
-          historyIndex.byId.set(id, path)
-        } else if (historyIndex.byId.get(id) !== path) {
-          historyIndex.byId.set(id, null)
+        if (!baseHistoryIndex.byId.has(id)) {
+          baseHistoryIndex.byId.set(id, path)
+        } else if (baseHistoryIndex.byId.get(id) !== path) {
+          baseHistoryIndex.byId.set(id, null)
         }
       }
-      metadata = { historyIndex, cachePaths, summaries }
+      const historyIndex: AntigravityWorkspaceIndex = {
+        ...baseHistoryIndex,
+        workspaceUriPathById
+      }
+      const nextMetadata: CachedAntigravityMetadata = { historyIndex, cachePaths, summaries }
+      metadata = nextMetadata
       if (metadataCache.size >= METADATA_CACHE_LIMIT) {
         const oldest = metadataCache.keys().next().value
         if (oldest !== undefined) {
           metadataCache.delete(oldest)
         }
       }
-      metadataCache.set(cacheKey, metadata)
+      metadataCache.set(cacheKey, nextMetadata)
     } catch (error) {
       throwIfAiVaultScanCancelled(signal)
       if (error instanceof Error && error.name === 'AbortError') {

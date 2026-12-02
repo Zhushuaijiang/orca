@@ -1,8 +1,10 @@
 import type { TerminalTab } from '../../../../../../shared/workspace-layout/terminal-tab-types'
-import { agentRowDisplayDotState } from '@/lib/agent-row-dot-state'
+import { agentRowDisplayDotState } from '../../../../../../shared/agent-row-dot-state'
 import type { AppState } from '@/store/types'
-import { resolveRuntimePaneTitleLeafId } from '../../../../../../shared/runtime-pane-title-leaf-id'
-import type { AgentDotState } from '@/components/AgentStateDot'
+import type { WorktreeRuntimeOwnerState } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
+import { agentPaneConversationForEntry } from '@/store/slices/agent-status/conversation/agent-pane-conversation'
+import { resolveRuntimePaneTitleLeafId } from '../../../../../../shared/workspace-layout/terminal-topology/runtime-pane-title-leaf-id'
+import type { AgentDotState } from '@/components/agent/status/AgentStateDot'
 import type { AiVaultSession } from '../../../../../../shared/ai-vault/contracts/ai-vault-types'
 import {
   parseLegacyNumericPaneKey,
@@ -23,11 +25,12 @@ export type AiVaultOriginalPaneTarget = {
 export type OriginalPaneState = Pick<
   AppState,
   | 'agentStatusByPaneKey'
-  | 'retainedAgentsByPaneKey'
+  | 'agentConversationsByPaneKey'
   | 'sleepingAgentSessionsByPaneKey'
   | 'tabsByWorktree'
   | 'terminalLayoutsByTabId'
->
+> &
+  WorktreeRuntimeOwnerState
 
 function agentMatches(session: AiVaultSession, agent: string | undefined): boolean {
   return agent === session.agent
@@ -79,9 +82,10 @@ function sessionPromptCandidates(session: AiVaultSession): string[] {
 
 function entryPromptCandidates(entry: {
   prompt?: string
+  promptCandidates?: readonly string[]
   stateHistory?: readonly { prompt: string }[]
 }): string[] {
-  const candidates = new Set<string>()
+  const candidates = new Set<string>(entry.promptCandidates ?? [])
   const prompt = normalizeMatchText(entry.prompt)
   if (prompt) {
     candidates.add(prompt)
@@ -200,7 +204,7 @@ export function findAiVaultSessionLiveState(
 ): AgentDotState | null {
   const promptMatchedStates: AgentDotState[] = []
 
-  for (const entry of Object.values(state.agentStatusByPaneKey)) {
+  for (const entry of Array.from(state.agentStatusByPaneKey.values())) {
     if (!agentMatches(session, entry.agentType)) {
       continue
     }
@@ -221,7 +225,7 @@ export function findOriginalAiVaultSessionPane(
 ): AiVaultOriginalPaneTarget | null {
   const promptMatchedTargets: AiVaultOriginalPaneTarget[] = []
 
-  for (const entry of Object.values(state.agentStatusByPaneKey)) {
+  for (const entry of Array.from(state.agentStatusByPaneKey.values())) {
     if (
       agentMatches(session, entry.agentType) &&
       providerSessionMatches(session, entry.providerSession?.id)
@@ -253,42 +257,34 @@ export function findOriginalAiVaultSessionPane(
     }
   }
 
-  for (const retained of Object.values(state.retainedAgentsByPaneKey)) {
+  for (const conversation of Object.values(state.agentConversationsByPaneKey)) {
     if (
-      agentMatches(session, retained.agentType) &&
-      providerSessionMatches(session, retained.entry.providerSession?.id)
+      state.agentStatusByPaneKey.get(conversation.paneKey) ||
+      !agentMatches(session, conversation.agent) ||
+      !agentPaneConversationForEntry(state, { ...conversation, agentType: conversation.agent })
     ) {
-      const target = resolveOriginalPaneTarget({
-        state,
-        paneKey: retained.entry.paneKey,
-        worktreeIdHint: retained.worktreeId,
-        tabIdHint: retained.entry.tabId ?? retained.tab.id
-      })
-      if (target) {
-        return target
-      }
+      continue
     }
-    if (
-      agentMatches(session, retained.agentType) &&
-      retained.entry.providerSession === undefined &&
-      promptsMatchSession(session, retained.entry)
-    ) {
-      const target = resolveOriginalPaneTarget({
-        state,
-        paneKey: retained.entry.paneKey,
-        worktreeIdHint: retained.worktreeId,
-        tabIdHint: retained.entry.tabId ?? retained.tab.id
-      })
-      if (target) {
-        promptMatchedTargets.push(target)
-      }
+    const target = resolveOriginalPaneTarget({
+      state,
+      paneKey: conversation.paneKey,
+      worktreeIdHint: conversation.worktreeId
+    })
+    if (!target) {
+      continue
+    }
+    if (providerSessionMatches(session, conversation.providerSession?.id)) {
+      return target
+    }
+    if (!conversation.providerSession && promptsMatchSession(session, conversation)) {
+      promptMatchedTargets.push(target)
     }
   }
 
   for (const record of Object.values(state.sleepingAgentSessionsByPaneKey)) {
     if (
       agentMatches(session, record.agent) &&
-      providerSessionMatches(session, record.providerSession.id)
+      providerSessionMatches(session, record.providerSession?.id)
     ) {
       const target = resolveOriginalPaneTarget({
         state,

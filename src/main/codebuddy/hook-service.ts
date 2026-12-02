@@ -1,6 +1,6 @@
-import type { ClaudeManagedHookPlan } from '../claude/claude-managed-hook-events'
+import type { ClaudeManagedHookPlan } from '../claude/hooks/claude-managed-hook-events'
+import type { ClaudeCompatibleHookSettings } from '../claude/hooks/hook-settings'
 import { ClaudeHookService } from '../claude/hook-service'
-import { CODEBUDDY_HOOK_SETTINGS } from '../claude/hook-settings'
 
 export const CODEBUDDY_HOOK_EVENTS = [
   'SessionStart',
@@ -21,13 +21,14 @@ export const CODEBUDDY_MANAGED_HOOK_PLAN: ClaudeManagedHookPlan = {
   statusLine: 'leave'
 }
 
-// Why: CodeBuddy Code ships a Claude-compatible hooks implementation (same
-// settings.json `hooks` schema, event names, and stdin payload — verified
-// against codebuddy.ai/docs/cli/hooks and a live firing), so it reuses the
-// Claude installer with CodeBuddy's config dir and hook source. The shared
-// CODEBUDDY_HOOK_SETTINGS carries `hookSource: 'codebuddy'`, which the service
-// threads into the managed script so events attribute to the CodeBuddy row
-// (fork wiring; main passes `source` instead).
+export const CODEBUDDY_HOOK_SETTINGS: ClaudeCompatibleHookSettings = {
+  configDirName: '.codebuddy',
+  scriptBaseName: 'codebuddy-hook',
+  // No `shell: 'powershell'`: CodeBuddy runs that as bare `pwsh`, absent on stock Windows (#27182).
+  usesWindowsCompatLauncher: true,
+  hookSource: 'codebuddy'
+}
+
 export const codebuddyHookService = new ClaudeHookService({
   agent: 'codebuddy',
   source: 'codebuddy',

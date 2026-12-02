@@ -9,7 +9,10 @@ vi.mock('node:os', async (importOriginal) => ({
   homedir: () => sandbox.home
 }))
 vi.mock('electron', () => ({ app: { getPath: () => sandbox.home } }))
-import { getManagedLifecycleHook, getWindowsManagedLifecycleHook } from '../claude/hook-settings'
+import {
+  getManagedLifecycleHook,
+  getWindowsManagedLifecycleHook
+} from '../claude/hooks/hook-settings'
 import { codebuddyHookService, CODEBUDDY_HOOK_EVENTS } from './hook-service'
 
 beforeAll(() => {

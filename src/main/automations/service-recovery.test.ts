@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Repo } from '../../shared/types'
+import type { Repo } from '../../shared/repository/repo-types'
 import type { YunxiaoWorkItem } from '../../shared/yunxiao-types'
 import { closeTestStores, createStore, testState } from '../persistence/persistence-test-harness'
-import { AutomationService } from './service'
+import { AutomationService } from './automation-service'
 
 vi.mock('electron', () => ({
   app: { getPath: () => testState.dir },

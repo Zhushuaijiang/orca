@@ -1,9 +1,9 @@
 import { statSync } from 'node:fs'
 import type { Store } from '../../../persistence'
 import type { FolderWorkspace, FolderWorkspaceLinkedTask } from '../../../../shared/types'
-import { parseWorkspaceKey } from '../../../../shared/workspace-scope'
+import { parseWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
 import { splitWorktreeIdForFilesystem } from '../../../../shared/worktree/id'
-import { isFolderRepo } from '../../../../shared/repo-kind'
+import { isFolderRepo } from '../../../../shared/repository/repo-kind'
 import {
   buildYunxiaoTerminalEnv,
   getYunxiaoRequirementDirectory
@@ -77,7 +77,9 @@ export function resolveFolderWorkspacePtyRoot(workspace: {
     return workspace.folderPath
   }
   try {
-    return statSync(requirementDirectory).isDirectory() ? requirementDirectory : workspace.folderPath
+    return statSync(requirementDirectory).isDirectory()
+      ? requirementDirectory
+      : workspace.folderPath
   } catch {
     return workspace.folderPath
   }

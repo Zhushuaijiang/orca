@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { runProcessSync } from '@orca/process-host'
-import { encodePowerShellCommand } from '../../shared/powershell-command-encoding'
-import { resolveWindowsPowerShellExecutablePath } from './windows-powershell-executable'
-import { resolveWindowsShellLaunchArgs } from './windows-shell-args'
+import { encodePowerShellCommand } from '../../shared/shell/launch/powershell-command-encoding'
+import { resolveWindowsPowerShellExecutablePath } from './shell-launch/windows/powershell-executable'
+import { resolveWindowsShellLaunchArgs } from './shell-launch/windows/shell-args'
 import { POWERSHELL_STARTUP_COMMAND_ENV } from './windows-powershell-startup-command'
 
 // Why: OSC 133 marks (invisible in a terminal) legitimately precede startup

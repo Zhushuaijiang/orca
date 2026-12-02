@@ -1,22 +1,15 @@
-import type { RuntimeTerminalCreate } from '../../shared/runtime-terminal-create-contract'
 import { decideAgentLaunchIntentMode } from './agent-launch-intent-mode'
 /** Structured launches create the workspace without an agent, then ask its host for chat support.
  * The host needs the created workspace to answer; a definitive refusal starts a terminal agent. */
 
 import { assertAgentPromptRequestActive } from '../runtime/terminal/input/agent-prompt-signals'
-import { parsePaneKey } from '../../shared/workspace-layout/stable-pane-id'
 import {
   type AgentLaunchResult,
   withoutReservedAgentCreateFields,
   type AgentLaunchModeReceipt
 } from '../../shared/agent-launch/contracts/agent-launch-intent'
+import { combineLaunchWarnings } from './agent-launch-warnings'
 import {
-  combineLaunchWarnings,
-  ignoredStructuredLaunchInputsWarning
-} from './agent-launch-warnings'
-import {
-  argvLaunchPrompt,
-  launchPromptCreateInputs,
   deliverTerminalLaunchPrompt,
   HANDED_TO_TERMINAL,
   promptReceipt,
@@ -35,16 +28,22 @@ import {
 import {
   assertLegacyHostTarget,
   createLaunchPromptInputs,
+  createdWorkspaceReport,
   legacyHostCreateResult
 } from './agent-launch-legacy-host'
 import {
   AgentLaunchStructuredSessionRefusedError,
   assertTerminalLaunchAdmissible,
   terminalLaunchInputs,
-  type AgentLaunchStructuredSurface,
   type AgentLaunchWorkspaceFactory
 } from './agent-launch-surface-factories'
-import type { AgentLaunchExecution, AgentLaunchSurfaceExecution } from './agent-launch-execution'
+import type { AgentLaunchExecution } from './agent-launch-execution'
+import {
+  createSurface,
+  createTerminalSurface,
+  type CreatedSurface
+} from './agent-launch-surface-creation'
+export type { CreatedSurface }
 import {
   beginCreatedWorkspaceLaunch,
   recoverCreatedWorkspace
@@ -102,7 +101,8 @@ export async function openAgentLaunch(
   }
 
   const launch =
-    intent.target.kind === 'create-worktree' && preflight.mode === 'structured'
+    (intent.target.kind === 'create-worktree' && preflight.mode === 'structured') ||
+    intent.target.kind === 'create-folder-workspace'
       ? beginCreatedWorkspaceLaunch(runtime, intent.agent)
       : undefined
   let placed: Awaited<ReturnType<typeof resolveWorkspace>> | undefined
@@ -119,7 +119,7 @@ export async function openAgentLaunch(
         },
         worktreeId: placed.worktreeId,
         receipt: preflight,
-        ...(placed.warning ? { warning: placed.warning } : {}),
+        ...createdWorkspaceReport(placed),
         ...promptReceipt(intent, settledAtCreation(intent, placed))
       })
       surfacePublished = true
@@ -159,7 +159,7 @@ export async function openAgentLaunch(
         : await resolveAgentLaunchModeOnHost(
             runtime,
             preflight,
-            placed.worktreeId,
+            { worktreeId: placed.worktreeId },
             intent.agent,
             vocabulary,
             settlement
@@ -190,7 +190,7 @@ export async function openAgentLaunch(
       outcome: created.outcome,
       worktreeId: placed.worktreeId,
       receipt: settled,
-      ...(warning ? { warning } : {}),
+      ...createdWorkspaceReport({ warning, setupTrustMismatch: placed.setupTrustMismatch }),
       ...promptReceipt(intent, settledAtCreation(intent, created))
     })
     surfacePublished = true
@@ -235,14 +235,14 @@ async function resolveWorkspace(
     throw new Error('agent_launch_workspace_factory_required')
   }
   execution.onStage?.('worktree_create')
-  if (intent.target.kind === 'create-folder-workspace') {
-    if (!workspaces.createFolderWorkspace) {
-      throw new Error('agent_launch_workspace_factory_required')
-    }
-    const created = await workspaces.createFolderWorkspace({ create: intent.target.create })
-    return { ...created, startupTerminalHandle: undefined }
+  const createWorkspace =
+    intent.target.kind === 'create-folder-workspace'
+      ? workspaces.createFolderWorkspace?.bind(workspaces)
+      : workspaces.createWorktree.bind(workspaces)
+  if (!createWorkspace) {
+    throw new Error('agent_launch_workspace_factory_required')
   }
-  const created = await workspaces.createWorktree({
+  const created = await createWorkspace({
     // Reserved fields must come from the launch intent, not a stale create payload.
     create: withoutReservedAgentCreateFields(intent.target.create),
     ...(onWorkspaceCreated ? { onWorkspaceCreated } : {}),
@@ -256,70 +256,4 @@ async function resolveWorkspace(
   return rest.startupTerminalHandle && promptRodeLaunchCommand
     ? { ...rest, promptRodeLaunchCommand: true }
     : rest
-}
-
-/** Keep the structured create receipt for prompt settlement. */
-export type CreatedSurface = {
-  outcome: AgentLaunchResult['outcome']
-  warning?: string
-  terminalCreation?: RuntimeTerminalCreate
-  structured?: AgentLaunchStructuredSurface
-  promptRodeLaunchCommand?: boolean
-}
-
-async function createSurface(
-  execution: AgentLaunchSurfaceExecution,
-  workspace: { worktreeId: string; connectionId?: string | null },
-  settled: AgentLaunchModeReceipt
-): Promise<CreatedSurface> {
-  const { intent, surfaces } = execution
-  if (settled.mode === 'structured') {
-    const reservedTabId = intent.paneKey ? parsePaneKey(intent.paneKey)?.tabId : undefined
-    const session = await surfaces.createStructuredSession({
-      worktreeId: workspace.worktreeId,
-      agent: intent.agent,
-      ...(intent.sessionOptions ? { options: intent.sessionOptions } : {}),
-      ...(intent.chatOptions ? { chatOptions: intent.chatOptions } : {}),
-      ...(intent.sessionId ? { sessionId: intent.sessionId } : {}),
-      ...(reservedTabId ? { tabId: reservedTabId } : {}),
-      ...launchPromptCreateInputs(intent, execution.signal),
-      ...(intent.prompt ? {} : { withoutPrompt: true as const })
-    })
-    return {
-      outcome: {
-        kind: 'structured',
-        sessionId: session.sessionId,
-        handle: session.handle,
-        ...(session.tabId ? { tabId: session.tabId } : {})
-      },
-      structured: session,
-      ...ignoredStructuredLaunchInputsWarning(intent)
-    }
-  }
-  return createTerminalSurface(execution, workspace)
-}
-
-async function createTerminalSurface(
-  execution: AgentLaunchSurfaceExecution,
-  workspace: { worktreeId: string; connectionId?: string | null }
-): Promise<CreatedSurface> {
-  const { intent, surfaces } = execution
-  const startupPrompt = argvLaunchPrompt(intent)
-  const terminal = await surfaces.createTerminalAgent({
-    worktreeId: workspace.worktreeId,
-    agent: intent.agent,
-    ...(startupPrompt ? { startupPrompt } : {}),
-    ...terminalLaunchInputs(intent),
-    viewMode: 'terminal'
-  })
-  return {
-    outcome: {
-      kind: 'terminal',
-      handle: terminal.handle,
-      ...(terminal.paneKey ? { paneKey: terminal.paneKey } : {})
-    },
-    terminalCreation: terminal.terminalCreation,
-    ...(terminal.warning ? { warning: terminal.warning } : {}),
-    ...(startupPrompt && terminal.promptRodeLaunchCommand ? { promptRodeLaunchCommand: true } : {})
-  }
 }

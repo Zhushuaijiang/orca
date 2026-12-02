@@ -2,7 +2,7 @@ import type { JSX } from 'react'
 
 import { Checkbox } from '@/components/ui/checkbox'
 import { translate } from '@/i18n/i18n'
-import { cn } from '@/lib/utils'
+import { cn } from '@/lib/class-names'
 import type {
   YunxiaoTodoPoolItem,
   YunxiaoTodoPoolStatus,

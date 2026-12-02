@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { createGlobalSettingsFixture } from '../../../../shared/global-settings-test-fixture'
+import { createGlobalSettingsFixture } from '../../../../shared/settings/global-settings-test-fixture'
 import { getCommitMessageAgentSpec } from '../../../../shared/source-control/ai/generation/commit-message-agent-spec'
 import { AuxiliaryModelsPane } from './AuxiliaryModelsPane'
 import { AuxiliaryModelRouteFields } from './AuxiliaryModelRouteFields'
@@ -11,7 +11,7 @@ import { AutomaticRoutingPreview } from './AutomaticRoutingPreview'
 import { useAppStore } from '../../store'
 import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
 
-vi.mock('@/hooks/useActiveProjectSkillRuntime', () => ({
+vi.mock('@/hooks/skills/runtime/useActiveProjectSkillRuntime', () => ({
   useActiveProjectSkillRuntime: () => ({})
 }))
 vi.mock('@/runtime/runtime-rpc-client', () => ({

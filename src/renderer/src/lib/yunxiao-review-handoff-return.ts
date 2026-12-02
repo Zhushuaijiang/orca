@@ -1,6 +1,6 @@
 import { toast } from 'sonner'
 import { useAppStore } from '@/store'
-import { sendNotesToActiveAgentSession } from './active-agent-note-send'
+import { sendNotesToActiveAgentSession } from './agent-session/messaging/terminal/active-agent-note-send'
 import type { ParsedAgentStatusPayload } from '../../../shared/agent-status/contracts/agent-status-types'
 import { parsePaneKey } from '../../../shared/workspace-layout/stable-pane-id'
 import { isProvenProcessExit } from '../../../shared/terminal/pty/lifecycle/terminal-exit-cause'

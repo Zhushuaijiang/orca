@@ -18,6 +18,7 @@ export const AUXILIARY_TASK_IDS = [
   'mcp',
   'review',
   'voice',
+  'dictationCleanup',
   'classification',
   'decomposition',
   'requirementDeepening',
@@ -152,6 +153,12 @@ export const AUXILIARY_TASKS: readonly AuxiliaryTaskDefinition[] = [
     id: 'voice',
     title: 'Voice responses',
     description: 'Draft concise responses from supplied speech text.',
+    kind: 'text'
+  },
+  {
+    id: 'dictationCleanup',
+    title: 'Dictation cleanup',
+    description: 'Clean up dictated speech text.',
     kind: 'text'
   },
   {

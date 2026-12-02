@@ -1,64 +1,255 @@
 // Thin re-export facade over upstream's per-domain shared modules.
 // Keeps the fork's historic shared barrel imports working.
-export { PET_SIZE_DEFAULT, PET_SIZE_MAX, PET_SIZE_MIN } from './pet-types'
+export { PET_SIZE_DEFAULT, PET_SIZE_MAX, PET_SIZE_MIN } from './pets/pet-types'
+export type * from './types-provider-contracts'
 export type { TuiAgent } from './agent-launch/catalog/tui-agent'
-export type { BrowserCertificateFailure, BrowserCertificateProceedFailureReason, BrowserCertificateProceedResult, BrowserCookieImportResult, BrowserCookieImportSummary, BrowserHistoryEntry, BrowserLoadError, BrowserPage, BrowserSessionProfile, BrowserSessionProfileCreateOptions, BrowserSessionProfileScope, BrowserSessionProfileSource, BrowserSessionUserAgentMode, BrowserViewportOverride, BrowserViewportPresetId, BrowserWorkspace, BrowserWorkspace as BrowserTab } from './browser-workspace-types'
-export type { ClassifiedError } from './classified-error'
-export type { DiffComment, DiffCommentSource, DiffReviewScope, MobileDiffReviewFileState, MobileDiffReviewState } from './diff-comment-types'
+export type {
+  BrowserCertificateFailure,
+  BrowserCertificateProceedFailureReason,
+  BrowserCertificateProceedResult,
+  BrowserCookieImportResult,
+  BrowserCookieImportSummary,
+  BrowserHistoryEntry,
+  BrowserLoadError,
+  BrowserPage,
+  BrowserSessionProfile,
+  BrowserSessionProfileCreateOptions,
+  BrowserSessionProfileScope,
+  BrowserSessionProfileSource,
+  BrowserSessionUserAgentMode,
+  BrowserViewportOverride,
+  BrowserViewportPresetId,
+  BrowserWorkspace,
+  BrowserWorkspace as BrowserTab
+} from './browser/workspaces/browser-workspace-types'
+export type { ClassifiedError } from './errors/classified-error'
+export type {
+  DiffComment,
+  DiffCommentSource,
+  DiffReviewScope,
+  MobileDiffReviewFileState,
+  MobileDiffReviewState
+} from './file-review/diff-comment-types'
 export type { FilesystemPathFlavor } from './file-access/filesystem-path-flavor'
 export type { DirEntry } from './file-listing/directory-entry'
 export type { MarkdownDocument } from './file-listing/file-document'
-export type { SearchFileResult, SearchMatch, SearchOptions, SearchResult } from './file-search/code-search-types'
+export type {
+  SearchFileResult,
+  SearchMatch,
+  SearchOptions,
+  SearchResult
+} from './file-search/code-search-types'
 export type { FsChangeEvent, FsChangedPayload } from './file-watch/filesystem-change-event'
 export type { FolderWorkspace } from './folder-workspaces/folder-workspace-types'
-export type { GitBranchChangeEntry, GitBranchCompareResult, GitBranchCompareSummary, GitCommitCompareResult, GitCommitCompareSummary, GitDiffBinaryResult, GitDiffResult, GitDiffTextResult } from './git/diff/git-diff-compare-types'
-export type { ForkSyncMode, GitForkSyncExpectedUpstream, GitForkSyncResult } from './git/remotes/git-fork-sync'
-export type { GitBranchChangeStatus, GitConflictKind, GitConflictOperation, GitConflictResolutionStatus, GitConflictStatusSource, GitFileStatus, GitStagingArea, GitStatusEntry, GitStatusResult, GitSubmoduleStatus, GitUncommittedEntry, GitUpstreamStatus } from './git/status/git-status-types'
-export type { GitHubRerunPRChecksResult, PRCheckAnnotation, PRCheckDetail, PRCheckJob, PRCheckRunDetails, PRCheckStep } from './github/check-types'
-export type { GitHubCommentResult, GitHubIssueTimelineItem, GitHubIssueTimelineTarget, GitHubPRReviewCommentInput, GitHubReaction, GitHubReactionContent, PRComment } from './github/comment-types'
-export type { GitHubPRRefreshAlias, GitHubPRRefreshCandidate, GitHubPRRefreshEnqueueResult, GitHubPRRefreshEvent, GitHubPRRefreshReason, GitHubPRRefreshSkippedReason, PRRefreshErrorType, PRRefreshOutcome, PRRefreshUpstreamErrorType } from './github/pull-request-refresh-types'
-export type { CheckStatus, GitHubAssignableUser, GitHubOwnerRepo, GitHubPRFile, GitHubPRFileContents, GitHubPRFileViewedState, GitHubPRMergeMethod, GitHubPRMergeMethodSettings, GitHubPRReviewSummary, GitHubPRStack, GitHubPRStackEntry, GitHubRepositoryIdentity, GitHubViewer, IssueInfo, IssueState, PRConflictSummary, PRInfo, PRMergeableState, PRReviewDecision, PRState, ProviderCheckSummary } from './github/pull-request-types'
-export type { GetRateLimitResult, GitHubRateLimitBucket, GitHubRateLimitSnapshot } from './github/rate-limit-types'
-export type { GitHubWorkItem, GitHubWorkItemDetails, ListWorkItemsResult } from './github/work-item-types'
-export type { GetGitLabRateLimitResult, GitLabAssignableUser, GitLabAuthDiagnostic, GitLabCommentResult, GitLabDiscussionResolveResult, GitLabIssueInfo, GitLabIssueState, GitLabIssueUpdate, GitLabJobTraceResult, GitLabMRApprovalRule, GitLabMRApprovalState, GitLabMRFile, GitLabMRInlineCommentInput, GitLabMRReviewersUpdateResult, GitLabMRUpdate, GitLabPagedResult, GitLabPipelineJob, GitLabProjectRef, GitLabProjectSettings, GitLabRateLimitBucket, GitLabRateLimitSnapshot, GitLabReaction, GitLabRetryJobResult, GitLabTodo, GitLabTodoTargetType, GitLabViewer, GitLabWorkItem, GitLabWorkItemDetails, ListMergeRequestsResult, MRCheckDetail, MRComment, MRInfo, MRListState, MRMergeableState, MRState } from './gitlab-types'
-export type { GhosttyImportPreview, GlobalSettings, OrcaWorkspaceLayout } from './global-settings-types'
-export type { HostSettingOverrides } from './host-setting-overrides'
-export type { GitHubCreateIssueFields, GitHubCreateIssueResult, GitHubIssueCloseReason, GitHubIssueUpdate, GitHubPullRequestStateUpdate, LinearIssueUpdate } from './issue-mutation-types'
-export type { JiraAuthType, JiraComment, JiraConnectArgs, JiraConnectionStatus, JiraCreateField, JiraCreateFieldAllowedValue, JiraCreateIssueArgs, JiraCreateIssueResult, JiraIssue, JiraIssueFilter, JiraIssueType, JiraIssueUpdate, JiraMutationResult, JiraPriority, JiraProject, JiraProjectStatusOrder, JiraSite, JiraSiteSelection, JiraStatus, JiraTransition, JiraUser, JiraViewer } from './jira/jira-types'
-export type { LinearComment, LinearIssue, LinearIssueChildSummary } from './linear/issue-types'
-export type { LinearCustomViewModel, LinearCustomViewSummary, LinearProjectDetail, LinearProjectMemberSummary, LinearProjectMilestoneSummary, LinearProjectResourceSummary, LinearProjectStatusSummary, LinearProjectSummary, LinearProjectUpdateSummary } from './linear/project-types'
-export type { LinearCollectionResult, LinearConcreteWorkspaceId, LinearConnectionStatus, LinearLabel, LinearMember, LinearTeam, LinearViewer, LinearWorkflowState, LinearWorkspace, LinearWorkspaceError, LinearWorkspaceSelection, LinearWorkspaceSelector } from './linear/workspace-types'
-export type { ClaudeManagedAccount, ClaudeManagedAccountRuntimeSelection, ClaudeManagedAccountSummary, ClaudeRateLimitAccountsState, CodexManagedAccount, CodexManagedAccountRuntimeSelection, CodexManagedAccountSummary, CodexRateLimitAccountsState, CodexSystemDefaultIdentity } from './managed-account-types'
-export type { NotificationDeliveryProbeResult, NotificationDismissResult, NotificationDispatchRequest, NotificationDispatchResult, NotificationEventSource, NotificationPermissionStatusResult, NotificationSettings, NotificationSoundDataResult, NotificationSoundPathResult, NotificationSoundResult } from './notification-settings-types'
-export type { DiscoveryStatusEmitted, OnboardingChecklistState, OnboardingOutcome, OnboardingState } from './onboarding-state-types'
-export type { HookCommandSourcePolicy, OrcaDefaultTabTemplate, OrcaHooks, OrcaVmRecipe, OrcaVmRecipeDiagnostic, OrcaWorktreeDefaults, PersistedTrustedOrcaHookEntry, PersistedTrustedOrcaHookRepo, PersistedTrustedOrcaHooks, RepoHookSettings, SetupAgentStartupPolicy, SetupRunPolicy } from './orca-yaml-hook-types'
-export type { LegacyPaneKeyAliasEntry, PersistedMobileClientTabSelection, PersistedMobileClientTabSelections, PersistedState } from './persisted-state-types'
-export type { PersistedUIState } from './persisted-ui-state-types'
-export type { CustomPet, SpriteAnimation } from './pet-types'
-export type { AppMemory, HostAvailableMemorySource, HostMemory, MemorySnapshot, ProcessMemoryMetric, SessionMemory, StatsSummary, UsageValues, WorktreeMemory } from './process-stats-types'
-export type { NestedRepoCandidate, NestedRepoScanOptions, NestedRepoScanResult, ProjectGroup, ProjectGroupCreatedFrom, ProjectGroupImportMode, ProjectGroupImportProjectResult, ProjectGroupImportResult } from './project-group-types'
-export type { Project, ProjectHostSetup, ProjectHostSetupCloneArgs, ProjectHostSetupCreateArgs, ProjectHostSetupCreateResult, ProjectHostSetupDeleteArgs, ProjectHostSetupDeleteResult, ProjectHostSetupExistingFolderArgs, ProjectHostSetupMethod, ProjectHostSetupResult, ProjectHostSetupState, ProjectHostSetupUpdateArgs, ProjectHostSetupUpdateResult, ProjectProviderIdentity, ProjectUpdateArgs, RepoProjectHostSetupMethod } from './project-types'
-export type { BaseRefDefaultResult, BaseRefSearchResult, ExternalWorktreeVisibility, IssueSourcePreference, Repo, RepoKind } from './repo-types'
+export type {
+  GitBranchChangeEntry,
+  GitBranchCompareResult,
+  GitBranchCompareSummary,
+  GitCommitCompareResult,
+  GitCommitCompareSummary,
+  GitDiffBinaryResult,
+  GitDiffResult,
+  GitDiffTextResult
+} from './git/diff/git-diff-compare-types'
+export type {
+  ForkSyncMode,
+  GitForkSyncExpectedUpstream,
+  GitForkSyncResult
+} from './git/remotes/git-fork-sync'
+export type {
+  GitBranchChangeStatus,
+  GitConflictKind,
+  GitConflictOperation,
+  GitConflictResolutionStatus,
+  GitConflictStatusSource,
+  GitFileStatus,
+  GitStagingArea,
+  GitStatusEntry,
+  GitStatusResult,
+  GitSubmoduleStatus,
+  GitUncommittedEntry,
+  GitUpstreamStatus
+} from './git/status/git-status-types'
+export type { GlobalSettings } from './settings/global-settings-types'
+export type { OrcaWorkspaceLayout } from './worktree/paths/orca-workspace-layout'
+export type { TerminalConfigImportPreview as GhosttyImportPreview } from './terminal/appearance/terminal-config-import-preview'
+export type { HostSettingOverrides } from './execution-host/host-setting-overrides'
+export type {
+  ClaudeManagedAccount,
+  ClaudeManagedAccountRuntimeSelection,
+  ClaudeManagedAccountSummary,
+  ClaudeRateLimitAccountsState,
+  CodexManagedAccount,
+  CodexManagedAccountRuntimeSelection,
+  CodexManagedAccountSummary,
+  CodexRateLimitAccountsState,
+  CodexSystemDefaultIdentity
+} from './agent-accounts/managed-account-types'
+export type {
+  NotificationDeliveryProbeResult,
+  NotificationDismissResult,
+  NotificationDispatchRequest,
+  NotificationDispatchResult,
+  NotificationEventSource,
+  NotificationPermissionStatusResult,
+  NotificationSettings,
+  NotificationSoundDataResult,
+  NotificationSoundPathResult,
+  NotificationSoundResult
+} from './notifications/notification-settings-types'
+export type {
+  DiscoveryStatusEmitted,
+  OnboardingChecklistState,
+  OnboardingOutcome,
+  OnboardingState
+} from './onboarding/onboarding-state-types'
+export type {
+  HookCommandSourcePolicy,
+  OrcaDefaultTabTemplate,
+  OrcaHooks,
+  OrcaVmRecipe,
+  OrcaVmRecipeDiagnostic,
+  OrcaWorktreeDefaults,
+  PersistedTrustedOrcaHookEntry,
+  PersistedTrustedOrcaHookRepo,
+  PersistedTrustedOrcaHooks,
+  RepoHookSettings,
+  SetupAgentStartupPolicy,
+  SetupRunPolicy
+} from './workspace-setup/orca-yaml-hook-types'
+export type {
+  LegacyPaneKeyAliasEntry,
+  PersistedMobileClientTabSelection,
+  PersistedMobileClientTabSelections,
+  PersistedState
+} from './orca-profiles/persisted-state-types'
+export type { PersistedUIState } from './orca-profiles/persisted-ui-state-types'
+export type { CustomPet, SpriteAnimation } from './pets/pet-types'
+export type {
+  AppMemory,
+  HostAvailableMemorySource,
+  HostMemory,
+  MemorySnapshot,
+  ProcessMemoryMetric,
+  SessionMemory,
+  StatsSummary,
+  UsageValues,
+  WorktreeMemory
+} from './diagnostics/process-stats-types'
+export type {
+  NestedRepoCandidate,
+  NestedRepoScanOptions,
+  NestedRepoScanResult,
+  ProjectGroup,
+  ProjectGroupCreatedFrom,
+  ProjectGroupImportMode,
+  ProjectGroupImportProjectResult,
+  ProjectGroupImportResult
+} from './project/groups/project-group-types'
+export type {
+  Project,
+  ProjectHostSetup,
+  ProjectHostSetupCloneArgs,
+  ProjectHostSetupCreateArgs,
+  ProjectHostSetupCreateResult,
+  ProjectHostSetupDeleteArgs,
+  ProjectHostSetupDeleteResult,
+  ProjectHostSetupExistingFolderArgs,
+  ProjectHostSetupMethod,
+  ProjectHostSetupResult,
+  ProjectHostSetupState,
+  ProjectHostSetupUpdateArgs,
+  ProjectHostSetupUpdateResult,
+  ProjectProviderIdentity,
+  ProjectUpdateArgs,
+  RepoProjectHostSetupMethod
+} from './project/project-types'
+export type {
+  BaseRefDefaultResult,
+  BaseRefSearchResult,
+  ExternalWorktreeVisibility,
+  IssueSourcePreference,
+  Repo,
+  RepoKind
+} from './repository/repo-types'
 import type { z } from 'zod'
-import type { FolderWorkspaceLinkedTask as FolderWorkspaceLinkedTaskSchema } from './rpc-contract/folder-workspace-params'
+import type { FolderWorkspaceLinkedTask as FolderWorkspaceLinkedTaskSchema } from './rpc-contract/workspaces/folder-workspace-params'
 export type FolderWorkspaceLinkedTask = z.infer<typeof FolderWorkspaceLinkedTaskSchema>
-export type { PathSource, ShellHydrationFailureReason } from './shell/launch/shell-path-hydration-types'
-export type { CommitMessageAiModelCapability, CommitMessageAiSettings } from './source-control/ai/generation/commit-message-ai-types'
-export type { CtrlTabOrderMode, Tab, TabContentType, TabGroup, TabGroupLayoutNode, TabGroupSplitDirection, WorkspaceVisibleTabType } from './tab-types'
+export type {
+  PathSource,
+  ShellHydrationFailureReason
+} from './shell/launch/shell-path-hydration-types'
+export type {
+  CommitMessageAiModelCapability,
+  CommitMessageAiSettings
+} from './source-control/ai/generation/commit-message-ai-types'
+export type {
+  CtrlTabOrderMode,
+  Tab,
+  TabContentType,
+  TabGroup,
+  TabGroupLayoutNode,
+  TabGroupSplitDirection,
+  WorkspaceVisibleTabType
+} from './workspace-layout/tab-groups/tab-types'
 export type { TerminalColorOverrides } from './terminal-themes/terminal-color-overrides'
-export type { TerminalAgentQuickCommand, TerminalCommandQuickCommand, TerminalQuickCommand, TerminalQuickCommandAction, TerminalQuickCommandBase, TerminalQuickCommandScope } from './terminal/quick-commands/terminal-quick-command-types'
-export type { ActiveRightSidebarTab, AgentActivityDisplayMode, AgentDashboardMode, BranchPrefixStrategy, FloatingTerminalCwdRequest, FloatingTerminalTriggerLocation, LeftSidebarAppearanceMode, ManualRepoOrderEntry, OpenInApplication, ProjectOrderBy, RightSidebarExplorerView, RightSidebarTab, SourceControlGroupOrder, SourceControlViewMode, StatusBarItem, TaskResumeState, TaskViewPresetId, TopLevelView, VisibleWorkspaceHostIds, WorkspaceHostOrder, WorkspaceHostScope, WorktreeCardMode, WorktreeCardProperty } from './ui-chrome-types'
-export type { ChangelogData, ChangelogRelease, LinuxPackageCommandUnavailableReason, LinuxPackageInstallFailureReason, LinuxPackageInstallInstructions, LinuxPackageInstallRecovery, LinuxRootPackageType, ReleaseBuildListResult, UpdateCheckOptions, UpdateSource, UpdateStatus } from './update-status-types'
+export type {
+  TerminalAgentQuickCommand,
+  TerminalCommandQuickCommand,
+  TerminalQuickCommand,
+  TerminalQuickCommandAction,
+  TerminalQuickCommandBase,
+  TerminalQuickCommandScope
+} from './terminal/quick-commands/terminal-quick-command-types'
+export type {
+  ActiveRightSidebarTab,
+  AgentActivityDisplayMode,
+  AgentDashboardMode,
+  BranchPrefixStrategy,
+  FloatingTerminalCwdRequest,
+  FloatingTerminalTriggerLocation,
+  LeftSidebarAppearanceMode,
+  ManualRepoOrderEntry,
+  OpenInApplication,
+  ProjectOrderBy,
+  RightSidebarExplorerView,
+  RightSidebarTab,
+  SourceControlGroupOrder,
+  SourceControlViewMode,
+  StatusBarItem,
+  TaskResumeState,
+  TaskViewPresetId,
+  TopLevelView,
+  VisibleWorkspaceHostIds,
+  WorkspaceHostOrder,
+  WorkspaceHostScope,
+  WorktreeCardMode,
+  WorktreeCardProperty
+} from './ui-chrome/ui-chrome-types'
+export type {
+  ChangelogData,
+  ChangelogRelease,
+  LinuxPackageCommandUnavailableReason,
+  LinuxPackageInstallFailureReason,
+  LinuxPackageInstallInstructions,
+  LinuxPackageInstallRecovery,
+  LinuxRootPackageType,
+  ReleaseBuildListResult,
+  UpdateCheckOptions,
+  UpdateSource,
+  UpdateStatus
+} from './updater/update-status-types'
 export type { TaskProvider } from './work-items/task-providers'
-export type { TerminalLayoutSnapshot, TerminalPaneLayoutNode, TerminalPaneSplitDirection, TerminalTab } from './workspace-layout/terminal-tab-types'
-export type { WorkspaceKey, WorkspaceScope } from './workspace-scope'
-export type { PersistedOpenFile, WorkspaceSessionPatch, WorkspaceSessionState } from './workspace-session/workspace-session-state-types'
-export type { WorkspaceSource as WorkspaceCreateTelemetrySource } from './workspace-source'
-export type { LocalBaseRefRefreshResult, LocalBaseRefUpdateSuggestion, WorktreeBaseStatusEvent, WorktreeBaseStatusKind, WorktreeRemoteBranchConflictEvent } from './worktree/base-ref-drift-types'
-export type { CreateSparseCheckoutRequest, CreateWorktreeArgs, CreateWorktreeResult, ForceDeleteWorktreeBranchResult, PreservedWorktreeBranch, RemoveWorktreeResult, SetupDecision, SparsePreset, WorktreeCreateBaseFallback, WorktreeCreateTiming, WorktreeCreateTimingPhase } from './worktree/create-types'
-export type { WorktreeDefaultTabsLaunch, WorktreeSetupLaunch, WorktreeStartupLaunch } from './worktree/launch-types'
-export type { WorkspaceLineage, WorktreeLineage, WorktreeLineageCapture, WorktreeLineageCaptureConfidence, WorktreeLineageCaptureSource, WorktreeLineageOrigin, WorktreeLineageWarning, WorktreeLineageWarningCode } from './worktree/lineage-types'
-export type { WorktreeMeta } from './worktree/meta-types'
-export type { AutomationWorkspaceProvenance, AutomationWorkspaceProvenanceRequest, CliWorkspaceProvenance, DetectedWorktree, DetectedWorktreeListResult, DetectedWorktreeListSource, GitHubPrStartPoint, GitPushTarget, GitWorktreeInfo, WorkspaceCreatorProvenance, WorkspaceLinkedItem, WorkspaceStatus, WorkspaceStatusDefinition, Worktree, WorktreeHeadIdentity, WorktreeOwnership } from './worktree/types'
-export type { YunxiaoRequirementCompletionGate, YunxiaoRequirementReviewExpectation } from './yunxiao-requirement-review-policy'
-export type { YunxiaoArchiveRequirementArgs, YunxiaoArchiveRequirementResult, YunxiaoCreateRequirementArgs, YunxiaoListWorkItemsArgs, YunxiaoListWorkItemsResult, YunxiaoRequirementContractDecision, YunxiaoRequirementContractOwner, YunxiaoRequirementContractQuestion, YunxiaoRequirementContractQuestionOption, YunxiaoRequirementContractSnapshot, YunxiaoRequirementContractStatus, YunxiaoRequirementDesignAlternative, YunxiaoRequirementFieldOption, YunxiaoRequirementFieldOptionsResult, YunxiaoRequirementGateOutcome, YunxiaoRequirementImplementationPlanSnapshot, YunxiaoRequirementMethodologyGate, YunxiaoRequirementPriority, YunxiaoRequirementResult, YunxiaoRequirementReviewCheck, YunxiaoRequirementReviewTier, YunxiaoRequirementRiskProfile, YunxiaoRequirementVerificationEvidence, YunxiaoTodoPoolAddArgs, YunxiaoTodoPoolItem, YunxiaoTodoPoolStatus, YunxiaoTodoPoolUpdateArgs, YunxiaoWorkItem, YunxiaoWorkItemCategory, YunxiaoWorkItemFacet, YunxiaoWorkItemFilters, YunxiaoWorkItemPerson, YunxiaoWorkItemSprint } from './yunxiao-types'
+export type {
+  TerminalLayoutSnapshot,
+  TerminalPaneLayoutNode,
+  TerminalPaneSplitDirection,
+  TerminalTab
+} from './workspace-layout/terminal-tab-types'
+export type { WorkspaceKey, WorkspaceScope } from './workspace/identity/workspace-scope'
+export type {
+  PersistedOpenFile,
+  WorkspaceSessionPatch,
+  WorkspaceSessionState
+} from './workspace-session/workspace-session-state-types'
+export type { WorkspaceSource as WorkspaceCreateTelemetrySource } from './workspace/creation/workspace-source'

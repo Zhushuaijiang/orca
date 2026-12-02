@@ -1,6 +1,5 @@
-import { extractYunxiaoRequirementGateOutcomesFromSnapshot } from '../../../shared/yunxiao-requirement-gate-outcome'
+import { normalizeLoadedRunYunxiaoOutcomes } from './automation-run-todo-pool-state'
 import { normalizeAutomationYunxiaoTodoPoolSource } from './yunxiao-automation-todo-pool-source'
-import { normalizeYunxiaoRequirementGateOutcomes } from './yunxiao-requirement-contract-normalization'
 import type { AutomationDefinitionOperations } from './automation-definition-operations'
 
 import type {
@@ -10,22 +9,24 @@ import type {
 } from '../../../shared/automations/automation-definition'
 import type {
   AutomationPrecheckResult,
-  AutomationRun,
   AutomationRunOutputSnapshot
 } from '../../../shared/automations/history/automation-run'
-import type { PersistedState } from '../../../shared/persisted-state-types'
-import type { ProjectHostSetup } from '../../../shared/project-types'
-import type { Repo } from '../../../shared/repo-types'
+import type { PersistedState } from '../../../shared/orca-profiles/persisted-state-types'
+import type { ProjectHostSetup } from '../../../shared/project/project-types'
+import type { Repo } from '../../../shared/repository/repo-types'
 import { normalizeAutomationPrecheck } from '../../../shared/automations/launch/automation-precheck'
 import { hasExtraAgentArgs } from '../../../shared/agent-launch/startup/automation-extra-agent-args'
 import { getAutomationLegacyRepoId } from '../../../shared/automations/history/automation-run-identity'
-import { projectHostSetupProjectionFromRepos } from '../../../shared/project-host-setup-projection'
+import { projectHostSetupProjectionFromRepos } from '../../../shared/project/host-setup/project-host-setup-projection'
 import {
   type WorkspaceRunContext,
   buildTaskSourceContextFromRepo,
   buildWorkspaceRunContext
 } from '../../../shared/work-items/task-source-context'
-import { getRepoExecutionHostId, parseExecutionHostId } from '../../../shared/execution-host'
+import {
+  getRepoExecutionHostId,
+  parseExecutionHostId
+} from '../../../shared/execution-host/execution-host'
 import { parsePaneKey } from '../../../shared/workspace-layout/stable-pane-id'
 
 export function normalizeAutomationRunWorkspaceDisplayName(value: string | null): string | null {
@@ -213,7 +214,8 @@ export function backfillLegacyAutomationContexts(
   state: Pick<PersistedState, 'automations' | 'automationRuns' | 'repos' | 'projectHostSetups'>
   changed: boolean
 } {
-  let changed = false
+  let automationsChanged = false
+  let runsChanged = false
   const contextsByAutomationId = new Map<string, Pick<Automation, 'runContext' | 'sourceContext'>>()
   // Ambiguous same-ID repos remain unresolved so dispatch can refuse safely.
   const reposById = new Map<string, Repo | undefined>()
@@ -229,11 +231,11 @@ export function backfillLegacyAutomationContexts(
     if (!Object.hasOwn(next, 'runContext')) {
       // Backfill legacy repo-only targets once so dispatch/precheck no longer infer ownership.
       next.runContext = contexts.runContext
-      changed = true
+      automationsChanged = true
     }
     if (!Object.hasOwn(next, 'sourceContext')) {
       next.sourceContext = contexts.sourceContext
-      changed = true
+      automationsChanged = true
     }
     contextsByAutomationId.set(next.id, {
       runContext: next.runContext ?? null,
@@ -241,53 +243,42 @@ export function backfillLegacyAutomationContexts(
     })
     return next
   })
-  const automationRuns = (state.automationRuns ?? []).map((run) => {
-    const automationContexts = contextsByAutomationId.get(run.automationId)
-    const next: AutomationRun = { ...run }
-    if (!Object.hasOwn(next, 'runContext')) {
-      next.runContext = automationContexts?.runContext ?? null
-      changed = true
-    }
-    if (!Object.hasOwn(next, 'sourceContext')) {
-      next.sourceContext = automationContexts?.sourceContext ?? null
-      changed = true
-    }
-    if (!Object.hasOwn(next, 'terminalPaneKey')) {
-      next.terminalPaneKey = null
-      changed = true
-    }
-    if (!Object.hasOwn(next, 'terminalPtyId')) {
-      next.terminalPtyId = null
-      changed = true
-    }
-    const previousRequirementOutcomesJson = JSON.stringify(next.yunxiaoRequirementOutcomes ?? null)
-    const previousRequirementOutcomeJson = JSON.stringify(next.yunxiaoRequirementOutcome ?? null)
-    const normalizedRequirementOutcomes =
-      normalizeYunxiaoRequirementGateOutcomes(next.yunxiaoRequirementOutcomes) ??
-      normalizeYunxiaoRequirementGateOutcomes(
-        next.yunxiaoRequirementOutcome ? [next.yunxiaoRequirementOutcome] : null
-      ) ??
-      normalizeYunxiaoRequirementGateOutcomes(
-        extractYunxiaoRequirementGateOutcomesFromSnapshot(next.outputSnapshot ?? null)
-      )
-    next.yunxiaoRequirementOutcomes = normalizedRequirementOutcomes
-    next.yunxiaoRequirementOutcome = normalizedRequirementOutcomes?.[0] ?? null
+  const existingRuns = state.automationRuns ?? []
+  const automationRuns = existingRuns.map((run) => {
+    const missingRunContext = !Object.hasOwn(run, 'runContext')
+    const missingSourceContext = !Object.hasOwn(run, 'sourceContext')
+    const missingPaneKey = !Object.hasOwn(run, 'terminalPaneKey')
+    const missingPtyId = !Object.hasOwn(run, 'terminalPtyId')
+    const outcomes = normalizeLoadedRunYunxiaoOutcomes(run)
     if (
-      previousRequirementOutcomesJson !== JSON.stringify(next.yunxiaoRequirementOutcomes ?? null) ||
-      previousRequirementOutcomeJson !== JSON.stringify(next.yunxiaoRequirementOutcome ?? null)
+      !missingRunContext &&
+      !missingSourceContext &&
+      !missingPaneKey &&
+      !missingPtyId &&
+      !outcomes.changed
     ) {
-      changed = true
+      return run
     }
-    return next
+    runsChanged = true
+    const automationContexts = contextsByAutomationId.get(run.automationId)
+    return {
+      ...run,
+      ...(missingRunContext ? { runContext: automationContexts?.runContext ?? null } : {}),
+      ...(missingSourceContext ? { sourceContext: automationContexts?.sourceContext ?? null } : {}),
+      ...(missingPaneKey ? { terminalPaneKey: null } : {}),
+      ...(missingPtyId ? { terminalPtyId: null } : {}),
+      yunxiaoRequirementOutcomes: outcomes.yunxiaoRequirementOutcomes,
+      yunxiaoRequirementOutcome: outcomes.yunxiaoRequirementOutcome
+    }
   })
-  if (!changed) {
+  if (!automationsChanged && !runsChanged) {
     return { state, changed: false }
   }
   return {
     state: {
       ...state,
-      automations,
-      automationRuns
+      ...(automationsChanged ? { automations } : {}),
+      ...(runsChanged ? { automationRuns } : {})
     },
     changed: true
   }

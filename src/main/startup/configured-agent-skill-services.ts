@@ -1,4 +1,4 @@
-import type { GlobalSettings } from '../../shared/global-settings-types'
+import type { GlobalSettings } from '../../shared/settings/global-settings-types'
 import { startConfiguredSkillReviewService } from '../skill-review/configured-skill-review-service'
 import { startAutomaticRoutingSkillInstallation } from '../skill-packs/automatic-routing-skill-pack'
 

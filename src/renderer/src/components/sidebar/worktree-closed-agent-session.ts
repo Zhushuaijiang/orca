@@ -4,7 +4,7 @@ import {
   activateAndRevealFolderWorkspace,
   activateAndRevealWorktree
 } from '../../lib/workspace/activation/worktree-activation'
-import { parseWorkspaceKey } from '../../../../shared/workspace-scope'
+import { parseWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
 
 function activateRestoredWorkspace(worktreeId: string): void {
   const workspaceScope = parseWorkspaceKey(worktreeId)

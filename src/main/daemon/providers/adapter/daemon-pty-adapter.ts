@@ -3,22 +3,23 @@ import {
   type PtyFencedTerminationRequest,
   type PtyFencedTerminationOutcome
 } from '../../../../shared/terminal/pty/lifecycle/pty-fenced-termination'
+import { supportsMode2031UnsubscribeFact } from '../../protocol/daemon-protocol-version'
 import {
-  FENCED_TERMINATION_PROTOCOL_VERSION,
-  supportsMode2031UnsubscribeFact
-} from '../../protocol/daemon-protocol-version'
+  daemonFencedKillPayload,
+  supportsDaemonFencedTermination
+} from '../../protocol/daemon-fenced-kill-request'
 import { emitPtyListeners, createPtyExitPayload } from './daemon-pty-listener-emission'
 import type { DaemonPtyRouterExitEvent } from '../../protocol/daemon-pty-router-events'
 import { logWslPaneDiagnostic } from '../wsl/daemon-wsl-diagnostic-log'
 import { classifyWslBridgeExit, WSL_DISTRO_LOSS_EXIT_CODE } from '../wsl/daemon-wsl-bridge-exit'
 import { isProvenProcessExit } from '../../../../shared/terminal/pty/lifecycle/terminal-exit-cause'
-import { DaemonPtyDaemonRecovery } from './daemon-pty-daemon-recovery'
+import { DaemonPtyPreservedHostLoss } from './daemon-pty-preserved-host-loss'
 import type { DaemonPtyAdapterOptions } from './daemon-pty-adapter-options'
 
 import type { DaemonEvent } from '../../protocol/daemon-stream-events'
 import type { DaemonEndpointIdentity } from '../../protocol/daemon-hello-protocol'
-import type { IPtyProvider } from '../../../providers/pty-provider-contract'
-import type { DeveloperPermissionStatus } from '../../../../shared/developer-permissions-types'
+import type { IPtyProvider } from '../../../providers/pty/provider-contract'
+import type { DeveloperPermissionStatus } from '../../../../shared/app-lifecycle/permissions/developer-permissions-types'
 import {
   AUTOMATIC_WORK_RESUME_UNSUPPORTED,
   type AutomaticWorkResumeOutcome,
@@ -30,38 +31,33 @@ import type { AutomaticWorkRequestType } from '../../admission/daemon-automatic-
 import type {
   DaemonAsyncIoHealth,
   DaemonAsyncIoStatus
-} from '../../../../shared/daemon-async-io-health'
+} from '../../../../shared/terminal/daemon/daemon-async-io-health'
 import { observeDaemonAsyncIoHealth } from '../../observability/daemon-async-io-telemetry-event'
 import { sameEndpointIdentity } from '../../endpoint/identity/daemon-endpoint-incarnation'
 
-export class DaemonPtyAdapter extends DaemonPtyDaemonRecovery implements IPtyProvider {
+export class DaemonPtyAdapter extends DaemonPtyPreservedHostLoss implements IPtyProvider {
   constructor(opts: DaemonPtyAdapterOptions) {
     super(opts)
     // Registered after the base listener, which marks the sessions awaiting recovery first.
     this.client.onDisconnected(() => this.recoverAfterEndpointLoss())
   }
 
-  supportsFencedTermination(_id: string): boolean {
-    return this.protocolVersion >= FENCED_TERMINATION_PROTOCOL_VERSION
+  supportsFencedTermination(_id: string, requireIdle?: true): boolean {
+    return supportsDaemonFencedTermination(this.protocolVersion, requireIdle)
   }
 
   async killFenced(request: PtyFencedTerminationRequest): Promise<PtyFencedTerminationOutcome> {
-    if (!this.supportsFencedTermination(request.id)) {
+    const payload = daemonFencedKillPayload(request, this.protocolVersion)
+    if (!payload) {
       return { outcome: 'refused', reason: 'unsupported' }
     }
     // Capture the checked identity before waiting on connection or lifecycle locks.
-    const { id, expectedIncarnationId, requireNoAgentOwner, requireUnattached } = request
+    const { id, expectedIncarnationId } = request
     try {
       return await this.withHistorySpawnLock(id, async () => {
         const incarnationBeforeKill = this.sessionIncarnations.get(id)
         await this.ensureConnected()
-        const result = await this.client.request<unknown>('kill', {
-          sessionId: id,
-          immediate: true,
-          expectedIncarnationId,
-          requireNoAgentOwner,
-          requireUnattached
-        })
+        const result = await this.client.request<unknown>('kill', payload)
         if (!isPtyFencedTerminationOutcome(result)) {
           return { outcome: 'refused', reason: 'unverifiable' }
         }

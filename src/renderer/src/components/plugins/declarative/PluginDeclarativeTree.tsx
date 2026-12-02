@@ -1,7 +1,7 @@
 import { useCallback, useContext, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { LoadingSpinner } from '@/components/LoadingSpinner'
-import { useOsFileDropOwner } from '@/hooks/use-os-file-drop-owner'
+import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
+import { useOsFileDropOwner } from '@/lib/files/drop/use-os-file-drop-owner'
 import { useTranslate } from '@/i18n/use-translate'
 import {
   ContextMenu,

@@ -24,7 +24,7 @@ import {
   AGENT_SKILL_HOME_DIRECTORIES,
   UNIVERSAL_AGENT_SKILL_HOME_DIRECTORY
 } from '../../shared/agent-skill-home-directories'
-import { setAppEnvironment } from '../../shared/app-environment'
+import { setAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import type { TuiAgent } from '../../shared/types'
 
 vi.mock('electron', () => ({

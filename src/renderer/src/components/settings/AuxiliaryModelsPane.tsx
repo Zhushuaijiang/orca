@@ -1,6 +1,6 @@
 import { AuxiliaryTaskRouteCard } from './AuxiliaryTaskRouteCard'
 import { useEffect, useState } from 'react'
-import type { GlobalSettings } from '../../../../shared/global-settings-types'
+import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
 import {
   AUXILIARY_TASKS,
@@ -11,7 +11,7 @@ import {
   normalizeAuxiliaryModelSettings,
   resolveAuxiliaryModelRoute
 } from '../../../../shared/auxiliary-model-settings'
-import { getAgentCatalog } from '@/lib/agent-catalog'
+import { getAgentCatalog } from '@/lib/agent-catalog/agent-catalog'
 import { isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'
 import { translate } from '@/i18n/i18n'
 import { Button } from '../ui/button'

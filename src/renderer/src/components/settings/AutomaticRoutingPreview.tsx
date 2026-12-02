@@ -5,7 +5,7 @@ import { runtimeTargetForOwnerEnvironment } from '../../runtime/rpc/targets/runt
 import { captureRuntimeEnvironmentRequestRevision } from '../../runtime/rpc/environment-revisions/runtime-environment-revision'
 import { toRuntimeWorktreeSelector } from '../../runtime/rpc/targets/runtime-worktree-selector'
 import { runtimeEnvironmentIdOrLocalUnlessTwin } from '../../lib/workspace/ownership/worktree-runtime-owner'
-import { getAgentCatalog } from '@/lib/agent-catalog'
+import { getAgentCatalog } from '@/lib/agent-catalog/agent-catalog'
 import { useAppStore } from '../../store'
 import type { AutomaticRoutingResult } from '../../../../shared/automatic-task-routing-types'
 import { isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'

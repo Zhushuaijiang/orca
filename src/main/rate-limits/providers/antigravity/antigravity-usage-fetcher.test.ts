@@ -1,215 +1,381 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  fetchAntigravityRateLimits,
-  resetAntigravityUsageSupportForTests
-} from './antigravity-usage-fetcher'
-import { ANTIGRAVITY_USAGE_ARGS } from './antigravity-usage-command'
-import type { ProcessResult } from '@orca/process-host/process-spec'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { expect, it } from 'vitest'
+import type { runProcess } from '@orca/process-host'
+import { fetchAntigravityRateLimits } from './antigravity-usage-fetcher'
+import { ANTIGRAVITY_SIGN_IN_HOLD_RETRY_AT_MS } from './antigravity-usage-command'
 
-const { hostShellEnvironmentMock, runWslProcessMock, wslRunningMock, defaultDistroMock } =
-  vi.hoisted(() => ({
-    hostShellEnvironmentMock: vi.fn(async () => ({ PATH: '/usr/bin' })),
-    runWslProcessMock: vi.fn(),
-    wslRunningMock: vi.fn(async () => true),
-    defaultDistroMock: vi.fn(async (): Promise<string | null | symbol> => 'Ubuntu')
-  }))
+const hostProbe = {
+  resolveEnvironment: async () => ({ PATH: '/usr/bin', NO_PROXY: 'corp.internal' }),
+  checkCredentialPresence: async () => 'present' as const,
+  platform: 'darwin' as const,
+  now: () => 1_700_000_000_000
+}
 
-vi.mock('../../../runtime/agent-session/environment/structured-agent-shell-environment', () => ({
-  hostShellEnvironment: hostShellEnvironmentMock
-}))
-vi.mock('../../../wsl/discovery/wsl-default-distro', () => ({
-  resolveWslDefaultDistro: defaultDistroMock,
-  UNRESOLVED_WSL_DEFAULT: Symbol('unresolved')
-}))
-vi.mock('../../../wsl/execution/wsl-runner', () => ({ runWslProcess: runWslProcessMock }))
-vi.mock('../../../wsl/discovery/wsl-background-distro-gate', () => ({
-  isWslDistroRunningForBackgroundWork: wslRunningMock
-}))
-
-const USAGE_ENVELOPE = JSON.stringify({
-  conversation_id: '',
-  status: 'SUCCESS',
-  command: {
-    name: 'usage',
-    data: {
-      description: 'Within each group, models share a weekly limit.',
-      groups: [
-        {
-          name: 'Gemini Models',
-          buckets: [
+it('parses grouped agy /usage envelopes and forwards Settings proxy env', async () => {
+  const spawnedEnvs: (NodeJS.ProcessEnv | undefined)[] = []
+  const runCommand: typeof runProcess = async (spec) => {
+    spawnedEnvs.push(spec.env)
+    if (spec.args?.[0] === '--version') {
+      return { code: 0, signal: null, stdout: '1.5.15\n', stderr: '', timedOut: false }
+    }
+    const envelope = JSON.stringify({
+      status: 'SUCCESS',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
             {
-              id: 'gemini-weekly',
-              name: 'Weekly Limit Remaining',
-              window: 'weekly',
-              remaining_fraction: 0.4,
-              reset_time: '2026-10-07T08:08:35Z'
+              name: 'Gemini models',
+              buckets: [
+                {
+                  id: 'gemini-weekly',
+                  name: 'Weekly Limit Remaining',
+                  window: 'weekly',
+                  remaining_fraction: 0.66,
+                  reset_time: '2026-12-07T00:00:00Z',
+                  disabled: false
+                }
+              ]
             }
           ]
         }
-      ]
+      }
+    })
+    return { code: 0, signal: null, stdout: `${envelope}\n`, stderr: '', timedOut: false }
+  }
+
+  const limits = await fetchAntigravityRateLimits({
+    ...hostProbe,
+    runCommand,
+    resolveCommand: async () => '/usr/local/bin/agy',
+    networkProxySettings: {
+      httpProxyUrl: 'http://proxy.example:3128',
+      httpProxyBypassRules: 'localhost'
+    }
+  })
+
+  expect(limits.status).toBe('ok')
+  expect(limits.weekly?.usedPercent).toBe(34)
+  expect(limits.buckets).toEqual([
+    expect.objectContaining({ name: 'Gemini models', group: 'Gemini models', usedPercent: 34 })
+  ])
+  const usageEnv = spawnedEnvs.at(-1)
+  expect(usageEnv?.HTTPS_PROXY).toBe('http://proxy.example:3128')
+  expect(usageEnv?.NO_PROXY).toBe('corp.internal,localhost')
+  expect(usageEnv?.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true')
+})
+
+it('holds automated polling when agy triggers interactive sign-in', async () => {
+  const runCommand: typeof runProcess = async (spec) => {
+    if (spec.args?.[0] === '--version') {
+      return { code: 0, signal: null, stdout: '1.5.15\n', stderr: '', timedOut: false }
+    }
+    return {
+      code: 1,
+      signal: null,
+      stdout: '',
+      stderr: 'Authentication required. Please visit the URL https://example.com',
+      timedOut: false
     }
   }
-})
 
-function processResult(overrides: Partial<ProcessResult> = {}): ProcessResult {
-  return { code: 0, signal: null, stdout: '', stderr: '', timedOut: false, ...overrides }
-}
-
-function harness(
-  options: {
-    result?: ProcessResult
-    versionResult?: ProcessResult
-    runCommand?: ReturnType<typeof vi.fn>
-    program?: string | null
-    env?: NodeJS.ProcessEnv
-  } = {}
-) {
-  // Version and usage probes need distinct payloads.
-  const runCommand =
-    options.runCommand ??
-    vi
-      .fn()
-      .mockImplementation(async (spec: { args?: readonly string[] }) =>
-        spec.args?.[0] === '--version'
-          ? (options.versionResult ?? processResult({ stdout: 'agy version 1.2.11\n' }))
-          : (options.result ?? processResult())
-      )
-  // Explicit program: null models an absent CLI.
-  const resolveCommand = vi
-    .fn()
-    .mockResolvedValue('program' in options ? options.program : '/Users/x/.local/bin/agy')
-  const resolveEnvironment = vi
-    .fn()
-    .mockResolvedValue(options.env ?? { PATH: '/Users/x/.local/bin:/usr/bin' })
-  return {
+  const limits = await fetchAntigravityRateLimits({
+    ...hostProbe,
     runCommand,
-    resolveCommand,
-    resolveEnvironment,
-    fetch: () =>
-      fetchAntigravityRateLimits({
-        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the mock returns a ProcessResult, which is the whole contract runProcess exposes to this fetcher.
-        runCommand: runCommand as never,
-        resolveCommand,
-        resolveEnvironment,
-        platform: 'darwin',
-        now: () => 1_700_000_000_000
-      })
-  }
+    resolveCommand: async () => '/usr/local/bin/agy'
+  })
+
+  expect(limits.status).toBe('unavailable')
+  expect(limits.usageMetadata?.retryAtMs).toBe(ANTIGRAVITY_SIGN_IN_HOLD_RETRY_AT_MS)
+})
+
+it('spawns nothing when agy is not on PATH', async () => {
+  const spawned: string[] = []
+  const limits = await fetchAntigravityRateLimits({
+    ...hostProbe,
+    runCommand: async (spec) => {
+      spawned.push(spec.program)
+      return { code: 0, signal: null, stdout: '', stderr: '', timedOut: false }
+    },
+    resolveCommand: async () => null
+  })
+
+  expect(spawned).toEqual([])
+  expect(limits.status).toBe('unavailable')
+  expect(limits.usageMetadata?.failureKind).toBe('cli-unavailable')
+})
+
+function okUsageEnvelope(remainingFraction = 0.5): string {
+  return JSON.stringify({
+    status: 'SUCCESS',
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          {
+            name: 'Gemini models',
+            buckets: [
+              {
+                id: 'gemini-weekly',
+                name: 'Weekly Limit Remaining',
+                window: 'weekly',
+                remaining_fraction: remainingFraction,
+                reset_time: '2026-12-07T00:00:00Z',
+                disabled: false
+              }
+            ]
+          }
+        ]
+      }
+    }
+  })
 }
 
-/** Captured billed-turn response when /usage was treated as a prompt; must latch future probes off. */
-const MODEL_TURN_ENVELOPE = JSON.stringify({
-  conversation_id: '28a5ca91-301f-4050-8efc-9c82c4e64df3',
-  status: 'ERROR',
-  response: '',
-  error: 'Individual quota reached. Please upgrade your subscription to increase your limits.',
-  num_turns: 1
-})
+it('discovers native Windows agy in LOCALAPPDATA when absent from PATH and scrubs lowercase updater env', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'agy-win-discovery-'))
+  try {
+    const emptyBin = path.join(root, 'empty-bin')
+    const localAppData = path.join(root, 'LocalAppData')
+    const agyBinDir = path.join(localAppData, 'agy', 'bin')
+    const agyExe = path.join(agyBinDir, 'agy.exe')
+    await mkdir(emptyBin, { recursive: true })
+    await mkdir(agyBinDir, { recursive: true })
+    await writeFile(agyExe, '')
 
-describe('agy versions that answer /usage as a prompt', () => {
-  beforeEach(() => {
-    resetAntigravityUsageSupportForTests()
-  })
-
-  it('never spawns agy again once a turn was spent', async () => {
-    const h = harness({ result: processResult({ stdout: MODEL_TURN_ENVELOPE }) })
-    await h.fetch()
-    expect(h.runCommand).toHaveBeenCalledTimes(2)
-
-    // Retrying unsupported /usage would spend another model turn on every poll.
-    await h.fetch()
-    await h.fetch()
-    expect(h.runCommand).toHaveBeenCalledTimes(2)
-  })
-})
-
-describe('a WSL runtime target', () => {
-  const ubuntu = { runtime: 'wsl', wslDistro: 'Ubuntu' } as const
-
-  beforeEach(() => {
-    resetAntigravityUsageSupportForTests()
-    wslRunningMock.mockReset().mockResolvedValue(true)
-    defaultDistroMock.mockReset().mockResolvedValue('Ubuntu')
-    runWslProcessMock
-      .mockReset()
-      .mockImplementation(async (spec: { args: readonly string[] }) =>
-        spec.args[0] === '--version'
-          ? processResult({ stdout: 'agy version 1.2.11\n' })
-          : processResult({ stdout: USAGE_ENVELOPE })
-      )
-  })
-
-  it('reads quota from the agy inside the selected distro, never the host CLI', async () => {
-    const h = harness()
-    const result = await fetchAntigravityRateLimits({
-      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the mock returns a ProcessResult, which is the whole contract runProcess exposes to this fetcher.
-      runCommand: h.runCommand as never,
-      resolveCommand: h.resolveCommand,
-      target: ubuntu
+    const spawned: { program: string; env?: NodeJS.ProcessEnv }[] = []
+    const limits = await fetchAntigravityRateLimits({
+      platform: 'win32',
+      now: () => 1_700_000_000_000,
+      checkCredentialPresence: async () => 'present',
+      resolveEnvironment: async () => ({
+        Path: emptyBin,
+        LOCALAPPDATA: localAppData,
+        USERPROFILE: path.join(root, 'Profile'),
+        PATHEXT: '.exe;.cmd',
+        agy_cli_disable_auto_update: 'false'
+      }),
+      runCommand: async (spec) => {
+        spawned.push({ program: spec.program, env: spec.env })
+        if (spec.args?.[0] === '--version') {
+          return { code: 0, signal: null, stdout: '1.5.15\n', stderr: '', timedOut: false }
+        }
+        return {
+          code: 0,
+          signal: null,
+          stdout: `${okUsageEnvelope(0.75)}\n`,
+          stderr: '',
+          timedOut: false
+        }
+      }
     })
 
-    expect(result.status).toBe('ok')
-    expect(result.usageMetadata?.authProvenance).toBe('wsl:ubuntu')
-    expect(h.runCommand).not.toHaveBeenCalled()
-    expect(h.resolveCommand).not.toHaveBeenCalled()
-    expect(runWslProcessMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        distro: 'Ubuntu',
-        loginPath: 'preferred',
-        program: 'agy',
-        args: ANTIGRAVITY_USAGE_ARGS,
-        env: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }
-      })
-    )
-  })
+    expect(limits.status).toBe('ok')
+    expect(limits.weekly?.usedPercent).toBe(25)
+    expect(spawned.map((entry) => entry.program)).toEqual([agyExe, agyExe])
+    const env = spawned.at(-1)?.env
+    expect(env?.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true')
+    expect(env && 'agy_cli_disable_auto_update' in env).toBe(false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
-  it('reads the default distro WSL reports, not the first one listed', async () => {
-    defaultDistroMock.mockResolvedValue('Debian')
+it('caches verified host agy --version by binary fingerprint and re-probes when replaced', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'agy-version-cache-'))
+  try {
+    const agyPath = path.join(root, 'agy')
+    await writeFile(agyPath, '#!/bin/sh\necho 1.5.15\n')
+    await chmod(agyPath, 0o755)
 
-    const result = await fetchAntigravityRateLimits({ target: { runtime: 'wsl', wslDistro: null } })
-
-    expect(result.usageMetadata?.authProvenance).toBe('wsl:debian')
-    expect(wslRunningMock).toHaveBeenCalledWith('Debian')
-    expect(runWslProcessMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ distro: 'Debian' })
-    )
-  })
-
-  it.each([true, false])(
-    'distinguishes a missing CLI from an unresolved login environment: %s',
-    async (environmentResolved) => {
-      runWslProcessMock.mockResolvedValue({
-        ...processResult({ code: 127, stderr: 'agy: not found' }),
-        environmentResolved
-      })
-
-      const result = await fetchAntigravityRateLimits({ target: ubuntu })
-
-      expect(result.status).toBe(environmentResolved ? 'unavailable' : 'error')
-      expect(result.error).toContain(environmentResolved ? 'was not found' : 'login environment')
-      expect(runWslProcessMock).toHaveBeenCalledTimes(1)
+    const invokedArgs: string[][] = []
+    let reportedVersion = '1.5.15\n'
+    const runCommand: typeof runProcess = async (spec) => {
+      invokedArgs.push([...(spec.args ?? [])])
+      if (spec.args?.[0] === '--version') {
+        return { code: 0, signal: null, stdout: reportedVersion, stderr: '', timedOut: false }
+      }
+      return {
+        code: 0,
+        signal: null,
+        stdout: `${okUsageEnvelope(0.6)}\n`,
+        stderr: '',
+        timedOut: false
+      }
     }
-  )
 
-  it('never starts a stopped distro to read quota', async () => {
-    wslRunningMock.mockResolvedValue(false)
+    const first = await fetchAntigravityRateLimits({
+      ...hostProbe,
+      runCommand,
+      resolveCommand: async () => agyPath
+    })
+    const second = await fetchAntigravityRateLimits({
+      ...hostProbe,
+      runCommand,
+      resolveCommand: async () => agyPath
+    })
 
-    const result = await fetchAntigravityRateLimits({ target: ubuntu })
+    expect(first.status).toBe('ok')
+    expect(second.status).toBe('ok')
+    // Second read skips --version while the binary on disk is unchanged.
+    expect(invokedArgs.filter((args) => args[0] === '--version')).toHaveLength(1)
 
-    expect(result.status).toBe('unavailable')
-    expect(runWslProcessMock).not.toHaveBeenCalled()
+    // Replacing the binary changes its stat fingerprint and triggers a fresh version check.
+    reportedVersion = '1.0.0\n'
+    await writeFile(agyPath, '#!/bin/sh\necho 1.0.0 # replaced binary\n')
+    const afterReplace = await fetchAntigravityRateLimits({
+      ...hostProbe,
+      runCommand,
+      resolveCommand: async () => agyPath
+    })
+    expect(invokedArgs.filter((args) => args[0] === '--version')).toHaveLength(2)
+    expect(afterReplace.status).toBe('unavailable')
+    expect(afterReplace.usageMetadata?.failureKind).toBe('usage-unavailable')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('skips spawning agy on a signed-out host and resumes once a credential file appears', async () => {
+  const home = await mkdtemp(path.join(tmpdir(), 'agy-signed-out-home-'))
+  try {
+    const spawned: string[][] = []
+    const runCommand: typeof runProcess = async (spec) => {
+      spawned.push([...(spec.args ?? [])])
+      if (spec.args?.[0] === '--version') {
+        return { code: 0, signal: null, stdout: '1.5.15\n', stderr: '', timedOut: false }
+      }
+      return {
+        code: 0,
+        signal: null,
+        stdout: `${okUsageEnvelope(0.66)}\n`,
+        stderr: '',
+        timedOut: false
+      }
+    }
+    const env = {
+      PATH: '/usr/bin',
+      HOME: home,
+      USERPROFILE: home,
+      SSH_CONNECTION: '127.0.0.1 1 127.0.0.1 22'
+    }
+
+    const signedOut = await fetchAntigravityRateLimits({
+      platform: process.platform,
+      now: () => 1_700_000_000_000,
+      resolveEnvironment: async () => env,
+      resolveCommand: async () => '/usr/local/bin/agy',
+      runCommand
+    })
+
+    expect(spawned).toEqual([])
+    expect(signedOut.status).toBe('unavailable')
+    expect(signedOut.usageMetadata?.failureKind).toBe('missing-credentials')
+
+    // A stale keyring-fallback marker without an actual token file must still not spawn agy.
+    const cacheDir = path.join(home, '.gemini', 'antigravity-cli', 'cache')
+    await mkdir(cacheDir, { recursive: true })
+    await writeFile(path.join(cacheDir, 'antigravity-keyring-unavailable'), '')
+    const markerOnly = await fetchAntigravityRateLimits({
+      platform: process.platform,
+      now: () => 1_700_000_000_000,
+      resolveEnvironment: async () => env,
+      resolveCommand: async () => '/usr/local/bin/agy',
+      runCommand
+    })
+    expect(spawned).toEqual([])
+    expect(markerOnly.status).toBe('unavailable')
+    expect(markerOnly.usageMetadata?.failureKind).toBe('missing-credentials')
+
+    const tokenDir = path.join(home, '.gemini', 'antigravity-cli')
+    await mkdir(tokenDir, { recursive: true })
+    await writeFile(path.join(tokenDir, 'antigravity-oauth-token'), '{}')
+
+    const signedIn = await fetchAntigravityRateLimits({
+      platform: process.platform,
+      now: () => 1_700_000_000_000,
+      resolveEnvironment: async () => env,
+      resolveCommand: async () => '/usr/local/bin/agy',
+      runCommand
+    })
+
+    expect(signedIn.status).toBe('ok')
+    expect(signedIn.weekly?.usedPercent).toBe(34)
+    expect(spawned.some((args) => args.includes('/usage'))).toBe(true)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+it('skips spawning agy when the host keyring is locked or a WSL distro has no stored login', async () => {
+  const hostSpawned: string[][] = []
+  const locked = await fetchAntigravityRateLimits({
+    ...hostProbe,
+    checkCredentialPresence: async () => 'locked',
+    resolveCommand: async () => '/usr/local/bin/agy',
+    runCommand: async (spec) => {
+      hostSpawned.push([...(spec.args ?? [])])
+      return { code: 0, signal: null, stdout: '', stderr: '', timedOut: false }
+    }
   })
 
-  it('latches a CLI that spent a model turn only in its own runtime', async () => {
-    runWslProcessMock.mockImplementation(async (spec: { args: readonly string[] }) =>
-      spec.args[0] === '--version'
-        ? processResult({ stdout: 'agy version 1.2.11\n' })
-        : processResult({ stdout: MODEL_TURN_ENVELOPE })
-    )
-    await fetchAntigravityRateLimits({ target: ubuntu })
+  expect(hostSpawned).toEqual([])
+  expect(locked.status).toBe('unavailable')
+  expect(locked.usageMetadata?.failureKind).toBe('keychain-unavailable')
 
-    const host = await harness({ result: processResult({ stdout: USAGE_ENVELOPE }) }).fetch()
-
-    expect(host.status).toBe('ok')
+  const wslScripts: string[] = []
+  const wslLoginPaths: string[] = []
+  const wslTimeouts: (number | undefined)[] = []
+  const wslPrograms: (string | undefined)[] = []
+  const wslSignedOut = await fetchAntigravityRateLimits({
+    target: { runtime: 'wsl', wslDistro: 'Ubuntu' },
+    now: () => 1_700_000_000_000,
+    isWslDistroRunning: async () => true,
+    runWslCommand: async (spec) => {
+      wslPrograms.push(spec.program)
+      wslLoginPaths.push(spec.loginPath)
+      wslTimeouts.push(spec.timeoutMs)
+      if (spec.script) {
+        wslScripts.push(spec.script)
+        return { environmentResolved: true, code: 1, stdout: '', stderr: '', timedOut: false }
+      }
+      return {
+        environmentResolved: true,
+        code: 0,
+        stdout: `${okUsageEnvelope(0.5)}\n`,
+        stderr: '',
+        timedOut: false
+      }
+    }
   })
+
+  expect(wslPrograms).toEqual([undefined])
+  expect(wslLoginPaths).toEqual(['preferred'])
+  // At least 8s gives wsl-runner the full 4s login-env probe budget matching `agy -p /usage`.
+  expect(wslTimeouts[0]).toBeGreaterThanOrEqual(8_000)
+  expect(wslScripts).toHaveLength(1)
+  expect(wslScripts[0]).toContain('antigravity-oauth-token')
+  expect(wslScripts[0]).not.toContain('antigravity-keyring-unavailable')
+  expect(wslSignedOut.status).toBe('unavailable')
+  expect(wslSignedOut.usageMetadata?.failureKind).toBe('missing-credentials')
+
+  // Unresolved login HOME must fail closed on both exit 0 and exit 1 without spawning `agy` or falsely reporting signed-out.
+  for (const code of [0, 1]) {
+    const programs: (string | undefined)[] = []
+    const unresolved = await fetchAntigravityRateLimits({
+      target: { runtime: 'wsl', wslDistro: 'Ubuntu' },
+      now: () => 1_700_000_000_000,
+      isWslDistroRunning: async () => true,
+      runWslCommand: async (spec) => {
+        programs.push(spec.program)
+        expect(spec.loginPath).toBe('preferred')
+        return { environmentResolved: false, code, stdout: '', stderr: '', timedOut: false }
+      }
+    })
+    expect(programs).toEqual([undefined])
+    expect(unresolved.status).toBe('error')
+    expect(unresolved.usageMetadata?.failureKind).toBe('cli-unavailable')
+    expect(unresolved.error).toContain('login environment')
+  }
 })

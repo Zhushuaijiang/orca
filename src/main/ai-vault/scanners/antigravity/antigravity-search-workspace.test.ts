@@ -3,21 +3,21 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import SyncDatabase from '../../../sqlite/sync-database'
-import { SessionSearchEngine } from '../../../ai-vault-search/session-search-engine'
-import { registerSessionSearchIndexConsumer } from '../../../ai-vault-search/session-search-index-consumer'
-import { runSessionSearchIndexPass } from '../../../ai-vault-search/session-search-index-pass'
-import { discoverSessionSearchCandidates } from '../../../ai-vault-search/session-search-scan-roots'
+import { SessionSearchEngine } from '../../../ai-vault-search/query/session-search-engine'
+import { registerSessionSearchIndexConsumer } from '../../../ai-vault-search/indexing/session-search-index-consumer'
+import { runSessionSearchIndexPass } from '../../../ai-vault-search/indexing/session-search-index-pass'
+import { discoverSessionSearchCandidates } from '../../../ai-vault-search/discovery/session-search-scan-roots'
 import {
   SessionSearchStore,
   type SessionSearchFileRow
-} from '../../../ai-vault-search/session-search-store'
+} from '../../../ai-vault-search/storage/session-search-store'
 import { resetSessionParseCacheForTests } from '../../parse-cache/session-parse-cache-store'
 import { scanAiVaultSessions } from '../../session-scanner'
 import {
   isolatedScanRoots,
   writeAntigravityHistory,
   writeAntigravityTranscript
-} from '../../session-scanner-test-fixtures'
+} from '../../scanner-fixtures/session-scanner-test-fixtures'
 import { resetTranscriptConsumersForTests } from '../../transcripts/session-transcript-consumers'
 import { resetAntigravitySidecarCacheForTests } from './antigravity-sidecar-enrichment'
 import {

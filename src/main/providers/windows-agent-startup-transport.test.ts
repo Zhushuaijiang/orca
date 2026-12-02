@@ -7,8 +7,8 @@ import {
 import { buildAgentResumeStartupPlan } from '../../shared/agent-launch/startup/tui-agent-resume-startup'
 import { RESUMABLE_TUI_AGENTS } from '../../shared/agent-session/lifecycle/agent-session-resume'
 import { buildYunxiaoReviewHandoffPrompt } from '../../shared/yunxiao-review-handoff'
-import { resolveWindowsShellLaunchArgs } from './windows-shell-args'
-import { buildWindowsPowerShellSpawnAttempts } from './windows-shell-fallback-chain'
+import { resolveWindowsShellLaunchArgs } from './shell-launch/windows/shell-args'
+import { buildWindowsPowerShellSpawnAttempts } from './shell-launch/windows/shell-fallback-chain'
 import {
   buildWindowsShellStartupEnvironment,
   POWERSHELL_STARTUP_COMMAND_ENV

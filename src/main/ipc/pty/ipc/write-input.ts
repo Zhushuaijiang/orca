@@ -2,8 +2,8 @@ import { isTerminalInputPaused } from '../../../runtime/terminal/input/terminal-
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import type { PtyRendererDelivery } from '../session'
 import type { OrcaRuntimeService } from '../../../runtime/orca-runtime'
-import type { IPtyProvider } from '../../../providers/pty-provider-contract'
-import { isPtyWriteUnavailableError } from '../../../providers/pty-write-unavailable-error'
+import type { IPtyProvider } from '../../../providers/pty/provider-contract'
+import { isPtyWriteUnavailableError } from '../../../providers/pty/write-unavailable-error'
 import {
   isTerminalInputTooLargeWithDeferredMeasurement,
   iterateTerminalInputChunks
@@ -15,8 +15,14 @@ import {
   applyYunxiaoRequirementGateForPtyWrite,
   withDfHisWorkflowPackRefreshForInput
 } from './yunxiao-requirement-gate'
-import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host'
-import type { TerminalInputKind } from '../../../../shared/terminal/input/terminal-input-kind'
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
+import {
+  isPtyViewportClaimPayload,
+  isPtyWritePayload,
+  type PtyViewportClaimPayload,
+  type PtyWritePayload
+} from './pty-write-payload-guards'
+export type { PtyViewportClaimPayload, PtyWritePayload }
 import { interactiveOutputCharsByPty, lastInputAtByPty } from '../delivery/visibility-state'
 import {
   isSettledWrite,
@@ -36,14 +42,6 @@ export function isMainWindowPtyIpcEvent(
     !(typeof mainWebContents.isDestroyed === 'function' && mainWebContents.isDestroyed())
   )
 }
-
-export type PtyWritePayload = {
-  id: string
-  data: string
-  inputKind: TerminalInputKind
-  requireWriteSettlement?: true
-}
-export type PtyViewportClaimPayload = { id: string; cols: number; rows: number }
 
 export function createPtyWriteInput(deps: {
   mainWindow?: PtyRendererDelivery
@@ -82,6 +80,12 @@ export function createPtyWriteInput(deps: {
   ): boolean | Promise<boolean> => {
     const { id, data } = args
     if (runtime && isTerminalInputPaused(runtime, id, 'desktop')) {
+      return false
+    }
+    if (
+      args.requireStartupDialog !== undefined &&
+      !runtime?.claimStartupDialogChoice(id, args.requireStartupDialog)
+    ) {
       return false
     }
     noteRendererPtyInput(args)
@@ -192,25 +196,6 @@ export function createPtyWriteInput(deps: {
       return failedWrite(id, error, verify)
     }
   }
-
-  const isPtyWritePayload = (value: unknown): value is PtyWritePayload =>
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { id?: unknown }).id === 'string' &&
-    (value as { id: string }).id.length > 0 &&
-    typeof (value as { data?: unknown }).data === 'string'
-
-  const isPtyViewportClaimPayload = (value: unknown): value is PtyViewportClaimPayload =>
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { id?: unknown }).id === 'string' &&
-    (value as { id: string }).id.length > 0 &&
-    typeof (value as { cols?: unknown }).cols === 'number' &&
-    Number.isFinite((value as { cols: number }).cols) &&
-    typeof (value as { rows?: unknown }).rows === 'number' &&
-    Number.isFinite((value as { rows: number }).rows) &&
-    (value as { cols: number }).cols > 0 &&
-    (value as { rows: number }).rows > 0
 
   const isPtyWriteEventFromMainWindow = (event: IpcMainEvent | IpcMainInvokeEvent): boolean =>
     isMainWindowPtyIpcEvent(event, mainWindow)

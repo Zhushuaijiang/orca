@@ -1,129 +1,102 @@
 import { describe, expect, it } from 'vitest'
-import type {
-  AccountProviderRateLimits,
-  AccountsSnapshot
-} from '../../components/account-usage-state'
-import { selectHomeUsageCards, selectHomeUsageSections } from './home-usage-cards'
+import { decodeAccountsSnapshot } from '../../accounts/accounts-snapshot'
+import { selectHomeUsageCards } from './home-usage-cards'
 
-function limits(
-  provider: 'claude' | 'codex',
-  usedPercent: number,
-  overrides: Partial<AccountProviderRateLimits> = {}
-): AccountProviderRateLimits {
+function claudeReading(usedPercent: number, readingAccount?: unknown) {
   return {
-    provider,
+    provider: 'claude',
     session: { usedPercent, windowMinutes: 300, resetsAt: null, resetDescription: null },
     weekly: null,
-    updatedAt: 1_000,
+    updatedAt: 1,
     error: null,
     status: 'ok',
-    ...overrides
+    ...(readingAccount ? { usageMetadata: { readingAccount } } : {})
   }
 }
 
-function snapshot(overrides: {
-  claude?: Partial<AccountsSnapshot['claude']>
-  codex?: Partial<AccountsSnapshot['codex']>
-  rateLimits?: Partial<AccountsSnapshot['rateLimits']>
-}): AccountsSnapshot {
-  return {
-    claude: { accounts: [], activeAccountId: null, ...overrides.claude },
-    codex: { accounts: [], activeAccountId: null, ...overrides.codex },
+const ACCOUNTS = [
+  { id: 'a', email: 'a@example.com' },
+  { id: 'b', email: 'b@example.com', managedAuthRuntime: 'wsl', wslDistro: 'Ubuntu' }
+]
+
+function snapshot(
+  active: unknown,
+  activeAccountId: string | null = 'a',
+  { accounts = ACCOUNTS, inactive = [] }: { accounts?: unknown[]; inactive?: unknown[] } = {}
+) {
+  return decodeAccountsSnapshot({
+    claude: { accounts, activeAccountId },
+    codex: { accounts: [], activeAccountId: null },
     rateLimits: {
-      claude: null,
+      claude: active,
       codex: null,
-      claudeTarget: { runtime: 'host', wslDistro: null },
-      codexTarget: { runtime: 'host', wslDistro: null },
-      inactiveClaudeAccounts: [],
-      inactiveCodexAccounts: [],
-      ...overrides.rateLimits
+      inactiveClaudeAccounts: inactive,
+      inactiveCodexAccounts: []
     }
-  }
+  })
 }
+
+const sessionOf = (cards: ReturnType<typeof selectHomeUsageCards>, accountId: string | null) =>
+  cards.find((card) => card.accountId === accountId)?.limits?.session?.usedPercent ?? null
 
 describe('selectHomeUsageCards', () => {
-  it('lists the active managed account first, with no System default, and inactive usage from its own fetch', () => {
+  it('shows an older host’s cached System default usage alongside saved accounts', () => {
     const cards = selectHomeUsageCards(
-      snapshot({
-        claude: {
-          accounts: [
-            { id: 'a', email: 'a@example.com', organizationName: 'Acme' },
-            { id: 'b', email: 'b@example.com' }
-          ],
-          activeAccountId: 'b'
-        },
-        rateLimits: {
-          claude: limits('claude', 70),
-          inactiveClaudeAccounts: [
-            { accountId: 'a', rateLimits: limits('claude', 10), updatedAt: 1, isFetching: true }
-          ]
-        }
+      snapshot(claudeReading(60), 'a', {
+        inactive: [
+          {
+            accountId: 'claude-system-default',
+            rateLimits: claudeReading(12),
+            updatedAt: 1,
+            isFetching: false
+          }
+        ]
       }),
       'claude'
     )
-    expect(
-      cards.map((card) => [
-        card.email,
-        card.subtitle,
-        card.active,
-        card.limits?.session?.usedPercent,
-        card.fetching
-      ])
-    ).toEqual([
-      ['b@example.com', null, true, 70, false],
-      ['a@example.com', 'Acme', false, 10, true]
-    ])
+
+    expect(sessionOf(cards, null)).toBe(12)
+    expect(sessionOf(cards, 'a')).toBeNull()
   })
 
-  it('shows System default first while no managed account is active, metered only once it has quota', () => {
-    const withoutQuota = selectHomeUsageCards(
-      snapshot({ codex: { accounts: [{ id: 'x', email: 'x@example.com', updatedAt: 1 }] } }),
-      'codex'
-    )
-    expect(withoutQuota.map((card) => [card.accountId, card.active, card.metered])).toEqual([
-      [null, true, false],
-      ['x', false, true]
-    ])
-
-    const withQuota = selectHomeUsageCards(
-      snapshot({ rateLimits: { codex: limits('codex', 40) } }),
-      'codex'
-    )
-    expect(withQuota.map((card) => [card.accountId, card.metered])).toEqual([[null, true]])
-  })
-
-  it('reads the Codex active account for the rate-limit runtime target', () => {
+  it('shows an older host’s live Claude usage when its provenance names System default', () => {
     const cards = selectHomeUsageCards(
-      snapshot({
-        codex: {
-          accounts: [
-            { id: 'host', email: 'host@example.com', updatedAt: 1, workspaceLabel: 'Team' },
-            { id: 'wsl', email: 'wsl@example.com', updatedAt: 1 }
-          ],
-          activeAccountId: 'host',
-          activeAccountIdsByRuntime: { host: 'host', wsl: { Ubuntu: 'wsl' } }
-        },
-        rateLimits: { codexTarget: { runtime: 'wsl', wslDistro: 'Ubuntu' } }
-      }),
-      'codex'
+      snapshot({ ...claudeReading(24), usageMetadata: { authProvenance: 'system' } }, null),
+      'claude'
     )
-    expect(cards.map((card) => [card.accountId, card.subtitle, card.active])).toEqual([
-      ['wsl', null, true],
-      ['host', 'Team', false]
-    ])
-  })
-})
 
-describe('selectHomeUsageSections', () => {
-  it('skips providers with nothing to show and drops an unfetched updatedAt', () => {
-    const sections = selectHomeUsageSections(
-      snapshot({
-        codex: { accounts: [{ id: 'x', email: 'x@example.com', updatedAt: 1 }] },
-        rateLimits: { codex: limits('codex', 5, { updatedAt: 0, status: 'idle' }) }
-      })
+    expect(sessionOf(cards, null)).toBe(24)
+  })
+
+  it('uses newer System default usage when a saved Claude account shares that login', () => {
+    const cards = selectHomeUsageCards(
+      snapshot(
+        { ...claudeReading(24), updatedAt: 2, usageMetadata: { authProvenance: 'system' } },
+        'a',
+        {
+          inactive: [
+            {
+              accountId: 'claude-system-default',
+              rateLimits: claudeReading(12),
+              updatedAt: 1,
+              isFetching: false
+            }
+          ]
+        }
+      ),
+      'claude'
     )
-    expect(sections.map((section) => [section.provider, section.updatedAt])).toEqual([
-      ['codex', null]
-    ])
+
+    expect(sessionOf(cards, null)).toBe(24)
+    expect(sessionOf(cards, 'a')).toBeNull()
+  })
+
+  it('keeps a snapshot with a malformed account stamp, attributing nothing', () => {
+    const cards = selectHomeUsageCards(
+      snapshot(claudeReading(60, { accountId: 'a', runtime: 'moon' })),
+      'claude'
+    )
+
+    expect(sessionOf(cards, 'a')).toBeNull()
   })
 })

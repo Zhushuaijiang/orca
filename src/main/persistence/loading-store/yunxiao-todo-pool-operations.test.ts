@@ -3,19 +3,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { rmSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import type { PersistedState } from '../../../shared/orca-profiles/persisted-state-types'
 import type {
-  PersistedState,
   YunxiaoRequirementContractSnapshot,
   YunxiaoWorkItem
-} from '../../../shared/types'
-import {
-  testState,
-  createStore,
-  writeDataFile,
-  readDataFile
-} from '../persistence-test-harness'
+} from '../../../shared/yunxiao-types'
+import { testState, createStore, writeDataFile, readDataFile } from '../persistence-test-harness'
 import type { Store } from './store'
-import { getDefaultPersistedState } from '../../../shared/constants'
+import { getDefaultPersistedState } from '../../../shared/orca-profiles/constants'
 import { hostWorktreeTarget } from '../../../shared/worktree/host-qualified-identity'
 
 vi.mock('electron', () => ({
@@ -89,7 +84,6 @@ const makeYunxiaoWorkItem = (overrides: Partial<YunxiaoWorkItem> = {}): YunxiaoW
 })
 
 describe('Yunxiao todo pool persistence', () => {
-
   it('persists Yunxiao todo pool items without duplicating existing work items', async () => {
     const store = await trackedCreateStore()
     const item = makeYunxiaoWorkItem()
@@ -455,7 +449,9 @@ describe('Yunxiao todo pool persistence', () => {
       }
     })
 
-    const updated = store.setWorktreeMeta(hostWorktreeTarget({ id: 'wt1', hostId: 'local' }), { workspaceStatus: 'completed' })
+    const updated = store.setWorktreeMeta(hostWorktreeTarget({ id: 'wt1', hostId: 'local' }), {
+      workspaceStatus: 'completed'
+    })
 
     expect(updated.workspaceStatus).toBe('in-review')
     expect(updated.yunxiaoRequirementGate?.lastCompletionBlocker).toContain(

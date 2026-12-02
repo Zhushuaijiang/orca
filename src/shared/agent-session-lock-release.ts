@@ -1,4 +1,4 @@
-import type { ProcessTableRow } from './process-table-snapshot'
+import type { ProcessTableRow } from './process-observation/tables/process-table-snapshot'
 
 export type AgentSessionLockHolder = {
   pid: number

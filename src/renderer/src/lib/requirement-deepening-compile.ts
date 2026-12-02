@@ -10,7 +10,7 @@ import {
   resolveAuxiliaryGenerationParams
 } from '../../../shared/auxiliary-generation-routing'
 import type { AuxiliaryGenerationResult } from '../../../shared/auxiliary-model-types'
-import type { GlobalSettings } from '../../../shared/global-settings-types'
+import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import {
   buildRequirementDeepeningPrompt,
   parseRequirementDeepeningOutput,

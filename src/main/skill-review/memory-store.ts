@@ -24,7 +24,7 @@ export const AGENT_GLOBAL_INSTRUCTION_FILES: Partial<Record<TuiAgent, readonly s
   'claude-agent-teams': ['.claude', 'CLAUDE.md'],
   openclaude: ['.claude', 'CLAUDE.md'],
   codex: ['.codex', 'AGENTS.md'],
-  gemini: ['.gemini', 'GEMINI.md']
+  antigravity: ['.gemini', 'GEMINI.md']
 }
 
 export function getAgentMemoryFilePath(homeDirectory: string): string {

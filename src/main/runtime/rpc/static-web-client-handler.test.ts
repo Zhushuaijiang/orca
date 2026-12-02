@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createStaticWebClientHandler } from './static-web-client-handler'
+import { createStaticWebClientHandler } from './transports/websocket/static-web-client-handler'
 
 describe('static web client handler', () => {
   const servers: Server[] = []

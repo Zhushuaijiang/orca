@@ -1,5 +1,5 @@
 import type { PreloadApi } from '../../../../preload/api-types'
-import { callRuntimeResult } from './web-runtime-calls'
+import { callRuntimeResult } from '../runtime/client/web-runtime-calls'
 
 export type WebYunxiaoApi = NonNullable<PreloadApi['yunxiao']>
 

@@ -1,7 +1,7 @@
 import type { Store } from '../../../persistence'
-import type { IPtyProvider } from '../../../providers/pty-provider-contract'
+import type { IPtyProvider } from '../../../providers/pty/provider-contract'
 import { hostWorktreeTarget } from '../../../../shared/worktree/host-qualified-identity'
-import { inspectPtyProviderProcess } from '../../../providers/pty-process-inspection'
+import { inspectPtyProviderProcess } from '../../../providers/pty/process-inspection'
 import {
   applyYunxiaoRequirementPromptGateToTerminalInput,
   containsYunxiaoRequirementReference,
@@ -56,7 +56,9 @@ export function applyYunxiaoRequirementSpawnGate(
       const existing = store.getWorktreeMeta(args.worktreeId)?.yunxiaoRequirementGate ?? null
       const gate = createManualYunxiaoRequirementGate(yunxiaoRequirementSpawnText, existing)
       if (gate) {
-        store.setWorktreeMeta(hostWorktreeTarget({ id: args.worktreeId, hostId: 'local' }), { yunxiaoRequirementGate: gate })
+        store.setWorktreeMeta(hostWorktreeTarget({ id: args.worktreeId, hostId: 'local' }), {
+          yunxiaoRequirementGate: gate
+        })
       }
     }
   })()

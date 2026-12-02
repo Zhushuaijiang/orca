@@ -112,7 +112,7 @@ describe('buildReviewAgentSpawnSpec', () => {
 
     expect(
       await buildReviewAgentSpawnSpec({
-        agent: 'gemini',
+        agent: 'goose',
         homeDirectory: home,
         stateDirectory: state
       })

@@ -125,7 +125,7 @@ describe('runSkillReview', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const spawn = vi.fn()
 
-    await runSkillReview(makeRequest({ agent: 'gemini' }), {
+    await runSkillReview(makeRequest({ agent: 'goose' }), {
       resolveWorktreePath: () => worktree,
       spawnProcess: spawn as unknown as SpawnReviewProcess,
       homeDirectory: await createTempDirectory('orca-review-runner-home-'),

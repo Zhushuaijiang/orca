@@ -1,7 +1,17 @@
 // Compatibility facade: upstream split this module; keep fork imports working.
-export type { Automation, AutomationCreateInput, AutomationUpdateInput } from './automations/automation-definition'
+export type {
+  Automation,
+  AutomationCreateInput,
+  AutomationUpdateInput
+} from './automations/automation-definition'
 export { isFinalAutomationRunStatus } from './automations/history/automation-run'
-export type { AutomationDispatchResult, AutomationPrecheckResult, AutomationRun, AutomationRunOutputSnapshot, AutomationRunStatus } from './automations/history/automation-run'
+export type {
+  AutomationDispatchResult,
+  AutomationPrecheckResult,
+  AutomationRun,
+  AutomationRunOutputSnapshot,
+  AutomationRunStatus
+} from './automations/history/automation-run'
 
 import type { Automation } from './automations/automation-definition'
 import type { AutomationRun } from './automations/history/automation-run'
@@ -21,7 +31,7 @@ export type AutomationYunxiaoTodoPoolSource = {
 }
 
 export type AutomationYunxiaoTodoPoolClaim = {
-  itemIds: string[]
+  itemIds: readonly string[]
   claimedAt: number
 }
 

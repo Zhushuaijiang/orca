@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DashboardAgentRow as DashboardAgentRowData } from '@/components/dashboard/useDashboardData'
+import type { DashboardAgentRow as DashboardAgentRowData } from '@/components/dashboard/rows/dashboard-agent-row'
 import { makePaneKey } from '../../../../shared/workspace-layout/stable-pane-id'
 
 const LEAF_A = '11111111-1111-4111-8111-111111111111'
@@ -112,7 +112,7 @@ vi.mock('@/lib/workspace/activation/worktree-activation', () => ({
   activateAndRevealWorktree: activationMocks.activateAndRevealWorktree
 }))
 
-vi.mock('@/lib/activate-tab-and-focus-pane', () => ({
+vi.mock('@/lib/workspace/tabs/activate-tab-and-focus-pane', () => ({
   activateTabAndFocusPane: activationMocks.activateTabAndFocusPane
 }))
 
@@ -212,7 +212,8 @@ describe('WorktreeCardAgents compact row display', () => {
         lastAssistantMessage: 'Inspecting changes'
       })
     ]
-    const { default: WorktreeCardAgents } = await import('./workspace-card/activity/WorktreeCardAgents')
+    const { default: WorktreeCardAgents } =
+      await import('./workspace-card/activity/WorktreeCardAgents')
 
     const markup = renderToStaticMarkup(<WorktreeCardAgents worktreeId="wt-1" />)
 
@@ -234,7 +235,8 @@ describe('WorktreeCardAgents compact row display', () => {
         lastAssistantMessage: 'Reading output'
       })
     ]
-    const { default: WorktreeCardAgents } = await import('./workspace-card/activity/WorktreeCardAgents')
+    const { default: WorktreeCardAgents } =
+      await import('./workspace-card/activity/WorktreeCardAgents')
 
     const markup = renderToStaticMarkup(<WorktreeCardAgents worktreeId="wt-1" />)
 
@@ -257,7 +259,8 @@ describe('WorktreeCardAgents compact row display', () => {
       })
     ]
     mockCacheTimerByKey = { [paneKey]: 10_000 }
-    const { default: WorktreeCardAgents } = await import('./workspace-card/activity/WorktreeCardAgents')
+    const { default: WorktreeCardAgents } =
+      await import('./workspace-card/activity/WorktreeCardAgents')
 
     const markup = renderToStaticMarkup(<WorktreeCardAgents worktreeId="wt-1" />)
     const timerIndex = markup.indexOf('Prompt cache expires in 1:00')
@@ -282,7 +285,8 @@ describe('WorktreeCardAgents compact row display', () => {
       })
     ]
     mockCacheTimerByKey = { [otherPaneKey]: 10_000 }
-    const { default: WorktreeCardAgents } = await import('./workspace-card/activity/WorktreeCardAgents')
+    const { default: WorktreeCardAgents } =
+      await import('./workspace-card/activity/WorktreeCardAgents')
 
     const markup = renderToStaticMarkup(<WorktreeCardAgents worktreeId="wt-1" />)
 
@@ -304,7 +308,8 @@ describe('WorktreeCardAgents compact row display', () => {
       })
     ]
     mockCacheTimerByKey = { [paneKey]: 10_000 }
-    const { default: WorktreeCardAgents } = await import('./workspace-card/activity/WorktreeCardAgents')
+    const { default: WorktreeCardAgents } =
+      await import('./workspace-card/activity/WorktreeCardAgents')
 
     const markup = renderToStaticMarkup(<WorktreeCardAgents worktreeId="wt-1" />)
 
@@ -315,7 +320,8 @@ describe('WorktreeCardAgents compact row display', () => {
   it('keeps hidden retained compact rows from rendering prompt-cache timers', async () => {
     const paneKey = makePaneKey('tab-1', LEAF_A)
     mockCacheTimerByKey = { [paneKey]: 10_000 }
-    const { CompactAgentRow } = await import('./workspace-card/activity/worktree-card-compact-agent-row')
+    const { CompactAgentRow } =
+      await import('./workspace-card/activity/worktree-card-compact-agent-row')
 
     const markup = renderToStaticMarkup(
       <CompactAgentRow

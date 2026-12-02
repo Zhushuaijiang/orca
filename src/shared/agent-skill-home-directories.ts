@@ -27,7 +27,6 @@ export const AGENT_SKILL_HOME_DIRECTORIES: Partial<Record<TuiAgent, readonly str
   cursor: ['.cursor', 'skills'],
   devin: ['.config', 'devin', 'skills'],
   droid: ['.factory', 'skills'],
-  gemini: ['.gemini', 'skills'],
   goose: ['.config', 'goose', 'skills'],
   grok: ['.grok', 'skills'],
   hermes: ['.hermes', 'skills'],

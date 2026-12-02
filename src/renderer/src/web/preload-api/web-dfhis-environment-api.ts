@@ -5,7 +5,7 @@ import type {
   DfHisEnvironmentConfigSnapshot,
   DfHisEnvironmentInstallResult
 } from '../../../../shared/dfhis-environment-types'
-import { callRuntimeResult } from './web-runtime-calls'
+import { callRuntimeResult } from '../runtime/client/web-runtime-calls'
 
 export function createDfHisEnvironmentApi(): NonNullable<PreloadApi['dfhisEnvironment']> {
   return {

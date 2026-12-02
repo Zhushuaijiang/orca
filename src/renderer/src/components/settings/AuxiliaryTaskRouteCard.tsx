@@ -3,7 +3,7 @@ import type {
   AuxiliaryModelRoute,
   AuxiliaryTaskDefinition
 } from '../../../../shared/auxiliary-model-types'
-import type { GlobalSettings } from '../../../../shared/global-settings-types'
+import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import { resolveAuxiliaryModelRoute } from '../../../../shared/auxiliary-model-settings'
 import { listCommitMessageAgentCapabilities } from '../../../../shared/source-control/ai/generation/commit-message-agent-spec'
 import { translate } from '@/i18n/i18n'
@@ -34,9 +34,9 @@ export function AuxiliaryTaskRouteCard({
     { defaults: inherited, tasks: { [task.id]: route } },
     task.id
   )
-  const agent = listCommitMessageAgentCapabilities().find(
-    (entry) => entry.id === effective?.agentId
-  )
+  const agent = listCommitMessageAgentCapabilities(
+    task.id === 'conversationName' ? 'conversationName' : 'commitMessage'
+  ).find((entry) => entry.id === effective?.agentId)
   const summary =
     effective?.modelsByHost?.[hostKey] || effective?.agentId
       ? [

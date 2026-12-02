@@ -1,6 +1,6 @@
 import { useSourceControlScope } from '../panel/worktree-scope'
 import { repoMatchesHostIdentity } from '@/store/repos/repo-host-identity'
-import { getRepoExecutionHostId } from '../../../../../../shared/execution-host'
+import { getRepoExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import {
   captureSourceControlActionSelection,
   resolveSourceControlActionRecipe,
@@ -12,8 +12,8 @@ import { useSavedSourceControlActionStart } from './use-saved-source-control-act
 import type { SourceControlAgentActionDialogProps } from './SourceControlAgentActionDialog'
 import { useCallback, useMemo, useState } from 'react'
 import { useAppStore } from '@/store'
-import { DEFAULT_SOURCE_CONTROL_AI_PR_CREATION_DEFAULTS } from '../../../../../../shared/source-control/ai/settings/source-control-ai-settings'
 import { useSourceControlAiDiscoveryHostKey } from './discovery-host-key'
+import { DEFAULT_SOURCE_CONTROL_AI_PR_CREATION_DEFAULTS } from '../../../../../../shared/source-control/ai/settings/source-control-ai-settings'
 import { resolveSourceControlAiForOperation } from '../../../../../../shared/source-control/ai/source-control-ai-operation-resolution'
 import type { SourceControlLaunchActionId } from '../../../../../../shared/source-control/ai/recipes/source-control-ai-actions'
 import { useSourceControlAiRecipeSaves } from './use-recipe-saves'
@@ -58,7 +58,8 @@ export function useSourceControlAi({
 
   const sourceControlAiDiscoveryHostKey = useSourceControlAiDiscoveryHostKey(
     target,
-    activeConnectionId
+    activeConnectionId,
+    activeRepo
   )
   const sourceControlAiActionsVisible = useMemo(
     () => (settings ? resolveSourceControlAiEnabled({ settings, repo: activeRepo }) : false),

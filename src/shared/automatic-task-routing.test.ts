@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createGlobalSettingsFixture } from './global-settings-test-fixture'
+import { createGlobalSettingsFixture } from './settings/global-settings-test-fixture'
 import { normalizeAuxiliaryModelSettings } from './auxiliary-model-settings'
 import {
   buildTaskClassificationPrompt,

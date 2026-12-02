@@ -3,7 +3,7 @@ import { useCallback } from 'react'
 import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
-import type { GitLabCommentResult } from '../../../shared/gitlab-types'
+import type { GitLabCommentResult } from '../../../shared/gitlab/gitlab-types'
 
 function buildGitLabLinkedYunxiaoDescription(
   body: string,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { AUTOMATIONS_CHANGED_EVENT } from '@/lib/automations-changed-window-event'
+import { AUTOMATIONS_CHANGED_EVENT } from '@/components/automations/events/automations-changed-window-event'
 import type { YunxiaoTodoPoolItem } from '../../../shared/yunxiao-types'
 
 export function useYunxiaoTodoPool(refreshNonce: number) {

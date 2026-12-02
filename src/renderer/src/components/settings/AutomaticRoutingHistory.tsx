@@ -8,7 +8,7 @@ import { runtimeEnvironmentIdOrLocalUnlessTwin } from '../../lib/workspace/owner
 import { useAppStore } from '../../store'
 import { AUXILIARY_TASKS } from '../../../../shared/auxiliary-model-types'
 import type { AutomaticTaskDecision } from '../../../../shared/automatic-task-routing-types'
-import { getAgentCatalog } from '@/lib/agent-catalog'
+import { getAgentCatalog } from '@/lib/agent-catalog/agent-catalog'
 import { Button } from '../ui/button'
 import { Card, CardContent } from '../ui/card'
 

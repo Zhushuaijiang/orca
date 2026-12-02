@@ -1,12 +1,98 @@
-import { describe, expect, it, vi } from 'vitest'
-import { AutomationService } from './service'
-import type { AutomationLauncher } from './automation-launch'
-import { runNowSettled } from './automation-run-now-settled.test-fixture'
+import { build } from 'esbuild'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { AutomationService } from './automation-service'
+import type { AutomationLauncher } from './launch/automation-launch'
+import { runNowSettled } from './testing/automation-run-now-settled.test-fixture'
 import { reconcileYunxiaoTodoPoolClaims } from '../persistence/scheduling-automations/yunxiao-todo-pool-claim-reconciliation'
-import {
-  createWorkerMaintenanceFixture,
-  maintenanceBarrier
-} from '../persistence/loading-store/profile-state-maintenance-fixture'
+import { buildProfileStateCutoverFixture } from '../persistence/profile-state-cutover-fixture'
+import { ProfileStateSqliteAuthority } from '../persistence/profile-state/profile-state-sqlite-authority'
+import { ProfileStateWorkerAuthority } from '../persistence/profile-state/profile-state-worker-authority'
+import { Store } from '../persistence/loading-store/store'
+
+let bundleRoot = ''
+let workerOptions: { workerPath: string; backupWorkerPath: string }
+const stores: Store[] = []
+const roots: string[] = []
+const releases: (() => void)[] = []
+
+beforeAll(async () => {
+  bundleRoot = mkdtempSync(join(tmpdir(), 'orca-yunxiao-fence-worker-'))
+  workerOptions = {
+    workerPath: join(bundleRoot, 'profile-state-writer-worker-entry.js'),
+    backupWorkerPath: join(bundleRoot, 'profile-state-backup-worker-entry.js')
+  }
+  await build({
+    entryPoints: [
+      resolve('src/main/persistence/profile-state/writer/profile-state-writer-worker-entry.ts'),
+      resolve('src/main/persistence/profile-state/backup/profile-state-backup-worker-entry.ts')
+    ],
+    outdir: bundleRoot,
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    logLevel: 'silent'
+  })
+})
+
+afterEach(async () => {
+  for (const release of releases.splice(0)) {
+    release()
+  }
+  await Promise.all(stores.splice(0).map((store) => store.freezeWritesAsync().catch(() => {})))
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true, force: true })
+  }
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+afterAll(() => {
+  if (bundleRoot) {
+    rmSync(bundleRoot, { recursive: true, force: true })
+  }
+})
+
+function maintenanceBarrier() {
+  const gate = Promise.withResolvers<void>()
+  releases.push(gate.resolve)
+  return gate
+}
+
+async function createWorkerMaintenanceFixture() {
+  const directory = mkdtempSync(join(tmpdir(), 'orca-yunxiao-fence-profile-'))
+  roots.push(directory)
+  const dataFile = join(directory, 'orca-data.json')
+  const databaseFile = join(directory, 'profile-state.db')
+  const profileId = 'maintenance-test'
+  const bootstrap = new ProfileStateSqliteAuthority(databaseFile, profileId)
+  bootstrap.writeSerializedState(
+    Buffer.from(JSON.stringify(buildProfileStateCutoverFixture(directory)))
+  )
+  const state = bootstrap.readInitialState().takeParsedState?.()
+  const authority = new ProfileStateWorkerAuthority(bootstrap.retireForWorker(), workerOptions)
+  await authority.ready
+  const store = new Store({
+    dataFile,
+    profileStateAuthority: authority,
+    initialAuthorityState: { authority, takeParsedState: () => state }
+  })
+  stores.push(store)
+  const backup = vi.spyOn(authority, 'scheduleBackup').mockImplementation(() => {})
+  await store.flushPendingOrThrowAsync()
+  backup.mockRestore()
+  const readState = () => {
+    const reader = new ProfileStateSqliteAuthority(databaseFile, profileId)
+    try {
+      return JSON.parse(reader.readSerializedState() ?? '{}')
+    } finally {
+      reader.close()
+    }
+  }
+  return { store, readState }
+}
 
 vi.mock('../telemetry/client', () => ({ track: vi.fn() }))
 vi.mock('../telemetry/cohort-classifier', () => ({

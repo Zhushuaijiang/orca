@@ -2,7 +2,7 @@ import type { StateCreator } from 'zustand'
 import type { AppState } from '../../types'
 import { getAgentResumeArgv } from '../../../../../shared/agent-launch/startup/agent-resume-argv'
 import type { SleepingAgentSessionRecord } from '../../../../../shared/agent-session/lifecycle/agent-session-resume'
-import type { ClosedTerminalTabSnapshot } from '../../terminals/recently-closed-terminal-tabs'
+import type { ClosedTerminalTabSnapshot } from '../../terminals/tabs/recently-closed-terminal-tabs'
 
 export type RecentlyClosedTabKind = 'terminal' | 'browser' | 'editor'
 

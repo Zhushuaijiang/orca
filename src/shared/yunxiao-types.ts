@@ -128,7 +128,7 @@ export type YunxiaoRequirementContractQuestion = {
   id: string
   question: string
   whyBlocking: string | null
-  options: YunxiaoRequirementContractQuestionOption[]
+  options: readonly YunxiaoRequirementContractQuestionOption[]
 }
 
 export type YunxiaoRequirementContractDecision = {
@@ -147,7 +147,7 @@ export type YunxiaoRequirementReviewTier = 'none' | 'focused' | 'mandatory'
 
 export type YunxiaoRequirementRiskProfile = {
   reviewTier: YunxiaoRequirementReviewTier
-  reasons: string[]
+  reasons: readonly string[]
   uiWorkflow: boolean
   apiOrDatabase: boolean
   permissionsOrRelease: boolean
@@ -159,7 +159,7 @@ export type YunxiaoRequirementRiskProfile = {
 export type YunxiaoRequirementReviewCheck = {
   role: 'prd_gate' | 'architecture' | 'implementation' | 'verifier'
   verdict: 'pass' | 'conditional_fail' | 'fail'
-  topRisks: string[]
+  topRisks: readonly string[]
   evidence: string | null
   dispatchId: string | null
   reviewedAt: number | null
@@ -207,10 +207,10 @@ export type YunxiaoRequirementVerificationEvidence = {
 
 export type YunxiaoRequirementMethodologyGate = {
   designConfirmed: boolean
-  alternatives: YunxiaoRequirementDesignAlternative[]
+  alternatives: readonly YunxiaoRequirementDesignAlternative[]
   implementationPlan: YunxiaoRequirementImplementationPlanSnapshot | null
-  requiredEvidenceTypes?: YunxiaoRequirementVerificationEvidenceType[]
-  verificationEvidence: YunxiaoRequirementVerificationEvidence[]
+  requiredEvidenceTypes?: readonly YunxiaoRequirementVerificationEvidenceType[]
+  verificationEvidence: readonly YunxiaoRequirementVerificationEvidence[]
 }
 
 export type YunxiaoRequirementContractSnapshot = {
@@ -222,10 +222,10 @@ export type YunxiaoRequirementContractSnapshot = {
   prdPath: string | null
   evidenceUpdatedAt: number | null
   updatedAt: number
-  blockingQuestions: YunxiaoRequirementContractQuestion[]
-  decisions: YunxiaoRequirementContractDecision[]
+  blockingQuestions: readonly YunxiaoRequirementContractQuestion[]
+  decisions: readonly YunxiaoRequirementContractDecision[]
   riskProfile: YunxiaoRequirementRiskProfile | null
-  reviewChecks: YunxiaoRequirementReviewCheck[]
+  reviewChecks: readonly YunxiaoRequirementReviewCheck[]
   methodologyGate?: YunxiaoRequirementMethodologyGate | null
 }
 

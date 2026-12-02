@@ -23,14 +23,14 @@ vi.mock('@/lib/ai-vault-session-resume-preparation', () => ({
 vi.mock('@/lib/ai-vault-resume-command', () => ({
   buildAiVaultResumeStartupForWorktree: mocks.buildStartup
 }))
-vi.mock('@/lib/launch-ai-vault-session', () => ({
+vi.mock('@/lib/agent-session/resume/history/launch-ai-vault-session', () => ({
   launchAiVaultSessionInNewTab: mocks.launchSession
 }))
 vi.mock('@/lib/worktree-activation', () => ({
   activateAndRevealWorktree: mocks.activateWorktree,
   activateAndRevealFolderWorkspace: mocks.activateFolder
 }))
-vi.mock('@/lib/activate-tab-and-focus-pane', () => ({
+vi.mock('@/lib/workspace/tabs/activate-tab-and-focus-pane', () => ({
   activateTabAndFocusPane: mocks.activateTabAndFocusPane
 }))
 vi.mock('sonner', () => ({
@@ -101,7 +101,7 @@ function storeState(overrides: Record<string, unknown> = {}): Record<string, unk
     folderWorkspaces: [],
     tabsByWorktree: { [WORKTREE_ID]: [] },
     agentStatusByPaneKey: {},
-    retainedAgentsByPaneKey: {},
+    agentConversationsByPaneKey: {},
     sleepingAgentSessionsByPaneKey: {},
     pendingStartupByTabId: {},
     settings: {},

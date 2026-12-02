@@ -1,5 +1,13 @@
 import type { Store } from '../persistence'
-import type { Automation, AutomationRun } from '../../shared/automations-types'
+import type { AutomationBotLauncher, AutomationLauncher } from './launch/automation-launch'
+import type { AutomationRunTargetResult } from './ownership/run-target-resolution'
+import type { AutomationRunWriter } from './run-history/run-writer'
+import type {
+  Automation,
+  AutomationDispatchResult,
+  AutomationPrecheckResult,
+  AutomationRun
+} from '../../shared/automations-types'
 import { REQUIREMENT_PACKAGE_SCOPE_MARKER } from '../../shared/deepened-requirement-packages'
 import { splitWorktreeIdForFilesystem } from '../../shared/worktree/id'
 import {
@@ -29,6 +37,7 @@ export type PreparedYunxiaoTodoPoolRun =
 
 export async function prepareYunxiaoTodoPoolRun(args: {
   store: Store
+  runs?: Pick<AutomationRunWriter, 'updateRun'>
   automation: Automation
   run: AutomationRun
 }): Promise<PreparedYunxiaoTodoPoolRun> {
@@ -43,12 +52,15 @@ export async function prepareYunxiaoTodoPoolRun(args: {
     limit: source.batchSize
   })
   if (claimed.length === 0) {
-    const skipped = args.store.updateAutomationRun({
+    const skipUpdate = {
       runId: args.run.id,
-      status: 'skipped_precheck',
+      status: 'skipped_precheck' as const,
       workspaceId: args.automation.workspaceId,
       error: EMPTY_YUNXIAO_TODO_POOL_MESSAGE
-    })
+    }
+    const skipped = args.runs
+      ? await args.runs.updateRun(skipUpdate)
+      : args.store.updateAutomationRun(skipUpdate)
     return { ok: false, run: skipped }
   }
   const claimedAt = claimed[0]?.claimedAt ?? Date.now()
@@ -71,6 +83,55 @@ export async function prepareYunxiaoTodoPoolRun(args: {
     },
     run: updatedRun
   }
+}
+
+export async function dispatchAutomationRunWithTodoPool(args: {
+  store: Store
+  runs: AutomationRunWriter
+  automation: Automation
+  run: AutomationRun
+  target: AutomationRunTargetResult
+  isActive: () => boolean
+  launcher: () => AutomationLauncher | null
+  botDispatcher: AutomationBotLauncher | null
+  chatDispatcher: AutomationLauncher | null
+  resolveTarget: (current: Automation) => AutomationRunTargetResult
+  onRunRefused?: (automation: Automation, error: string) => void
+  onLaunchTimedOut: () => void
+  runPrecheck: (automationId: string, runId: string) => Promise<AutomationPrecheckResult | null>
+  markDispatchResult: (result: AutomationDispatchResult) => Promise<AutomationRun>
+  watchRun: (dispatched: AutomationRun) => void
+}): Promise<AutomationRun> {
+  const prepared = await prepareYunxiaoTodoPoolRun({
+    store: args.store,
+    runs: args.runs,
+    automation: args.automation,
+    run: args.run
+  })
+  if (!prepared.ok) {
+    return prepared.run
+  }
+  const { requestAutomationDispatch } = await import('./dispatch/automation-dispatch-request')
+  return requestAutomationDispatch(
+    {
+      store: args.store,
+      runs: args.runs,
+      isActive: args.isActive,
+      launcher: args.launcher,
+      botDispatcher: args.botDispatcher,
+      chatDispatcher: args.chatDispatcher,
+      resolveTarget: args.resolveTarget,
+      ...(args.onRunRefused ? { onRunRefused: args.onRunRefused } : {}),
+      onLaunchTimedOut: args.onLaunchTimedOut,
+      runPrecheck: () => args.runPrecheck(prepared.automation.id, prepared.run.id),
+      markDispatchResult: args.markDispatchResult,
+      watchRun: args.watchRun
+    },
+    args.automation,
+    prepared.run,
+    args.target,
+    prepared.automation
+  )
 }
 
 async function deepenClaimedRequirementsBeforeDispatch(

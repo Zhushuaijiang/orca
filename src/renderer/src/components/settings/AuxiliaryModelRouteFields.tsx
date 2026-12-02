@@ -1,5 +1,5 @@
 import type { AuxiliaryModelRoute } from '../../../../shared/auxiliary-model-types'
-import type { GlobalSettings } from '../../../../shared/global-settings-types'
+import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import {
   getCommitMessageModel,
   listCommitMessageAgentCapabilities
@@ -33,7 +33,7 @@ export function AuxiliaryModelRouteFields({
   id,
   onChange
 }: Props): React.JSX.Element {
-  const agents = listCommitMessageAgentCapabilities().filter(
+  const agents = listCommitMessageAgentCapabilities('commitMessage').filter(
     (agent) =>
       !settings.disabledTuiAgents?.includes(agent.id) &&
       (!guarded || ['claude', 'openclaude', 'kimi'].includes(agent.id)) &&

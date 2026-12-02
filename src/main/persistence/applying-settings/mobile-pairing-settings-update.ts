@@ -3,7 +3,7 @@ import {
   normalizeMobilePairingCustomAddress,
   normalizeMobilePairingCustomAddresses
 } from '../../../shared/remote-runtime/pairing/mobile-pairing-custom-address'
-import type { GlobalSettings } from '../../../shared/global-settings-types'
+import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 
 /** Normalizes the mobile pairing address write and folds a single address into the list. */
 export function applyMobilePairingCustomAddressUpdates(

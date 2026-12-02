@@ -6,14 +6,14 @@ import type { CommandTemplateBackslash } from '../../shared/source-control/ai/ge
 import { isCustomAgentId } from '../../shared/source-control/ai/generation/commit-message-agent-spec'
 import type { CommitMessagePlan } from '../../shared/source-control/ai/generation/commit-message-plan'
 import type { ResolvedSourceControlAiGenerationParams } from '../../shared/source-control-ai'
-import { openCodeVariantRetryPlan } from '../../shared/opencode-generation-command'
-import { runLocalPlanForAgent } from './source-control-local-generation'
-import { runRemoteSourceControlPlan } from './source-control-remote-generation'
+import { openCodeVariantRetryPlan } from '../../shared/text-generation/launch/opencode-generation-command'
+import { runLocalPlanForAgent } from './execution/source-control-local-generation'
+import { runRemoteSourceControlPlan } from './execution/source-control-remote-generation'
 import {
   executeWithAuxiliaryFallback,
   CANCELED_AUXILIARY_RESULT
 } from './auxiliary-generation-fallback'
-import { prepareLocalCommitMessageAgentEnv } from './commit-message-agent-environment'
+import { prepareLocalCommitMessageAgentEnv } from './execution/commit-message-agent-environment'
 import type {
   CommitMessageGenerationTarget,
   InternalTextGenerationResult,
@@ -83,7 +83,10 @@ async function executeSingleGenerationPlan(
   const execute = (plan: CommitMessagePlan): Promise<InternalTextGenerationResult> => {
     const timeoutMs = input.deadline === undefined ? undefined : input.deadline - Date.now()
     if (timeoutMs !== undefined && timeoutMs <= 0) {
-      return Promise.resolve({ success: false, error: `Generation timed out after ${AUXILIARY_GENERATION_TIMEOUT_MS / 1000}s.` })
+      return Promise.resolve({
+        success: false,
+        error: `Generation timed out after ${AUXILIARY_GENERATION_TIMEOUT_MS / 1000}s.`
+      })
     }
     return input.target.kind === 'remote'
       ? runRemoteSourceControlPlan({

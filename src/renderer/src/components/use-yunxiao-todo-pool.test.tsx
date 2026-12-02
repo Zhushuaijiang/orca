@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { emitAutomationsChangedWindowEvent } from '@/lib/automations-changed-window-event'
+import { emitAutomationsChangedWindowEvent } from '@/components/automations/events/automations-changed-window-event'
 import type { YunxiaoTodoPoolItem, YunxiaoTodoPoolStatus } from '../../../shared/yunxiao-types'
 import { YunxiaoTableRow, type YunxiaoTableRowProps } from './task-page-yunxiao-work-item-table-row'
 import { todoPoolStatusLabel } from './task-page-yunxiao-work-item-model'

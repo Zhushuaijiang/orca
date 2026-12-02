@@ -3,12 +3,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { rmSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import type { PersistedState } from '../../../shared/orca-profiles/persisted-state-types'
 import type {
-  PersistedState,
   YunxiaoRequirementContractSnapshot,
   YunxiaoRequirementGateOutcome,
   YunxiaoWorkItem
-} from '../../../shared/types'
+} from '../../../shared/yunxiao-types'
 import {
   testState,
   createStore,

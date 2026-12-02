@@ -2,8 +2,9 @@ import { readdirSync } from 'node:fs'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { isPathInsideOrEqual } from '../../shared/cross-platform-path'
+import { isPathInsideOrEqual } from '../../shared/file-access/cross-platform-path'
 import type { AiVaultSession } from '../../shared/ai-vault/contracts/ai-vault-types'
+import { extractString } from '../../shared/text/trimmed-string'
 import { readDfHisEnvironmentConfigSync } from '../dfhis-environment/config'
 import SyncDatabase from '../sqlite/sync-database'
 import {
@@ -13,8 +14,8 @@ import {
 } from './scanners/kimi/session-scanner-kimi-paths'
 import { parseOpenCodeSqliteSession } from './scanners/opencode/sqlite/session-scanner-opencode-sqlite'
 import { parseAgentSessionFileCached } from './parse-cache/session-scanner-parse-cache'
+import { parseJsonObject } from './parsing/session-json-object'
 import type { SessionFileCandidate } from './session-scanner-types'
-import { extractString, parseJsonObject } from './session-scanner-values'
 
 // Why: requirement ids live in agent-owned metadata stores (codex threads table,
 // opencode session/part tables, kimi state.json + session index), so a query is

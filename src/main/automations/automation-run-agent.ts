@@ -1,7 +1,7 @@
 import type { TuiAgent } from '../../shared/agent-launch/catalog/tui-agent'
-import { getRepoExecutionHostId } from '../../shared/execution-host'
-import { parseWslUncPath } from '../../shared/wsl-paths'
-import type { AutomationRunTargetResult } from './run-target-resolution'
+import { getRepoExecutionHostId } from '../../shared/execution-host/execution-host'
+import { parseWslUncPath } from '../../shared/file-access/wsl-paths'
+import type { AutomationRepoRunTarget } from './ownership/run-target-resolution'
 
 /**
  * Claude Agent Teams has no Windows launcher: `orca claude-teams` refuses win32, and the
@@ -14,7 +14,7 @@ import type { AutomationRunTargetResult } from './run-target-resolution'
  */
 export function resolveAutomationRunAgent(
   agentId: TuiAgent,
-  target: Extract<AutomationRunTargetResult, { ok: true }>,
+  target: AutomationRepoRunTarget,
   platform: NodeJS.Platform = process.platform
 ): TuiAgent {
   if (

@@ -1,16 +1,16 @@
 import { isShellProcess } from '../../../../shared/agent-status/process/shell-process-detection'
-import { TUI_AGENT_CONFIG, isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'
+import {
+  TUI_AGENT_CONFIG,
+  isTuiAgent
+} from '../../../../shared/agent-launch/catalog/tui-agent-config'
 import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
-import { getFirstCommandToken } from '../../../../shared/command-token-scanner'
+import { getFirstCommandToken } from '../../../../shared/shell/command-resolution/command-token-scanner'
 
 // Why: write-gating must know which TUI agent owns a PTY even when only the
 // spawn command reveals it; the record outlives the spawn request.
 const ptyLaunchAgents = new Map<string, TuiAgent>()
 
-export function resolvePtyLaunchAgent(
-  launchAgent: unknown,
-  command?: string
-): TuiAgent | null {
+export function resolvePtyLaunchAgent(launchAgent: unknown, command?: string): TuiAgent | null {
   if (isTuiAgent(launchAgent)) {
     return launchAgent
   }
@@ -62,9 +62,7 @@ const TUI_AGENT_PROCESS_NAMES = new Set(
   )
 )
 
-export function isKnownTuiAgentForegroundProcess(
-  processName: string | null | undefined
-): boolean {
+export function isKnownTuiAgentForegroundProcess(processName: string | null | undefined): boolean {
   if (!processName) {
     return false
   }
