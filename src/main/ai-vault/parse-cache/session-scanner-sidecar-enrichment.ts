@@ -5,6 +5,7 @@ import {
   readCursorChatMeta,
   wasCursorChatMetaRefused
 } from '../scanners/cursor/session-scanner-cursor-chat-meta'
+import { enrichAntigravitySessionFromSidecar } from '../scanners/antigravity/antigravity-sidecar-enrichment'
 import { devinSessionsIndexForSidecar } from '../scanners/devin/session-scanner-devin-db'
 import type { SessionSidecarObservation } from './session-sidecar-stat'
 import type { SessionFileCandidate } from '../session-scanner-types'
@@ -27,6 +28,7 @@ export function reuseUnchangedSidecarSession(
   }
   if (
     previous.title === next.title &&
+    previous.titleKind === next.titleKind &&
     previous.cwd === next.cwd &&
     previous.createdAt === next.createdAt &&
     previous.updatedAt === next.updatedAt &&
@@ -38,6 +40,7 @@ export function reuseUnchangedSidecarSession(
   return {
     ...previous,
     title: next.title,
+    ...(next.titleKind ? { titleKind: next.titleKind } : {}),
     cwd: next.cwd,
     createdAt: next.createdAt,
     updatedAt: next.updatedAt,
@@ -58,6 +61,9 @@ export async function enrichSessionFromSidecar(
 ): Promise<SidecarEnrichment> {
   if (candidate.agent === 'devin') {
     return enrichDevinSessionFromDb(candidate.file.sidecar, foldSession, platform)
+  }
+  if (candidate.agent === 'antigravity') {
+    return enrichAntigravitySessionFromSidecar(candidate, foldSession, platform, signal)
   }
   if (candidate.agent !== 'cursor' || !foldSession) {
     return { session: foldSession, refused: false }

@@ -98,8 +98,30 @@ export function openSessionSearchDatabase(path: string): SyncDatabase {
             AND files.session_row_id = sessions.id)
       `)
       addSessionSearchPrefixHashColumn(db)
+      markUnenrichedAntigravityFilesDue(db)
     }
   })
+}
+
+/** Existing Antigravity rows lacked sidecar cwd enrichment; schedule a one-time reread without rebuilding FTS. */
+export function markUnenrichedAntigravityFilesDue(db: SyncDatabase): void {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const applied = db.prepare("SELECT 1 FROM meta WHERE key = 'antigravity_cwd_backfill_v1'").get()
+    if (!applied) {
+      db.exec(`
+        UPDATE files SET state = 'due'
+        WHERE session_row_id IN (
+          SELECT id FROM sessions WHERE agent = 'antigravity' AND cwd IS NULL
+        )
+      `)
+      db.prepare("INSERT INTO meta(key, value) VALUES ('antigravity_cwd_backfill_v1', '1')").run()
+    }
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
 }
 
 /** Version 8 indexes predate the column; check under the write lock so concurrent openers add it once. */

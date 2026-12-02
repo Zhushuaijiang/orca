@@ -61,12 +61,12 @@ export async function readLocalAntigravityHistory(
   }
 }
 
-type AntigravityHistoryEntry = {
+export type AntigravityHistoryEntry = {
   timestampMs: number
   workspace: string
 }
 
-type AntigravityHistoryIndex = {
+export type AntigravityHistoryIndex = {
   byPrompt: Map<string, AntigravityHistoryEntry[]>
   byId: Map<string, string | null>
 }
@@ -134,7 +134,7 @@ export function createAntigravityWorkspaceResolver(
   }
 }
 
-function indexAntigravityHistory(content: string | null): AntigravityHistoryIndex {
+export function indexAntigravityHistory(content: string | null): AntigravityHistoryIndex {
   const index: AntigravityHistoryIndex = { byPrompt: new Map(), byId: new Map() }
   if (content && Buffer.byteLength(content) > ANTIGRAVITY_INDEX_MAX_BYTES) {
     return index
@@ -165,7 +165,7 @@ function indexAntigravityHistory(content: string | null): AntigravityHistoryInde
   return index
 }
 
-function findAntigravityWorkspace(
+export function findAntigravityWorkspace(
   session: AiVaultSession,
   index: AntigravityHistoryIndex
 ): string | null {
