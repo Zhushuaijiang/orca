@@ -828,6 +828,226 @@ class DeliveryTest(unittest.TestCase):
             self.assertEqual(rec["provider"], "135-glm")
             self.assertEqual(rec["alias"], "magpie/135-glm/glm-5.4")
 
+    def test_blocked_budget_resume_skips_cooling_routes(self):
+        routes = [models.ROUTES["engineer"], models.ROUTES["reviewer"],
+                  ("third", "qwen4-max", None)]
+        aliases = [models.route_alias(r) for r in routes]
+        until = models.time.time() + 1200
+        error = models._RouteFailoverError("thinking timeout", until, True, True)
+        with (patch.object(Path, "home", return_value=self.root),
+              patch.object(models, "available_routes", return_value=routes),
+              patch.object(models, "check_gateway"),
+              patch.object(models, "_invoke_once", side_effect=error) as send):
+            with self.assertRaises(models.RouteBlocked) as blocked:
+                models.invoke("engineer", "task", {})
+            self.assertEqual(send.call_count, 2)
+            recovery = blocked.exception.recovery
+            self.assertEqual(recovery["action"], "resume")
+            self.assertEqual(recovery["remaining"], aliases[2:])
+            self.assertEqual(set(recovery["cooldowns"]), set(aliases[:2]))
+            send.side_effect = None
+            send.return_value = ({}, {})
+            models.invoke("engineer", "task", {})
+            self.assertEqual(send.call_args.args[1], routes[2])
+            # Strict job has no eligible third route. No model call before expiry.
+            with self.assertRaises(models.RouteBlocked) as waiting:
+                models.invoke("engineer", "task", {}, required_model="glm-5.4")
+            self.assertEqual(waiting.exception.recovery["action"], "wait_until")
+            self.assertAlmostEqual(waiting.exception.recovery["retry_at"], until, places=0)
+            self.assertEqual(send.call_count, 3)
+            with patch.object(models.time, "time", return_value=until + 1):
+                models.invoke("engineer", "task", {}, required_model="glm-5.4")
+            self.assertEqual(send.call_args.args[1], routes[0])
+
+    def test_fixed_model_can_switch_account_after_timeout(self):
+        primary = models.ROUTES["engineer"]
+        alternate = ("backup", primary[1], primary[2])
+        routes = [primary, models.ROUTES["reviewer"], alternate]
+        timeout = models._RouteFailoverError("thinking", models.time.time() + 1200, True, True)
+        with (patch.object(Path, "home", return_value=self.root),
+              patch.object(models, "available_routes", return_value=routes),
+              patch.object(models, "check_gateway"),
+              patch.object(models, "_invoke_once", side_effect=[timeout, ({}, {})]) as send):
+            _, receipt = models.invoke("engineer", "task", {}, required_model=primary[1])
+            self.assertEqual([c.args[1] for c in send.call_args_list], [primary, alternate])
+            self.assertEqual(receipt["attempted"][0]["alias"], models.route_alias(primary))
+            self.assertEqual(set(models.active_cooldowns()), {models.route_alias(primary)})
+
+    def test_blocked_recovery_survives_worker_subprocess(self):
+        self.submit()
+        job = self.run / "dispatch" / str(d.load(self.db)["version"])
+        job.mkdir(parents=True)
+        info = {"action": "resume", "remaining": ["test"], "attempted": [], "cooldowns": {}}
+        models.on_disk(job / "result.json", {"error": "budget", "recovery": info})
+        d.work(self.run)
+        self.assertEqual(d.status(self.db)["recovery"], info)
+        self.assertEqual(d.status(self.db)["stage"], "blocked")
+
+    def test_workspace_policy_and_combined_start(self):
+        required = {"engineer": "glm-5.4", "reviewer": "k3.1-pro"}
+        cfg = self.root / ".agents/his-deliver.json"
+        cfg.parent.mkdir()
+        cfg.write_text(json.dumps({"required_models": required}))
+        with self.db:
+            self.db.execute("DELETE FROM state")
+        d.start(self.db, self.run, self.source, self.plan)
+        state = d.load(self.db)
+        self.assertEqual(state["plan"]["required_models"], required)
+        d.start(self.db, self.run, self.source, self.plan)
+        self.assertEqual(d.load(self.db), state)
+        with self.assertRaisesRegex(ValueError, "不同计划"):
+            d.start(self.db, self.run, self.source, dict(self.plan, changed=True))
+        with self.assertRaisesRegex(ValueError, "要求冲突"):
+            d.start(self.db, self.run, self.source, dict(self.plan, required_models={}))
+        with self.assertRaisesRegex(ValueError, "固定编码模型"):
+            d.apply_host_edits(self.db, self.run, [], "fallback")
+        with self.assertRaisesRegex(ValueError, "网关回执"):
+            d.advance(self.run, state, self.worker)
+        def reviewed(role, instruction, material):
+            reply, _ = self.worker(role, instruction, material)
+            return reply, {"model": required[role], "receipt_mode": "magpie-ledger",
+                           "responses": ["fixture"], "elapsed_sec": 1.25}
+        d.work(self.run, reviewed)
+        st = d.status(self.db)
+        self.assertEqual(st["stage"], "ready")
+        report_data = json.loads(Path(st["report"]).read_text())
+        self.assertEqual(report_data["required_models"], required)
+        self.assertEqual(report_data["model_timings"]["glm-5.4"]["calls"], 1)
+        self.assertEqual(report_data["model_timings"]["k3.1-pro"]["calls"], 3)
+        self.assertAlmostEqual(report_data["model_timings"]["k3.1-pro"]["elapsed_sec"], 3.75, places=2)
+
+    def test_bundle_and_single_spec_start_passes_prompt_lint(self):
+        import subprocess
+        import sys
+
+        issue_dir = self.run.parent
+        (issue_dir / "requirement.md").write_text(
+            "Title: 检查项目保存按钮锁死\nType: 缺陷\nProject: 云HIS项目\nCustom fields: 系统: 主数据管理\n",
+            encoding="utf-8",
+        )
+        spec = {
+            "intent": "恢复校验失败后的立即继续编辑与保存能力，并保留在途请求防连点",
+            "summary": ["空行点击保存后弹出警告但双按钮持续 loading 置灰"],
+            "root_cause": ["saveValid 同步拦截分支提前 return 未复位 saveLoading"],
+            "red_test": {
+                "command": "python3 -m unittest tests.test_fee",
+                "observed": "saveLoading=true",
+                "expected": "saveLoading=false",
+            },
+            "excluded": ["后端接口未被调用"],
+            "six_views": {
+                "role": "无差：仅前端抽屉状态复位",
+                "flow": {
+                    "current": "校验失败未复位",
+                    "target": "拦截分支立即复位",
+                    "diff": "异常提前返回缺复位",
+                    "grade": "已证实",
+                },
+            },
+            "repos": {
+                "app": {
+                    "path": str(self.root / "input"),
+                    "base": "HEAD",
+                    "files": ["src/fee.py", "tests/test_fee.py"],
+                    "write": ["src/fee.py"],
+                }
+            },
+            "acceptance": self.plan["acceptance"],
+            "checks": self.plan["checks"],
+        }
+        with self.db:
+            self.db.execute("DELETE FROM state")
+        rendered = d.start_from_spec(self.db, self.run, spec)
+        self.assertEqual(rendered["bases"]["app"], self.base)
+        state = d.load(self.db)
+        self.assertEqual(state["stage"], "implement")
+        # Idempotent repeat with identical spec
+        d.start_from_spec(self.db, self.run, spec)
+        self.assertEqual(d.load(self.db), state)
+
+        prompt_path = Path(rendered["files"]["prompt"])
+        prd_path = Path(rendered["files"]["prd"])
+        self.assertIn("Orca Yunxiao requirement workflow gate", prd_path.read_text())
+        linter = (
+            Path(__file__).resolve().parents[2]
+            / "his-evidence-prompt-guide/scripts/lint_his_text.py"
+        )
+        if linter.is_file():
+            proc = subprocess.run(
+                [sys.executable, str(linter), "--kind", "prompt", str(prompt_path)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+        # Secret token must be rejected
+        bad_spec = dict(spec, summary=["token sk-abcdefghijklmnopqrstuvwx1234"])
+        with self.assertRaisesRegex(ValueError, "密钥|令牌"):
+            d.bundle.render_bundle("DFHIS-1", issue_dir, bad_spec, write=False)
+
+        # needs_clarification can render bundle but cannot start coding
+        clarify_spec = dict(
+            spec,
+            status="needs_clarification",
+            blocking_questions=["是否允许数量填 0？"],
+        )
+        preview = d.bundle.render_bundle("DFHIS-1", issue_dir, clarify_spec, write=False)
+        self.assertEqual(preview["status"], "needs_clarification")
+        with self.assertRaisesRegex(ValueError, "ready_to_build"):
+            d.start_from_spec(self.db, self.run, clarify_spec)
+
+    def test_single_route_fixed_model_does_not_early_cut_thinking(self):
+        single = [models.ROUTES["reviewer"]]
+        captured_ctx = {}
+
+        def fake_once(role, route, brief_text, ledger, timeout_sec):
+            captured_ctx.update(models._INVOKE_CTX.get() or {})
+            return {"verdict": "pass"}, {
+                "model": route[1],
+                "receipt_mode": "magpie-ledger",
+                "responses": ["r1"],
+            }
+
+        with (
+            patch.object(Path, "home", return_value=self.root),
+            patch.object(models, "available_routes", return_value=single),
+            patch.object(models, "check_gateway"),
+            patch.object(models, "_invoke_once", side_effect=fake_once),
+        ):
+            _, rec = models.invoke(
+                "reviewer", "review", {}, required_model="k3.1-pro"
+            )
+        self.assertFalse(captured_ctx["has_fallback_route"])
+        self.assertIn("elapsed_sec", rec)
+        self.assertIn("dispatch_elapsed_sec", rec)
+
+        # Two accounts for same required_model -> first attempt has fallback_route=True, second False
+        two = [models.ROUTES["engineer"], ("alt", "glm-5.4", "https://open.bigmodel.cn/api/coding/paas/v4")]
+        flags = []
+
+        def fake_two(role, route, brief_text, ledger, timeout_sec):
+            ctx = models._INVOKE_CTX.get() or {}
+            flags.append(ctx.get("has_fallback_route"))
+            if len(flags) == 1:
+                raise models._RouteFailoverError("thinking", models.time.time() + 600, True, True)
+            return {"edits": []}, {
+                "model": route[1],
+                "receipt_mode": "magpie-ledger",
+                "responses": ["r2"],
+            }
+
+        with (
+            patch.object(Path, "home", return_value=self.root),
+            patch.object(models, "available_routes", return_value=two),
+            patch.object(models, "check_gateway"),
+            patch.object(models, "_invoke_once", side_effect=fake_two),
+        ):
+            _, rec2 = models.invoke(
+                "engineer", "edit", {}, required_model="glm-5.4"
+            )
+        self.assertEqual(flags, [True, False])
+        self.assertIn("elapsed_sec", rec2["attempted"][0])
+
     def test_cross_family_review_avoidance_and_cooldown_memory(self):
         kimi_cfg = self.root / ".kimi-code/config.toml"
         kimi_cfg.parent.mkdir(parents=True)
@@ -1214,3 +1434,585 @@ class DeliveryTest(unittest.TestCase):
         self.assertTrue(
             any(row["check"] == d.SQL_GATE_CHECK_ID and row["exit"] == 0 for row in final["evidence"])
         )
+
+    def test_magpie_sse_runaway_thinking_cooldown_and_diff_compaction(self):
+        import http.server
+        import os
+        import threading
+
+        ledger = self.root / ".config/magpie/usage.jsonl"
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        seen_requests = []
+
+        class MockMagpieHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                seen_requests.append((self.path, body))
+                model_req = body["model"]
+                if model_req.endswith("/glm-5.4"):
+                    # Simulate runaway reasoning (>20,000 chars) without emitting text content
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    chunk = json.dumps(
+                        {
+                            "id": "resp-runaway-1",
+                            "choices": [
+                                {"delta": {"reasoning_content": "R" * 22000}}
+                            ],
+                        }
+                    )
+                    try:
+                        self.wfile.write(f"data: {chunk}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                    except OSError:
+                        pass
+                    return
+
+                if model_req == "rate-limited/qwen4-max":
+                    self.send_response(429)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(
+                        b'{"error":{"message":"APIProviderQuotaExhaustedError: bearer secret123 quota"}}'
+                    )
+                    return
+
+                # Healthy cross-family model streams brief reasoning + valid JSON content
+                resp_id = f"resp-kimi-{len(seen_requests)}"
+                with ledger.open("a", encoding="utf-8") as lf:
+                    lf.write(
+                        json.dumps(
+                            {
+                                "response_id": resp_id,
+                                "status": 200,
+                                "provider": "team-kimi",
+                                "host": "api.kimi.com",
+                                "served": "k3.1-pro",
+                                "req": "team-kimi/k3.1-pro",
+                            }
+                        )
+                        + "\n"
+                    )
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                frames = [
+                    {
+                        "id": resp_id,
+                        "choices": [{"delta": {"reasoning_content": "brief check"}}],
+                    },
+                    {
+                        "id": resp_id,
+                        "choices": [
+                            {
+                                "delta": {"content": '{"edits":[]}'},
+                                "finish_reason": "stop",
+                            }
+                        ],
+                    },
+                ]
+                for fr in frames:
+                    self.wfile.write(f"data: {json.dumps(fr)}\n\n".encode("utf-8"))
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MockMagpieHandler)
+        port = srv.server_address[1]
+        thr = threading.Thread(target=srv.serve_forever, daemon=True)
+        thr.start()
+        self.addCleanup(srv.shutdown)
+        self.addCleanup(srv.server_close)
+
+        kimi_cfg = self.root / ".kimi-code/config.toml"
+        kimi_cfg.parent.mkdir(parents=True, exist_ok=True)
+        kimi_cfg.write_text(
+            f'[providers.magpie]\nbase_url = "http://127.0.0.1:{port}/v1"\napi_key = "local-test-key"\n'
+            '[models."magpie/corp-glm/glm-5.4"]\nprovider = "magpie"\nmodel = "corp-glm/glm-5.4"\n'
+            '[models."magpie/sub-glm/glm-5.4"]\nprovider = "magpie"\nmodel = "sub-glm/glm-5.4"\n'
+            '[models."magpie/rate-limited/qwen4-max"]\nprovider = "magpie"\nmodel = "rate-limited/qwen4-max"\n'
+            '[models."magpie/team-kimi/k3.1-pro"]\nprovider = "magpie"\nmodel = "team-kimi/k3.1-pro"\n'
+        )
+        magpie_cfg = self.root / ".config/magpie/providers.json"
+        magpie_cfg.write_text(
+            json.dumps(
+                {
+                    "providers": [
+                        {
+                            "id": "corp-glm",
+                            "chat": "https://open.bigmodel.cn/api/coding/paas/v4",
+                            "models": ["glm-5.4"],
+                        },
+                        {
+                            "id": "sub-glm",
+                            "chat": "https://open.bigmodel.cn/api/coding/paas/v4",
+                            "models": ["glm-5.4"],
+                        },
+                        {
+                            "id": "team-kimi",
+                            "chat": "https://api.kimi.com/coding/v1",
+                            "models": ["k3.1-pro"],
+                        },
+                        {
+                            "id": "rate-limited",
+                            "chat": "https://proxy.example.com/v1",
+                            "models": ["qwen4-max"],
+                        },
+                    ]
+                }
+            )
+        )
+
+        live_file = self.root / "live.json"
+        with (
+            patch.object(Path, "home", return_value=self.root),
+            patch.dict(
+                os.environ,
+                {
+                    "HIS_DELIVER_MAX_THINKING_CHARS": "20000",
+                    "HIS_DELIVER_TIMEOUT_COOLDOWN": "1200",
+                },
+            ),
+        ):
+            # Round 1: corp-glm hits runaway thinking -> aborts early, cools down BOTH glm routes,
+            # skips alt-glm, and succeeds on team-kimi via direct Magpie SSE!
+            reply1, rec1 = models.invoke(
+                "engineer", "Implement task", {"k": "v"}, live_path=live_file
+            )
+            self.assertEqual(reply1, {"edits": []})
+            self.assertEqual(rec1["provider"], "team-kimi")
+            self.assertEqual(rec1["transport"], "magpie-sse")
+            self.assertEqual(rec1["receipt_mode"], "magpie-ledger")
+            self.assertTrue(rec1["fallback"])
+            self.assertEqual(
+                [req_body["model"] for _, req_body in seen_requests],
+                ["corp-glm/glm-5.4", "team-kimi/k3.1-pro"],
+            )
+            # Clean system/user split verified
+            sent_msgs = seen_requests[0][1]["messages"]
+            self.assertEqual([m["role"] for m in sent_msgs], ["system", "user"])
+            self.assertNotIn("INPUT JSON", sent_msgs[0]["content"])
+            self.assertIn("INPUT JSON", sent_msgs[1]["content"])
+
+            # Both corp-glm and sibling sub-glm are now in cooldown!
+            cds = models.active_cooldowns()
+            self.assertIn("magpie/corp-glm/glm-5.4", cds)
+            self.assertIn("magpie/sub-glm/glm-5.4", cds)
+
+            # Round 2: subsequent round goes STRAIGHT to team-kimi with ZERO wasted time on GLM!
+            seen_requests.clear()
+            reply2, rec2 = models.invoke("engineer", "Implement task 2", {"k": "v2"})
+            self.assertEqual(reply2, {"edits": []})
+            self.assertEqual(
+                [req_body["model"] for _, req_body in seen_requests],
+                ["team-kimi/k3.1-pro"],
+            )
+
+            # Verify HTTP 429 redacts secrets and records cooldown
+            models.clear_cooldown()
+            with patch.dict(
+                os.environ,
+                {
+                    "HIS_DELIVER_ENGINEER_ROUTES": "magpie/rate-limited/qwen4-max,magpie/team-kimi/k3.1-pro"
+                },
+            ):
+                _, rec3 = models.invoke("engineer", "Implement task 3", {"k": "v3"})
+                self.assertEqual(rec3["provider"], "team-kimi")
+                self.assertNotIn("secret123", rec3["attempted"][0]["reason"])
+                self.assertIn("magpie/rate-limited/qwen4-max", models.active_cooldowns())
+
+        # Verify new-file diff compaction in implement vs full diff in review
+        plan = copy.deepcopy(self.plan)
+        plan["repos"]["app"]["files"] = ["entry.py", "added.py"]
+        plan["repos"]["app"]["write"] = ["entry.py", "added.py"]
+        ws.checkout(self.run, plan, {"app": self.base})
+        heads = ws.edit(
+            self.run,
+            plan,
+            [
+                {"file": "app/entry.py", "old": "value=1", "new": "value=2"},
+                {"file": "app/added.py", "old": None, "new": "x = 42\n" * 50},
+            ],
+        )
+        compact = ws.differences(self.run, plan, heads, compact_new_files=True)["app"]
+        full = ws.differences(self.run, plan, heads, compact_new_files=False)["app"]
+        self.assertIn("# new file added.py: full content already provided", compact)
+        self.assertNotIn("+x = 42", compact)
+        self.assertIn("+value=2", compact)
+        self.assertIn("+x = 42", full)
+
+    def test_scope_alignment_guard_and_scoped_batch_dispatch(self):
+        # Multi-repo snapshot mentions 3 HIS repos plus 1 repo inside "不做边界"
+        repo_a = self.root / "df-web-guahaosf"
+        repo_a.mkdir()
+        ws.git(repo_a, "init", "-q")
+        (repo_a / "group.js").write_text("module.exports = 1;\n")
+        ws.git(repo_a, "add", "group.js")
+        ws.git(
+            repo_a,
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "base",
+        )
+        base_a = ws.git(repo_a, "rev-parse", "HEAD").strip()
+
+        full_snap = self.run.parent / "full-snapshot.md"
+        full_snap.write_text(
+            "# DFHIS-99999 脱敏需求快照\n\n"
+            "- 代码定位与约束：\n"
+            "  1. df-web-menzhenysz：医生站整方同步。\n"
+            "  2. df-web-guahaosf：收费端检测同处方跨分组冲突。\n"
+            "  3. df-mic-lc-menzhen：后端保存前底线强校验。\n"
+            "- 不做边界：\n"
+            "  - 不修改共享 df-his-api 契约。\n"
+        )
+        d.prepare(self.db, self.run, full_snap)
+        st = d.load(self.db)
+
+        single_plan = {
+            "repos": {
+                "df-web-guahaosf": {
+                    "path": str(repo_a),
+                    "base": base_a,
+                    "files": ["group.js"],
+                    "write": ["group.js"],
+                }
+            },
+            "checks": [
+                {
+                    "id": "g-check",
+                    "repo": "df-web-guahaosf",
+                    "argv": [
+                        sys.executable,
+                        "-c",
+                        "assert '2' in open('group.js').read()",
+                    ],
+                }
+            ],
+            "acceptance": [
+                {
+                    "source": "工单第2条",
+                    "entry": "收费分组",
+                    "given": "同处方跨分组",
+                    "action": "点击收费",
+                    "expected": "返回2",
+                    "counterexample": "仍返回1",
+                    "checks": ["g-check"],
+                }
+            ],
+        }
+
+        # 1) Submitting a single-repo plan against a 3-repo snapshot without scope MUST be rejected,
+        #    and df-his-api in 不做边界 must NOT be flagged.
+        with self.assertRaises(ValueError) as ctx:
+            d.submit(self.db, single_plan, st["version"], st["revision"])
+        err = str(ctx.exception)
+        self.assertIn("df-web-menzhenysz", err)
+        self.assertIn("df-mic-lc-menzhen", err)
+        self.assertNotIn("df-his-api", err)
+
+        # 2) Partial out_of_scope_repos still rejected
+        partial_scoped = copy.deepcopy(single_plan)
+        partial_scoped["scope"] = {
+            "mode": "scoped_batch",
+            "stage": "guahaosf",
+            "in_scope_repos": ["df-web-guahaosf"],
+            "out_of_scope_repos": ["df-web-menzhenysz"],
+        }
+        with self.assertRaisesRegex(ValueError, "df-mic-lc-menzhen"):
+            d.submit(self.db, partial_scoped, st["version"], st["revision"])
+
+        # 3) Complete scoped_batch declaration passes, injects scope into implement/risk/r1/r2,
+        #    and uses RISK_SCOPED instruction.
+        scoped_plan = copy.deepcopy(single_plan)
+        scoped_plan["scope"] = {
+            "mode": "scoped_batch",
+            "stage": "guahaosf",
+            "summary": "仅处理收费端拦截",
+            "in_scope_repos": ["df-web-guahaosf"],
+            "out_of_scope_repos": ["df-web-menzhenysz", "df-mic-lc-menzhen"],
+        }
+        d.submit(self.db, scoped_plan, st["version"], st["revision"])
+
+        seen_phases = []
+
+        def scoped_worker(role, instruction, material):
+            seen_phases.append((role, instruction, "scope" in material))
+            if role == "engineer":
+                self.assertIn("Never return revise merely because original mentions other repositories", instruction)
+                self.assertEqual(material["scope"]["stage"], "guahaosf")
+                return {
+                    "edits": [
+                        {
+                            "file": "df-web-guahaosf/group.js",
+                            "old": "module.exports = 1;",
+                            "new": "module.exports = 2;",
+                        }
+                    ]
+                }, {"model": "fixture"}
+            if instruction == d.RISK_SCOPED:
+                self.assertEqual(set(material), {"original", "scope"})
+                return {"risk": "scoped risk"}, {"model": "fixture"}
+            self.assertIn("do not flag out_of_scope_repos as missing", instruction)
+            self.assertEqual(material["scope"]["out_of_scope_repos"], ["df-web-menzhenysz", "df-mic-lc-menzhen"])
+            return {
+                "verdict": "pass",
+                "findings": [],
+                "rationale": "scoped ok",
+                "check": "g-check",
+            }, {"model": "fixture"}
+
+        d.work(self.run, scoped_worker)
+        final = d.status(self.db)
+        self.assertEqual(final["stage"], "ready")
+        self.assertEqual(final["scope"]["mode"], "scoped_batch")
+        self.assertEqual(len(seen_phases), 4)
+        self.assertTrue(all(has_scope for _, _, has_scope in seen_phases))
+
+    def test_multi_stage_bundle_isolated_runs_and_summary(self):
+        import bundle
+
+        def make_repo(name, filename, content):
+            rp = self.root / name
+            rp.mkdir()
+            ws.git(rp, "init", "-q")
+            (rp / filename).write_text(content)
+            ws.git(rp, "add", filename)
+            ws.git(
+                rp,
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@localhost",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "init",
+            )
+            return rp
+
+        r_front = make_repo("df-web-guahaosf", "front.py", "FRONT = 1\n")
+        r_back = make_repo("df-mic-lc-menzhen", "back.py", "BACK = 1\n")
+
+        issue_dir = self.root / "DFHIS-88888"
+        issue_dir.mkdir()
+        spec = {
+            "title": "多仓分阶段交付验证",
+            "work_type": "偏差修复",
+            "intent": "前后端分离交付互不干扰",
+            "summary": ["现象1：跨仓修改易超时"],
+            "root_cause": [
+                "df-web-guahaosf：前端 front.py 需返回 2",
+                "df-mic-lc-menzhen：后端 back.py 需返回 2",
+            ],
+            "six_views": {"rule": "前后端统一校验"},
+            "auto_split_by_repo": True,
+            "repos": {
+                "df-web-guahaosf": {
+                    "path": str(r_front),
+                    "base": "HEAD",
+                    "files": ["front.py"],
+                    "write": ["front.py"],
+                    "notes": ["仅修改 front.py 使 FRONT = 2"],
+                },
+                "df-mic-lc-menzhen": {
+                    "path": str(r_back),
+                    "base": "HEAD",
+                    "files": ["back.py"],
+                    "write": ["back.py"],
+                    "notes": ["仅修改 back.py 使 BACK = 2"],
+                },
+            },
+            "checks": [
+                {
+                    "id": "front-ok",
+                    "repo": "df-web-guahaosf",
+                    "argv": [sys.executable, "-c", "import front; assert front.FRONT == 2"],
+                },
+                {
+                    "id": "back-ok",
+                    "repo": "df-mic-lc-menzhen",
+                    "argv": [sys.executable, "-c", "import back; assert back.BACK == 2"],
+                },
+            ],
+            "acceptance": [
+                {
+                    "source": "工单第1条",
+                    "entry": "收费拦截",
+                    "given": "初始态",
+                    "action": "读取 FRONT",
+                    "expected": "2",
+                    "counterexample": "1",
+                    "checks": ["front-ok"],
+                },
+                {
+                    "source": "工单第2条",
+                    "entry": "保存校验",
+                    "given": "初始态",
+                    "action": "读取 BACK",
+                    "expected": "2",
+                    "counterexample": "1",
+                    "checks": ["back-ok"],
+                },
+            ],
+        }
+
+        rendered = bundle.render_bundle("DFHIS-88888", issue_dir, spec, write=True)
+        self.assertEqual(set(rendered["stages"]), {"df-web-guahaosf", "df-mic-lc-menzhen"})
+        front_snap = Path(rendered["stages"]["df-web-guahaosf"]["snapshot"]).read_text()
+        self.assertIn("df-web-guahaosf", front_snap)
+        self.assertNotIn("df-mic-lc-menzhen", front_snap)
+
+        # Run each stage in its own isolated his-deliver/stages/<stage_id> directory
+        for stage_id, file_key, old_s, new_s, chk_id in (
+            ("df-web-guahaosf", "df-web-guahaosf/front.py", "FRONT = 1", "FRONT = 2", "front-ok"),
+            ("df-mic-lc-menzhen", "df-mic-lc-menzhen/back.py", "BACK = 1", "BACK = 2", "back-ok"),
+        ):
+            srun = d.run_dir_for(issue_dir, stage_id)
+            srun.mkdir(parents=True)
+            sdb = d.connect(srun)
+            self.addCleanup(sdb.close)
+            d.start_from_spec(sdb, srun, spec, stage_id=stage_id)
+
+            def make_worker(fk, os_, ns_, cid):
+                def _w(role, instruction, material):
+                    if role == "engineer":
+                        return {"edits": [{"file": fk, "old": os_, "new": ns_}]}, {"model": "m-eng", "elapsed_sec": 12.5}
+                    if instruction in (d.RISK, d.RISK_SCOPED):
+                        return {"risk": "r"}, {"model": "m-rev", "elapsed_sec": 5.0}
+                    return {
+                        "verdict": "pass",
+                        "findings": [],
+                        "rationale": "ok",
+                        "check": cid,
+                    }, {"model": "m-rev", "elapsed_sec": 7.5}
+                return _w
+
+            d.work(srun, make_worker(file_key, old_s, new_s, chk_id))
+            st = d.status(sdb)
+            self.assertEqual(st["stage"], "ready")
+            self.assertEqual(st["stage_id"], stage_id)
+
+        summary = d.summarize_issue(issue_dir)
+        self.assertTrue(summary["all_ready"])
+        self.assertEqual(summary["stage_count"], 2)
+        self.assertEqual(set(summary["merged_heads"]), {"df-web-guahaosf", "df-mic-lc-menzhen"})
+        self.assertEqual(summary["repo_conflicts"], {})
+        self.assertEqual(summary["total_model_timings"]["m-eng"]["calls"], 2)
+        self.assertEqual(summary["total_model_timings"]["m-eng"]["elapsed_sec"], 25.0)
+
+        # Verify large multi-repo plan advisory warning
+        big_plan = {
+            "repos": {
+                "r1": {"write": ["a", "b", "c", "d"]},
+                "r2": {"write": ["e", "f", "g"]},
+            }
+        }
+        self.assertTrue(ws.scope_warnings(big_plan))
+
+    def test_reasoning_sample_dumped_on_thinking_timeout(self):
+        import http.server
+        import os
+        import threading
+
+        ledger = self.root / ".config/magpie/usage.jsonl"
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+
+        class SampleHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                if body["model"].endswith("/glm-5.4"):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    head_chunk = "HEAD_CONFLICT_CHECK: should I return revise or edits? " + ("X" * 11000)
+                    tail_chunk = ("Y" * 11000) + " TAIL_STUCK_LOOP: still weighing writable vs original."
+                    for txt in (head_chunk, tail_chunk):
+                        fr = {"id": "resp-sample-1", "choices": [{"delta": {"reasoning_content": txt}}]}
+                        try:
+                            self.wfile.write(f"data: {json.dumps(fr)}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+                        except OSError:
+                            return
+                    return
+                resp_id = "resp-ok-kimi"
+                with ledger.open("a", encoding="utf-8") as lf:
+                    lf.write(
+                        json.dumps(
+                            {
+                                "response_id": resp_id,
+                                "status": 200,
+                                "provider": "team-kimi",
+                                "host": "api.kimi.com",
+                                "served": "k3.1-pro",
+                                "req": "team-kimi/k3.1-pro",
+                            }
+                        )
+                        + "\n"
+                    )
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                fr = {
+                    "id": resp_id,
+                    "choices": [{"delta": {"content": '{"edits":[]}'}, "finish_reason": "stop"}],
+                }
+                self.wfile.write(f"data: {json.dumps(fr)}\n\ndata: [DONE]\n\n".encode("utf-8"))
+                self.wfile.flush()
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SampleHandler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        self.addCleanup(srv.server_close)
+
+        kimi_cfg = self.root / ".kimi-code/config.toml"
+        kimi_cfg.parent.mkdir(parents=True, exist_ok=True)
+        kimi_cfg.write_text(
+            f'[providers.magpie]\nbase_url = "http://127.0.0.1:{port}/v1"\napi_key = "local-key"\n'
+            '[models."magpie/corp-glm/glm-5.4"]\nprovider = "magpie"\nmodel = "corp-glm/glm-5.4"\n'
+            '[models."magpie/team-kimi/k3.1-pro"]\nprovider = "magpie"\nmodel = "team-kimi/k3.1-pro"\n'
+        )
+        magpie_cfg = self.root / ".config/magpie/providers.json"
+        magpie_cfg.write_text(
+            json.dumps(
+                {
+                    "providers": [
+                        {"id": "corp-glm", "chat": "https://open.bigmodel.cn/api/coding/paas/v4", "models": ["glm-5.4"]},
+                        {"id": "team-kimi", "chat": "https://api.kimi.com/coding/v1", "models": ["k3.1-pro"]},
+                    ]
+                }
+            )
+        )
+
+        dispatch_dir = self.root / "dispatch-sample"
+        dispatch_dir.mkdir()
+        live_file = dispatch_dir / "live.json"
+        with (
+            patch.object(Path, "home", return_value=self.root),
+            patch.dict(os.environ, {"HIS_DELIVER_MAX_THINKING_CHARS": "20000"}),
+        ):
+            reply, rec = models.invoke("engineer", "Implement", {"k": 1}, live_path=live_file)
+        self.assertEqual(reply, {"edits": []})
+        self.assertEqual(rec["provider"], "team-kimi")
+        sample_file = dispatch_dir / "reasoning-sample-magpie_corp-glm_glm-5.4.txt"
+        self.assertTrue(sample_file.is_file())
+        sample_text = sample_file.read_text(encoding="utf-8")
+        self.assertIn("HEAD_CONFLICT_CHECK", sample_text)
+        self.assertIn("TAIL_STUCK_LOOP", sample_text)
+        self.assertIn("reasoning_chars:", sample_text)

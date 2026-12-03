@@ -53,6 +53,152 @@ def safe_file(root, name):
     return dest
 
 
+REPO_TOKEN_RE = re.compile(
+    r"\b(?:df-(?:web|mic|agg|sapi|his|ygt|bui|ui)-[a-z0-9][a-z0-9-]*|"
+    r"qc-(?:server|web|client)[a-z0-9-]*|"
+    r"medqc-[a-z0-9][a-z0-9-]*)\b"
+)
+NON_GOAL_HEADING_RE = re.compile(
+    r"^\s*(?:#{1,6}\s*|[-*]\s*)?(?:\*\*)?(?:不做边界|非目标|不在(?:本单|本次|本轮)?范围|排除项|已排除项|out[_\s-]?of[_\s-]?scope|non[_\s-]?goals?)(?:\*\*)?\s*[：:]?",
+    re.IGNORECASE,
+)
+NEGATION_CONTEXT_RE = re.compile(
+    r"(?:不修改|不改动|不改|不动|不涉及|不放宽|无需改|无需修改|仅参考|仅参照|参照同|独立于|非本单|不包含|不属于)"
+)
+
+
+def _validate_scope(plan):
+    if "scope" not in plan or plan["scope"] is None:
+        return
+    scope = plan["scope"]
+    require(isinstance(scope, dict), "scope 须为对象")
+    mode = scope.get("mode", "scoped_batch")
+    require(mode in ("full", "scoped_batch"), "scope.mode 须为 full 或 scoped_batch")
+    if "stage" in scope and scope["stage"] is not None:
+        require(
+            isinstance(scope["stage"], str)
+            and bool(re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", scope["stage"])),
+            "scope.stage 格式无效",
+        )
+    if "summary" in scope and scope["summary"] is not None:
+        require(
+            isinstance(scope["summary"], str) and bool(scope["summary"].strip()),
+            "scope.summary 须为非空字符串",
+        )
+    repo_names = set(plan["repos"])
+    if "in_scope_repos" in scope and scope["in_scope_repos"] is not None:
+        in_repos = scope["in_scope_repos"]
+        require(
+            isinstance(in_repos, list)
+            and bool(in_repos)
+            and all(isinstance(r, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", r) for r in in_repos),
+            "scope.in_scope_repos 格式无效",
+        )
+        require(set(in_repos) == repo_names, "scope.in_scope_repos 须与 plan.repos 完全一致")
+    if "out_of_scope_repos" in scope and scope["out_of_scope_repos"] is not None:
+        out_repos = scope["out_of_scope_repos"]
+        require(
+            isinstance(out_repos, list)
+            and all(isinstance(r, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", r) for r in out_repos),
+            "scope.out_of_scope_repos 格式无效",
+        )
+        overlap = set(out_repos) & repo_names
+        require(
+            not overlap,
+            f"scope.out_of_scope_repos 与 plan.repos 重叠: {', '.join(sorted(overlap))}",
+        )
+
+
+def _strip_non_goal_sections(text):
+    kept = []
+    skipping_list = False
+    skipping_heading_level = None
+    for line in str(text or "").splitlines():
+        stripped = line.strip()
+        heading_match = re.match(r"^(#{1,6})\s+", line)
+        if heading_match:
+            level = len(heading_match.group(1))
+            if skipping_heading_level is not None and level <= skipping_heading_level:
+                skipping_heading_level = None
+            skipping_list = False
+            if NON_GOAL_HEADING_RE.match(line):
+                skipping_heading_level = level
+                continue
+        elif skipping_heading_level is not None:
+            continue
+        elif NON_GOAL_HEADING_RE.match(line):
+            skipping_list = True
+            continue
+        elif skipping_list:
+            if not stripped:
+                skipping_list = False
+                continue
+            if re.match(r"^(?:  +|\t+)[-*0-9]", line):
+                continue
+            if re.match(r"^[-*]\s+\S", line):
+                skipping_list = False
+            else:
+                continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def check_scope_alignment(original_text, plan):
+    """Reject submissions where original ticket asks for repos missing from plan without explicit scope."""
+    filtered = _strip_non_goal_sections(original_text)
+    plan_repos = set(plan["repos"])
+    mentioned_outside = []
+    seen = set()
+    for line in filtered.splitlines():
+        for match in REPO_TOKEN_RE.finditer(line):
+            repo = match.group(0)
+            if repo in plan_repos or repo in seen:
+                continue
+            window_start = max(0, match.start() - 24)
+            window_end = min(len(line), match.end() + 16)
+            if NEGATION_CONTEXT_RE.search(line[window_start:window_end]):
+                continue
+            seen.add(repo)
+            mentioned_outside.append(repo)
+    if not mentioned_outside:
+        return
+    scope = plan.get("scope") or {}
+    if scope.get("mode") == "scoped_batch":
+        declared_out = set(scope.get("out_of_scope_repos") or ())
+        undeclared = [r for r in mentioned_outside if r not in declared_out]
+        if not undeclared:
+            return
+        require(
+            False,
+            "工单快照提及未在 plan.repos 且未在 scope.out_of_scope_repos 声明的仓库: "
+            + ", ".join(undeclared)
+            + "（请补充 scope.out_of_scope_repos 或改用范围对齐的单仓快照）",
+        )
+    require(
+        False,
+        "工单快照提及仓库 ["
+        + ", ".join(mentioned_outside)
+        + "] 未列入本次 plan.repos ["
+        + ", ".join(plan["repos"])
+        + "]，直接提交会导致编码/评审模型在 writable 与 revise 之间反复纠结超时；"
+        "请为本阶段提供范围对齐的单仓快照（配合 --stage），或在 plan.scope 中显式声明 "
+        'mode="scoped_batch" 与 out_of_scope_repos',
+    )
+
+
+def scope_warnings(plan):
+    """Advisory warnings when a single dispatch spans too many repos/writable files."""
+    warnings = []
+    repo_count = len(plan.get("repos") or {})
+    writable_count = sum(len(v.get("write") or ()) for v in (plan.get("repos") or {}).values())
+    if repo_count >= 2 and writable_count > 6:
+        warnings.append(
+            f"当前单次计划跨 {repo_count} 仓、共 {writable_count} 个可写文件，容易触发编码模型长思考超时；"
+            "建议按仓拆分为多个 --stage 子任务并配范围对齐快照分别交付"
+        )
+    return warnings
+
+
 def validate(plan):
     repos = plan["repos"]
     require(isinstance(repos, dict) and repos, "缺少仓库")
@@ -149,6 +295,7 @@ def validate(plan):
         )
         require(c["checks"] and set(c["checks"]) <= ids, "验收项缺少有效测试")
     require(set().union(*(set(c["checks"]) for c in cases)) == ids, "存在未关联验证")
+    _validate_scope(plan)
 
 
 def checkout(run, plan, versions):
@@ -287,13 +434,32 @@ def edit(run, plan, edits):
     return versions
 
 
-def differences(run, plan, versions):
-    return {
-        name: git(
-            run / "code" / name, "diff", "--no-ext-diff", spec["base"], versions[name]
+def differences(run, plan, versions, compact_new_files=False):
+    out = {}
+    for name, spec in plan["repos"].items():
+        repo = run / "code" / name
+        base = spec["base"]
+        sha = versions[name]
+        if not compact_new_files or base == sha:
+            out[name] = git(repo, "diff", "--no-ext-diff", base, sha)
+            continue
+        ranges = spec.get("ranges") or {}
+        full_files = set(spec.get("files") or ()) - set(ranges)
+        added_lines = git(
+            repo, "diff", "--name-only", "--diff-filter=A", base, sha
+        ).splitlines()
+        omitted = [rel for rel in added_lines if rel in full_files]
+        if not omitted:
+            out[name] = git(repo, "diff", "--no-ext-diff", base, sha)
+            continue
+        excludes = [f":(exclude){rel}" for rel in omitted]
+        rest = git(repo, "diff", "--no-ext-diff", base, sha, "--", ".", *excludes)
+        notes = "".join(
+            f"# new file {rel}: full content already provided in files[\"{name}/{rel}\"]\n"
+            for rel in omitted
         )
-        for name, spec in plan["repos"].items()
-    }
+        out[name] = notes + rest
+    return out
 
 
 def verify(run, plan, versions, checks):

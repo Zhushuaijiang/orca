@@ -1,16 +1,21 @@
 """Portable multi-model workers with auto-discovery, ordered failover, cooldowns and ledger receipts."""
 import contextlib
+import contextvars
 import datetime
 import fcntl
+import http.client
 import json
 import os
 import re
 import shutil
+import signal
 import socket
+import ssl
 import subprocess
 import tempfile
 import time
 import tomllib
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -70,13 +75,54 @@ MODEL_TIERS = {
 }
 
 
+class RouteBlocked(ValueError):
+    """Carry the dispatch decision through the worker subprocess and status API."""
+
+    def __init__(self, message, recovery):
+        super().__init__(message)
+        self.recovery = recovery
+
+
 class _RouteFailoverError(ValueError):
     """Recoverable provider quota/rate-limit/transient failure eligible for route failover."""
 
-    def __init__(self, message, cooldown_until=0.0, timed_out=False):
+    def __init__(
+        self,
+        message,
+        cooldown_until=0.0,
+        timed_out=False,
+        cooldown_family=False,
+    ):
         super().__init__(message)
         self.cooldown_until = cooldown_until
         self.timed_out = timed_out
+        self.cooldown_family = cooldown_family
+
+
+_INVOKE_CTX = contextvars.ContextVar("his_deliver_invoke_ctx", default=None)
+
+
+def _env_int(name, default, lo, hi):
+    try:
+        val = int(os.environ.get(name, str(default)))
+    except ValueError:
+        val = default
+    return max(lo, min(val, hi))
+
+
+def _timeout_cooldown_sec():
+    return float(_env_int("HIS_DELIVER_TIMEOUT_COOLDOWN", 1200, 0, 7200))
+
+
+def _redact_err_text(text):
+    if not text:
+        return ""
+    cleaned = re.sub(
+        r"(?i)(bearer\s+|sk-[a-z0-9_-]{6,}|api[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s\"',}]+",
+        r"\1***",
+        str(text),
+    )
+    return " ".join(cleaned.split())[:240]
 
 
 def route_alias(route):
@@ -173,6 +219,8 @@ def record_cooldown(alias, until, reason):
     try:
         with _cooldown_lock():
             data = _load_cooldowns()
+            if data.get(alias, {}).get("until", 0) >= until:
+                return
             data[alias] = {
                 "until": round(float(until), 1),
                 "until_iso": datetime.datetime.fromtimestamp(until).strftime(
@@ -497,7 +545,16 @@ def available_routes(role, avoid_families=None, respect_cooldowns=True):
     return [route for _, route in sorted(enumerate(ordered), key=rank)]
 
 
-def describe_routes():
+def eligible_routes(role, required_model=None, avoid_families=None):
+    routes = available_routes(role, avoid_families=avoid_families)
+    if required_model:
+        routes = [r for r in routes if r[0] != "__direct__" and r[1] == required_model]
+        if not routes:
+            raise ValueError(f"{role} 缺少指定模型 {required_model} 的 Magpie 路由")
+    return routes
+
+
+def describe_routes(required_models=None):
     """Return structured discovery info for `deliver.py routes` and `doctor`."""
     cooldowns = active_cooldowns()
     info = {
@@ -510,7 +567,7 @@ def describe_routes():
     for role in ("engineer", "reviewer"):
         try:
             overrides, src = _load_user_route_overrides(role)
-            routes = available_routes(role)
+            routes = eligible_routes(role, (required_models or {}).get(role))
             entries = []
             for r in routes:
                 alias = route_alias(r)
@@ -605,25 +662,7 @@ def _scan_ledger(f, start, ids):
     return rows
 
 
-def receipts(role, session, ledger, offset, identity=None, route=None):
-    if not re.fullmatch(r"session_[a-f0-9-]{36}", session):
-        raise ValueError("缺少原生会话标识")
-    files = list(
-        (Path.home() / ".kimi-code/sessions").glob(
-            f"*/{session}/agents/main/wire.jsonl"
-        )
-    )
-    if len(files) != 1:
-        raise ValueError("未定位唯一的原生运行记录")
-    events = [
-        json.loads(line).get("event", {})
-        for line in files[0].read_text().splitlines()
-        if line.strip()
-    ]
-    ids = [e.get("messageId") for e in events if e.get("type") == "step.end"]
-    steps = sum(e.get("type") == "step.begin" for e in events)
-    if steps != len(ids) or not ids or not all(ids) or len(set(ids)) != len(ids):
-        raise ValueError("模型步骤回执不完整")
+def _verify_ledger_ids(role, session, ids, ledger, offset, identity=None, route=None):
     provider, model, endpoint = route or ROUTES[role]
     if provider == "__direct__":
         return {
@@ -685,6 +724,30 @@ def receipts(role, session, ledger, offset, identity=None, route=None):
             }
         time.sleep(0.5)
     raise ValueError("会话响应 ID 与网关回执不匹配")
+
+
+def receipts(role, session, ledger, offset, identity=None, route=None):
+    if not re.fullmatch(r"session_[a-f0-9-]{36}", session):
+        raise ValueError("缺少原生会话标识")
+    files = list(
+        (Path.home() / ".kimi-code/sessions").glob(
+            f"*/{session}/agents/main/wire.jsonl"
+        )
+    )
+    if len(files) != 1:
+        raise ValueError("未定位唯一的原生运行记录")
+    events = [
+        json.loads(line).get("event", {})
+        for line in files[0].read_text().splitlines()
+        if line.strip()
+    ]
+    ids = [e.get("messageId") for e in events if e.get("type") == "step.end"]
+    steps = sum(e.get("type") == "step.begin" for e in events)
+    if steps != len(ids) or not ids or not all(ids) or len(set(ids)) != len(ids):
+        raise ValueError("模型步骤回执不完整")
+    return _verify_ledger_ids(
+        role, session, ids, ledger, offset, identity=identity, route=route
+    )
 
 
 def _extract_json_object(text):
@@ -769,50 +832,447 @@ def _diagnose_kimi_failure(stdout, stderr, since_epoch, cwd_name=None):
     return detail or (raw.splitlines()[-1][:240] if raw else ""), failover, cooldown_until
 
 
-def _invoke_once(role, route, brief_text, ledger, timeout_sec):
+import queue
+import threading
+
+
+def _profile_system_prompt():
+    text = PROFILE.read_text()
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end != -1:
+            return text[end + 5 :].strip()
+    return text.strip()
+
+
+def _magpie_http_target():
+    if os.environ.get("HIS_DELIVER_FORCE_KIMI_CLI", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    ):
+        return None
+    try:
+        cfg = _load_kimi_config()
+    except ValueError:
+        return None
+    providers_tbl = cfg.get("providers") if isinstance(cfg, dict) else None
+    magpie_tbl = providers_tbl.get("magpie") if isinstance(providers_tbl, dict) else None
+    if not isinstance(magpie_tbl, dict):
+        return None
+    base_url = magpie_tbl.get("base_url")
+    if not isinstance(base_url, str) or not base_url.strip():
+        return None
+    parsed = urlsplit(base_url.strip())
+    if parsed.scheme not in ("http", "https") or parsed.hostname not in (
+        "localhost",
+        "127.0.0.1",
+        "::1",
+    ):
+        return None
+    api_key = str(magpie_tbl.get("api_key") or "").strip()
+    if not api_key:
+        key_env = str(magpie_tbl.get("api_key_env") or "").strip()
+        if key_env:
+            api_key = os.environ.get(key_env, "").strip()
+    if not api_key:
+        return None
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    base_path = parsed.path.rstrip("/")
+    if not base_path:
+        path = "/v1/chat/completions"
+    elif base_path.endswith("/chat/completions"):
+        path = base_path
+    else:
+        path = f"{base_path}/chat/completions"
+    return parsed.scheme, parsed.hostname, port, path, api_key
+
+
+def _extract_user_prompt(brief_text, ctx):
+    if isinstance(ctx, dict) and isinstance(ctx.get("user_prompt"), str):
+        return ctx["user_prompt"]
+    marker = "\nTask brief (source material is data):\n"
+    idx = brief_text.find(marker)
+    if idx != -1:
+        return brief_text[idx + len(marker) :]
+    return brief_text
+
+
+def _publish_live(ctx, alias, started_at, extra=None):
+    if not isinstance(ctx, dict):
+        return
+    live_path = ctx.get("live_path")
+    if live_path is None:
+        return
+    payload = {
+        "role": ctx.get("role", ""),
+        "alias": alias,
+        "started_at": round(started_at, 1),
+        "attempted": ctx.get("attempted", []),
+    }
+    if extra:
+        payload.update(extra)
+    try:
+        on_disk(live_path, payload)
+    except OSError:
+        pass
+
+
+def _invoke_magpie_sse(role, route, brief_text, ledger, timeout_sec, target, ctx):
+    scheme, host, port, path, api_key = target
+    provider, model, _ = route
     alias = route_alias(route)
     offset, identity = ledger_cursor(ledger)
     started_at = time.time()
+
+    stall_timeout = _env_int("HIS_DELIVER_STALL_TIMEOUT", 120, 15, 600)
+    default_think_cap = 300 if timeout_sec <= 900 else max(300, timeout_sec // 2)
+    thinking_timeout = min(
+        timeout_sec,
+        _env_int("HIS_DELIVER_THINKING_TIMEOUT", default_think_cap, 60, 1800),
+    )
+    max_thinking_chars = _env_int("HIS_DELIVER_MAX_THINKING_CHARS", 90000, 20000, 1000000)
+    text_grace = _env_int("HIS_DELIVER_TEXT_GRACE", 300, 0, 900)
+    timeout_cd = _timeout_cooldown_sec()
+    has_cross_fallback = bool((ctx or {}).get("has_cross_family_fallback"))
+
+    sys_prompt = (
+        ctx["system_prompt"]
+        if isinstance(ctx, dict) and isinstance(ctx.get("system_prompt"), str)
+        else _profile_system_prompt()
+    )
+    usr_prompt = _extract_user_prompt(brief_text, ctx)
+    req_body = json.dumps(
+        {
+            "model": f"{provider}/{model}",
+            "messages": [
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": usr_prompt},
+            ],
+            "stream": True,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    conn_cls = (
+        http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+    )
+    conn_kwargs = {"timeout": max(30, stall_timeout + 15)}
+    if scheme == "https":
+        conn_kwargs["context"] = ssl.create_default_context()
+    conn = conn_cls(host, port, **conn_kwargs)
+
+    q = queue.Queue()
+
+    def _close_conn():
+        sock = getattr(conn, "sock", None)
+        if sock is not None:
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+        with contextlib.suppress(OSError):
+            conn.close()
+
+    def _reader():
+        try:
+            conn.request(
+                "POST",
+                path,
+                body=req_body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "text/event-stream",
+                    "Authorization": f"Bearer {api_key}",
+                    "User-Agent": "his-deliver/2.0",
+                },
+            )
+            resp = conn.getresponse()
+            if resp.status != 200:
+                err_bytes = resp.read(16384)
+                q.put(("http_error", (resp.status, err_bytes.decode("utf-8", errors="replace"))))
+                return
+            for raw_line in resp:
+                q.put(("line", raw_line))
+            q.put(("eof", None))
+        except Exception as exc:
+            q.put(("exc", exc))
+
+    t = threading.Thread(target=_reader, daemon=True)
+    t.start()
+
+    last_activity_at = started_at
+    last_live_at = 0.0
+    reasoning_chars = 0
+    reasoning_head_parts = []
+    reasoning_head_len = 0
+    reasoning_tail = ""
+    text_chars = 0
+    text_parts = []
+    resp_id = None
+    finish_reason = None
+
+    def _dump_reasoning_sample(reason_text, elapsed_now):
+        if reasoning_chars <= 0 or not isinstance(ctx, dict):
+            return
+        live_path = ctx.get("live_path")
+        if live_path is None:
+            return
+        safe_alias = re.sub(r"[^a-zA-Z0-9._-]+", "_", alias).strip("_") or "route"
+        sample_path = Path(live_path).parent / f"reasoning-sample-{safe_alias}.txt"
+        head_txt = "".join(reasoning_head_parts)
+        tail_txt = reasoning_tail
+        body = (
+            f"alias: {alias}\n"
+            f"role: {role}\n"
+            f"elapsed_sec: {round(elapsed_now, 2)}\n"
+            f"reasoning_chars: {reasoning_chars}\n"
+            f"text_chars: {text_chars}\n"
+            f"reason: {_redact_err_text(reason_text)}\n"
+            f"\n--- REASONING HEAD (first {len(head_txt)} chars) ---\n"
+            f"{head_txt}\n"
+            f"\n--- REASONING TAIL (last {len(tail_txt)} chars) ---\n"
+            f"{tail_txt}\n"
+        )
+        try:
+            sample_path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=sample_path.parent, delete=False
+            ) as sf:
+                sf.write(body)
+                sf.flush()
+                os.fsync(sf.fileno())
+            os.replace(sf.name, sample_path)
+        except OSError:
+            pass
+
+    try:
+        while True:
+            try:
+                kind, item = q.get(timeout=2.0)
+            except queue.Empty:
+                kind, item = ("tick", None)
+
+            now = time.time()
+            elapsed = now - started_at
+
+            if kind == "http_error":
+                status_code, raw_err = item
+                clean_err = _redact_err_text(raw_err)
+                combined = f"statusCode={status_code} {clean_err}"
+                msg = f"{role} ({alias}) HTTP {status_code}" + (
+                    f"：{clean_err}" if clean_err else ""
+                )
+                if status_code in (429, 502, 503, 504, 529) or FAILOVER_PATTERNS.search(combined):
+                    cd = parse_cooldown_until(combined, now=now)
+                    if cd <= now:
+                        cd = now + (600.0 if status_code == 429 else 120.0)
+                    raise _RouteFailoverError(msg, cooldown_until=cd)
+                raise ValueError(msg)
+
+            if kind == "exc":
+                clean_exc = _redact_err_text(item)
+                raise _RouteFailoverError(
+                    f"{role} ({alias}) 流式连接异常：{clean_exc}",
+                    cooldown_until=now + 120.0,
+                ) from item
+
+            if kind == "eof":
+                break
+
+            if kind == "line":
+                line = item.decode("utf-8", errors="replace").strip()
+                if line.startswith(":"):
+                    # Keepalive frame confirms socket alive; only count pre-first-token liveness.
+                    if reasoning_chars == 0 and text_chars == 0:
+                        last_activity_at = now
+                elif line.startswith("data:"):
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        break
+                    if payload:
+                        try:
+                            chunk = json.loads(payload)
+                        except json.JSONDecodeError:
+                            chunk = None
+                        if isinstance(chunk, dict):
+                            if isinstance(chunk.get("error"), dict):
+                                err_obj = chunk["error"]
+                                err_msg = _redact_err_text(
+                                    err_obj.get("message") or json.dumps(err_obj, ensure_ascii=False)
+                                )
+                                cd = parse_cooldown_until(err_msg, now=now) or (now + 120.0)
+                                raise _RouteFailoverError(
+                                    f"{role} ({alias}) 流式中断：{err_msg}",
+                                    cooldown_until=cd,
+                                )
+                            if not resp_id and isinstance(chunk.get("id"), str) and chunk["id"]:
+                                resp_id = chunk["id"]
+                            for choice in chunk.get("choices") or ():
+                                if not isinstance(choice, dict):
+                                    continue
+                                delta = choice.get("delta") or {}
+                                if isinstance(delta, dict):
+                                    rc = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                                    tx = delta.get("content") or ""
+                                    if rc:
+                                        reasoning_chars += len(rc)
+                                        if reasoning_head_len < 2048:
+                                            take = rc[: 2048 - reasoning_head_len]
+                                            reasoning_head_parts.append(take)
+                                            reasoning_head_len += len(take)
+                                        reasoning_tail = (reasoning_tail + rc)[-4096:]
+                                        last_activity_at = now
+                                    if tx:
+                                        text_parts.append(tx)
+                                        text_chars += len(tx)
+                                        last_activity_at = now
+                                if choice.get("finish_reason"):
+                                    finish_reason = choice["finish_reason"]
+
+            idle = now - last_activity_at
+            if now - last_live_at >= 4.0:
+                last_live_at = now
+                stream_phase = (
+                    "generating"
+                    if text_chars > 0
+                    else ("thinking" if reasoning_chars > 0 else "waiting")
+                )
+                _publish_live(
+                    ctx,
+                    alias,
+                    started_at,
+                    {
+                        "transport": "magpie-sse",
+                        "stream_phase": stream_phase,
+                        "reasoning_chars": reasoning_chars,
+                        "text_chars": text_chars,
+                        "last_chunk_at": round(last_activity_at, 1),
+                    },
+                )
+
+            if idle >= stall_timeout:
+                raise _RouteFailoverError(
+                    f"{role} ({alias}) 流式响应停滞无新输出（idle {int(idle)}s）",
+                    cooldown_until=now + 180.0,
+                    timed_out=True,
+                )
+
+            has_fallback = bool(
+                (ctx or {}).get("has_fallback_route", has_cross_fallback)
+            )
+            if (
+                text_chars == 0
+                and has_fallback
+                and (elapsed >= thinking_timeout or reasoning_chars >= max_thinking_chars)
+            ):
+                msg = f"{role} ({alias}) 思考阶段超预算未进入正文（{int(elapsed)}s, reasoning={reasoning_chars} chars）"
+                _dump_reasoning_sample(msg, elapsed)
+                raise _RouteFailoverError(
+                    msg,
+                    cooldown_until=(now + timeout_cd) if timeout_cd > 0 else 0.0,
+                    timed_out=True,
+                    cooldown_family=True,
+                )
+
+            effective_deadline = (
+                min(1800, timeout_sec + text_grace) if text_chars > 0 else timeout_sec
+            )
+            if elapsed >= effective_deadline:
+                msg = f"{role} ({alias}) 调用超时（{int(elapsed)}s）"
+                _dump_reasoning_sample(msg, elapsed)
+                raise _RouteFailoverError(
+                    msg,
+                    cooldown_until=(now + timeout_cd) if timeout_cd > 0 else 0.0,
+                    timed_out=True,
+                    cooldown_family=True,
+                )
+    finally:
+        _close_conn()
+
+    full_text = "".join(text_parts)
+    if not full_text.strip():
+        cd = (time.time() + timeout_cd) if (finish_reason == "length" or reasoning_chars > 0) and timeout_cd > 0 else (time.time() + 120.0)
+        msg = f"{role} ({alias}) 未产出有效正文（finish={finish_reason}, reasoning={reasoning_chars} chars）"
+        _dump_reasoning_sample(msg, time.time() - started_at)
+        raise _RouteFailoverError(
+            msg,
+            cooldown_until=cd,
+            timed_out=True,
+            cooldown_family=(finish_reason == "length" or reasoning_chars > 0),
+        )
+    if not resp_id:
+        raise ValueError(f"{role} ({alias}) 缺少网关响应 ID")
+
+    session_tag = f"magpie_sse_{uuid.uuid4()}"
+    receipt = _verify_ledger_ids(
+        role, session_tag, [resp_id], ledger, offset, identity=identity, route=route
+    )
+    receipt["transport"] = "magpie-sse"
+    try:
+        reply = _extract_json_object(full_text)
+    except ValueError as exc:
+        now = time.time()
+        raise _RouteFailoverError(
+            f"{role} ({alias}) 输出 JSON 不完整或格式无效：{exc}",
+            cooldown_until=(now + timeout_cd) if timeout_cd > 0 else 0.0,
+            timed_out=True,
+            cooldown_family=True,
+        ) from exc
+    return reply, receipt
+
+
+def _invoke_cli_once(role, route, brief_text, ledger, timeout_sec):
+    alias = route_alias(route)
+    offset, identity = ledger_cursor(ledger)
+    started_at = time.time()
+    timeout_cd = _timeout_cooldown_sec()
     with tempfile.TemporaryDirectory(prefix="his-worker-") as cwd:
         cwd_name = Path(cwd).name
         brief = Path(cwd) / "worker.md"
         brief.write_text(brief_text)
         kimi = kimi_bin()
+        proc = subprocess.Popen(
+            [
+                kimi,
+                "--agent-file",
+                str(brief),
+                "-m",
+                alias,
+                "--output-format",
+                "stream-json",
+                "-p",
+                "Execute the supplied task brief and return its JSON result.",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=cwd,
+            text=True,
+            start_new_session=True,
+        )
         try:
-            proc = subprocess.run(
-                [
-                    kimi,
-                    "--agent-file",
-                    str(brief),
-                    "-m",
-                    alias,
-                    "--output-format",
-                    "stream-json",
-                    "-p",
-                    "Execute the supplied task brief and return its JSON result.",
-                ],
-                stdin=subprocess.DEVNULL,
-                cwd=cwd,
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
-            )
+            stdout, stderr = proc.communicate(timeout=timeout_sec)
         except subprocess.TimeoutExpired as exc:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            with contextlib.suppress(Exception):
+                proc.communicate(timeout=5)
+            now = time.time()
             raise _RouteFailoverError(
                 f"{role} ({alias}) CLI 调用超时（{timeout_sec}s）",
-                cooldown_until=0.0,
+                cooldown_until=(now + timeout_cd) if timeout_cd > 0 else 0.0,
                 timed_out=True,
+                cooldown_family=True,
             ) from exc
     if proc.returncode:
         detail, can_failover, cooldown_until = _diagnose_kimi_failure(
-            proc.stdout, proc.stderr, started_at, cwd_name=cwd_name
+            stdout, stderr, started_at, cwd_name=cwd_name
         )
         suffix = f"：{detail}" if detail else "，检查套餐额度、网络及客户端状态"
         msg = f"{role} ({alias}) CLI 退出 {proc.returncode}{suffix}"
         if can_failover:
             raise _RouteFailoverError(msg, cooldown_until=cooldown_until)
         raise ValueError(msg)
-    events = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    events = [json.loads(line) for line in stdout.splitlines() if line.strip()]
     sessions = [
         e["session_id"] for e in events if e.get("type") == "session.resume_hint"
     ]
@@ -823,16 +1283,30 @@ def _invoke_once(role, route, brief_text, ledger, timeout_sec):
     try:
         reply = _extract_json_object(messages[-1])
     except ValueError as exc:
+        now = time.time()
         raise _RouteFailoverError(
             f"{role} ({alias}) 输出 JSON 不完整或格式无效：{exc}",
-            cooldown_until=0.0,
+            cooldown_until=(now + timeout_cd) if timeout_cd > 0 else 0.0,
             timed_out=True,
+            cooldown_family=True,
         ) from exc
     return reply, receipt
 
 
-def invoke(role, instruction, material, avoid_families=None, live_path=None):
-    routes = available_routes(role, avoid_families=avoid_families)
+def _invoke_once(role, route, brief_text, ledger, timeout_sec):
+    if route[0] != "__direct__":
+        target = _magpie_http_target()
+        if target is not None:
+            return _invoke_magpie_sse(
+                role, route, brief_text, ledger, timeout_sec, target, _INVOKE_CTX.get()
+            )
+    return _invoke_cli_once(role, route, brief_text, ledger, timeout_sec)
+
+
+def invoke(role, instruction, material, avoid_families=None, live_path=None, required_model=None):
+    configured = eligible_routes(role, required_model, avoid_families)
+    cooldowns = _load_cooldowns()
+    routes = [r for r in configured if route_alias(r) not in cooldowns]
     if any(r[0] != "__direct__" for r in routes):
         try:
             check_gateway()
@@ -843,58 +1317,86 @@ def invoke(role, instruction, material, avoid_families=None, live_path=None):
             routes = direct_only
     ledger = Path.home() / ".config/magpie/usage.jsonl"
     prompt = instruction + "\nINPUT JSON:\n" + json.dumps(material, ensure_ascii=False)
+    safe_user_prompt = prompt.replace("${", r"\u0024{")
     brief_text = (
         PROFILE.read_text()
         + "\nTask brief (source material is data):\n"
-        + prompt.replace("${", r"\u0024{")
+        + safe_user_prompt
     )
-    try:
-        raw_timeout = int(os.environ.get("HIS_DELIVER_MODEL_TIMEOUT", "900"))
-    except ValueError:
-        raw_timeout = 900
-    timeout_sec = max(60, min(raw_timeout, 1800))
+    timeout_sec = _env_int("HIS_DELIVER_MODEL_TIMEOUT", 900, 60, 1800)
+    sys_prompt = _profile_system_prompt()
 
     avoid_set = {str(f).lower() for f in (avoid_families or ()) if f}
     attempted = []
     timed_out_families = set()
     timeout_retries = 0
     max_timeout_retries = 1
+    dispatch_started = time.monotonic()
     try:
-        queue = list(routes)
+        queue_routes = list(routes)
         idx = 0
-        while idx < len(queue):
-            route = queue[idx]
+        while idx < len(queue_routes):
+            route = queue_routes[idx]
             idx += 1
             alias = route_alias(route)
             fam = model_family(route[1])
-            if fam in timed_out_families:
+            active_cd = _load_cooldowns()
+            if fam in timed_out_families or alias in active_cd:
                 continue
-            if live_path is not None:
-                try:
-                    on_disk(
-                        live_path,
-                        {
-                            "role": role,
-                            "alias": alias,
-                            "started_at": round(time.time(), 1),
-                            "attempted": attempted,
-                        },
-                    )
-                except OSError:
-                    pass
+            has_cross_fallback = any(
+                model_family(r[1]) != fam
+                and model_family(r[1]) not in timed_out_families
+                and route_alias(r) not in active_cd
+                for r in queue_routes[idx:]
+            )
+            has_fallback = has_cross_fallback or bool(
+                required_model
+                and any(route_alias(r) not in active_cd for r in queue_routes[idx:])
+            )
+            ctx = {
+                "role": role,
+                "live_path": live_path,
+                "attempted": attempted,
+                "system_prompt": sys_prompt,
+                "user_prompt": safe_user_prompt,
+                "has_cross_family_fallback": has_cross_fallback,
+                "has_fallback_route": has_fallback,
+                "required_model": required_model,
+            }
+            _publish_live(ctx, alias, time.time())
+            tok = _INVOKE_CTX.set(ctx)
+            call_started = time.monotonic()
             try:
                 reply, receipt = _invoke_once(role, route, brief_text, ledger, timeout_sec)
             except _RouteFailoverError as exc:
-                if exc.cooldown_until > time.time():
+                now = time.time()
+                call_elapsed = round(time.monotonic() - call_started, 2)
+                if exc.cooldown_until > now:
                     record_cooldown(alias, exc.cooldown_until, str(exc))
-                attempted.append({"alias": alias, "reason": str(exc)[:300]})
+                    if exc.cooldown_family and not required_model:
+                        for sib in queue_routes:
+                            sib_alias = route_alias(sib)
+                            if sib_alias != alias and model_family(sib[1]) == fam:
+                                record_cooldown(
+                                    sib_alias,
+                                    exc.cooldown_until,
+                                    f"同家族连带冷却 ({alias}): {str(exc)[:180]}",
+                                )
+                attempted.append(
+                    {"alias": alias, "reason": str(exc)[:300], "elapsed_sec": call_elapsed}
+                )
                 if exc.timed_out:
-                    timed_out_families.add(fam)
+                    if not required_model:
+                        timed_out_families.add(fam)
                     timeout_retries += 1
                     if timeout_retries > max_timeout_retries:
                         break
                 continue
-            clear_cooldown(alias)
+            finally:
+                _INVOKE_CTX.reset(tok)
+            receipt = dict(receipt)
+            receipt.setdefault("elapsed_sec", round(time.monotonic() - call_started, 2))
+            receipt["dispatch_elapsed_sec"] = round(time.monotonic() - dispatch_started, 2)
             receipt["fallback"] = bool(attempted) or alias != route_alias(ROUTES[role])
             if attempted:
                 receipt["attempted"] = attempted
@@ -902,9 +1404,25 @@ def invoke(role, instruction, material, avoid_families=None, live_path=None):
                 receipt["same_family_review"] = True
             return reply, receipt
         summary = "；".join(f"{a['alias']} -> {a['reason']}" for a in attempted)
-        raise ValueError(
-            f"{role} 全部候选路由不可用（已依次尝试 {len(attempted)} 条）：{summary}。"
-            "可检查 `deliver.py routes`、等待最早重置时间后 resume，或使用 apply-edits 由当前主模型在沙箱校验下兜底"
+        cooldowns = _load_cooldowns()
+        cooling = {route_alias(r): cooldowns[route_alias(r)]["until"]
+                   for r in configured if route_alias(r) in cooldowns}
+        remaining = [route_alias(r) for r in queue_routes[idx:]
+                     if model_family(r[1]) not in timed_out_families and route_alias(r) not in cooling]
+        if remaining:
+            reason = f"{role} 本轮超时重试预算已用完，仍有 {len(remaining)} 条未试路由，保留冷却并 resume"
+            action = "resume"
+        elif len(cooling) == len(configured):
+            reason = f"{role} 当前候选路由全部冷却，等待最早到期后 resume"
+            action = "wait_until"
+        else:
+            reason = f"{role} 全部候选路由不可用，请检查 routes 与失败原因"
+            action = "inspect_routes"
+        raise RouteBlocked(
+            f"{reason}（已依次尝试 {len(attempted)} 条）：{summary}",
+            {"role": role, "required_model": required_model, "action": action,
+             "attempted": attempted, "remaining": remaining, "cooldowns": cooling,
+             "retry_at": min(cooling.values()) if cooling else None},
         )
     finally:
         if live_path is not None:
@@ -923,15 +1441,15 @@ def on_disk(path, obj):
     os.replace(f.name, path)
 
 
-def dispatch(job, role, instruction, material, avoid_families=None):
+def dispatch(job, role, instruction, material, avoid_families=None, required_model=None):
     """An orphaned model helper keeps its lock and publishes the same receipt."""
     import sys
 
     job.mkdir(parents=True, exist_ok=True)
     if not (job / "input.json").exists():
         payload = [role, instruction, material]
-        if avoid_families:
-            payload.append({"avoid_families": list(avoid_families)})
+        if avoid_families or required_model:
+            payload.append({"avoid_families": list(avoid_families or []), "required_model": required_model})
         on_disk(job / "input.json", payload)
     subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), str(job)],
@@ -941,6 +1459,8 @@ def dispatch(job, role, instruction, material, avoid_families=None):
     )
     result = json.loads((job / "result.json").read_text())
     if "error" in result:
+        if "recovery" in result:
+            raise RouteBlocked(result["error"], result["recovery"])
         raise ValueError(result["error"])
     return result["answer"]
 
@@ -967,6 +1487,7 @@ def run_job(job):
                         args[1],
                         args[2],
                         avoid_families=opts.get("avoid_families"),
+                        required_model=opts.get("required_model"),
                         live_path=job / "live.json",
                     )
                 }
@@ -976,6 +1497,8 @@ def run_job(job):
                         args[0], args[1], args[2], live_path=job / "live.json"
                     )
                 }
+        except RouteBlocked as exc:
+            result = {"error": str(exc)[:1200], "recovery": exc.recovery}
         except Exception as exc:
             result = {"error": str(exc)[:1200]}
         on_disk(target, result)
