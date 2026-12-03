@@ -4,6 +4,7 @@ import type { ConnectorActionResponse } from '../../shared/connector-action-cont
 import { detectImageFileSignature } from '../../shared/file-content/image-file-signature'
 import type { ConnectorResult } from '../connector-cloud/connector-cloud-request'
 import { PI_UNSHRUNK_IMAGE_LIMITS } from '../pi/rpc/prompts/rpc-prompt'
+import type { DingTalkImageDownload } from './external-conversation-types'
 
 /** The images on a request, saved where a chat's attachments live; each path is one the agent can
  *  read as an image. Never throws: an image that can't be had is left to the agent's own download. */
@@ -13,6 +14,8 @@ export type AskerImages = (request: {
   asker?: ConnectorAsker
   /** Follow-up messages carried in the same turn; their images share the turn's cap and budget. */
   later?: readonly { asker?: ConnectorAsker }[]
+  /** DingTalk inbound image download descriptors, fetched locally inside `deliverToChat`. */
+  dingtalkImages?: readonly DingTalkImageDownload[]
   /** The chat's agent, so auto-attached images stay within its own inline image limits. */
   agent?: string
   signal: AbortSignal
@@ -103,10 +106,18 @@ export async function fetchAskerImages(
   askerImages: AskerImages | undefined,
   chat: { bot?: { botId: string }; agent: string },
   conversation: { source: string; externalId: string },
-  message: { asker?: ConnectorAsker; later?: readonly { asker?: ConnectorAsker }[] },
+  message: {
+    asker?: ConnectorAsker
+    later?: readonly { asker?: ConnectorAsker }[]
+    dingtalkImages?: readonly DingTalkImageDownload[]
+  },
   signal: AbortSignal
 ): Promise<string[]> {
-  if (!chat.bot || !askerImages || (!message.asker && !message.later?.length)) {
+  if (
+    !chat.bot ||
+    !askerImages ||
+    (!message.asker && !message.later?.length && !message.dingtalkImages?.length)
+  ) {
     return []
   }
   return await askerImages({
@@ -114,6 +125,7 @@ export async function fetchAskerImages(
     conversation,
     asker: message.asker,
     later: message.later,
+    ...(message.dingtalkImages?.length ? { dingtalkImages: message.dingtalkImages } : {}),
     agent: chat.agent,
     signal
   }).catch(() => [])

@@ -199,6 +199,14 @@ import {
   ConnectorConnectStart,
   ConnectorConnectWait
 } from './bots-connector-setup-params'
+import {
+  BotDingTalkApproveSender,
+  BotDingTalkBot,
+  BotDingTalkSave,
+  BotDingTalkTest,
+  DingTalkBotCaller,
+  DingTalkPostParams
+} from './bots-dingtalk-params'
 import { BotImportDoneCard, BotImportPlanCard, BotImportSources } from './bots-import-params'
 import {
   BotItemsAdd,
@@ -1390,6 +1398,13 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.create': BotCreate,
   'bots.createOffer': BotCreateOfferRequest,
   'bots.delete': BotDelete,
+  'bots.dingtalk.approveSender': BotDingTalkApproveSender,
+  'bots.dingtalk.connect': BotDingTalkBot,
+  'bots.dingtalk.disconnect': BotDingTalkBot,
+  'bots.dingtalk.remove': BotDingTalkBot,
+  'bots.dingtalk.save': BotDingTalkSave,
+  'bots.dingtalk.state': BotDingTalkBot,
+  'bots.dingtalk.test': BotDingTalkTest,
   'bots.github.setDefaultBot': BotGitHubDefaultBot,
   'bots.github.state': null,
   'bots.github.unlink': BotGitHubUnlink,
@@ -1655,6 +1670,9 @@ export const RPC_PARAMS_BY_METHOD = {
   'dfhisEnvironment.check': null,
   'dfhisEnvironment.getConfig': null,
   'diagnostics.memory': null,
+  'dingtalk.groups': DingTalkBotCaller,
+  'dingtalk.post': DingTalkPostParams,
+  'dingtalk.status': DingTalkBotCaller,
   'emulator.attach': AttachParamsOfEmulatorParams,
   'emulator.availability': EmulatorAvailabilityParams,
   'emulator.ax': AxParams,

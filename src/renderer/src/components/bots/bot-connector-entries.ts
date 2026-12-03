@@ -3,6 +3,7 @@
 import { useMemo } from 'react'
 import { botTarget, ownBotHost } from '@/lib/bot-hosts'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
+import { useBotDingTalk, type BotDingTalkView } from '@/lib/bot-dingtalk-state'
 import { useBotGitHub } from '@/lib/bot-github-state'
 import { useBotLinear } from '@/lib/bot-linear-state'
 import { useBotSlack } from '@/lib/bot-slack-state'
@@ -18,6 +19,7 @@ import type { GoogleHostView } from './google/google-connect-client'
 import type { ComposioBotView } from './composio/composio-client'
 import { useComposioBot } from './composio/composio-client'
 import { useBotTools, type BotToolsCheck, type BotToolsView } from './bot-tool-checks'
+import { dingTalkCardFace } from './dingtalk/bot-dingtalk-card-face'
 import { gitHubCardFace } from './github/bot-github-card-face'
 import { useGoogleHost } from './google/google-connect-client'
 import { linearCardFace } from './linear/bot-linear-card-face'
@@ -33,6 +35,7 @@ export type {
 /** What the list is built from: the stores each connector's row reads. */
 export type BotConnectorSources = {
   slack: BotSlackView
+  dingtalk?: BotDingTalkView
   linear: BotLinearView
   github: BotGitHubView
   google: GoogleHostView
@@ -65,6 +68,7 @@ export function useBotConnectorInventory(
 ): BotConnectorInventory {
   const shown = bot !== null
   const slack = useBotSlack(bot)
+  const dingtalk = useBotDingTalk(bot, Boolean(bot?.dingtalk))
   const hostId = bot?.hostId ?? ownBotHost().hostId
   const linear = useBotLinear(hostId, shown)
   const github = useBotGitHub(hostId, shown)
@@ -93,16 +97,20 @@ export function useBotConnectorInventory(
       unresolved.push('app')
     }
     return {
-      entries: botConnectorEntries(bot, { slack, linear, github, google, composio, tools }, t),
+      entries: botConnectorEntries(
+        bot,
+        { slack, dingtalk, linear, github, google, composio, tools },
+        t
+      ),
       unresolved
     }
-  }, [bot, slack, linear, github, google, composio, tools, t])
+  }, [bot, slack, dingtalk, linear, github, google, composio, tools, t])
 }
 
 /** The list itself, from the bot and its sources. */
 export function botConnectorEntries(
   bot: Bot,
-  { slack, linear, github, google, composio, tools }: BotConnectorSources,
+  { slack, dingtalk, linear, github, google, composio, tools }: BotConnectorSources,
   t: Translate = translate
 ): BotConnectorEntry[] {
   return sharedBotConnectorEntries(bot, {
@@ -115,6 +123,13 @@ export function botConnectorEntries(
         updateNeeded: face.next === 'update'
       }
     },
+    ...(dingtalk
+      ? {
+          dingtalk: {
+            needsOwner: dingTalkCardFace(bot.dingtalk, dingtalk, t).needsOwner
+          }
+        }
+      : {}),
     linearNeedsOwner: (workspace) =>
       linearCardFace(workspace, linear, null).status?.tone === 'attention',
     github: {

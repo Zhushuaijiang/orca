@@ -40,6 +40,7 @@ export function connectorNames(bot: PhoneBot, hasHooks: boolean, t: Translate): 
   return [
     (botSlackApps(bot).length > 0 || botMembersFrom(bot.members, 'slack').length > 0) &&
       BOT_CONNECTOR_NAMES.slack,
+    Boolean(bot.dingtalk) && 'DingTalk',
     botLinearWorkspaces(bot).length > 0 && BOT_CONNECTOR_NAMES.linear,
     bot.github !== null && BOT_CONNECTOR_NAMES.github,
     bot.google === true && BOT_CONNECTOR_NAMES.google,
@@ -201,6 +202,17 @@ export function connectorRows(input: ConnectorRowsInput): ReactNode[] {
         )
         break
       }
+      case 'dingtalk':
+        rows.push(
+          <ListRow
+            key={entry.key}
+            leading={<MobileConnectorLogo source="dingtalk" size={ICON} />}
+            title={title}
+            subtitle={entry.appName ?? entry.clientId}
+            subtitleLines={1}
+          />
+        )
+        break
       case 'linear': {
         const { workspaceId, urlKey } = entry.linear
         rows.push(

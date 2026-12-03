@@ -1933,7 +1933,10 @@
       "soulStats": "{{lines}} lines · {{words}} words",
       "soulDoubleClickHint": "Double-click to edit",
       "soulEmpty": "No instructions yet. Double-click or select Edit to write.",
-      "teamDisabled": "Bots are turned off by your team."
+      "teamDisabled": "Bots are turned off by your team.",
+      "noDingTalkBots": "No bots on DingTalk yet",
+      "dingTalkConnectedOne": "1 bot · {{appName}}",
+      "dingTalkConnectedMany": "{{count}} bots"
     },
     "windowMaterial": {
       "description": "What shows behind translucent terminals. Requires restart.",
@@ -4460,6 +4463,7 @@
       },
       "PullRequestPage": {
         "2560588245": "Failed to request reviewer",
+        "3450247584": "Comment",
         "6ad2c1ab9c": "No files changed.",
         "filesUnavailable": "Couldn't load changed files.",
         "filesRetry": "Retry",
@@ -4646,7 +4650,6 @@
         "345b68254c": "thread",
         "50b8fb290f": "Mark viewed",
         "84fc40769a": "-L{{value0}}",
-        "3450247584": "Comment",
         "61a8c69a33": "page",
         "169a93b29a": "updated",
         "88267924d5": "{{value0}} pending",
@@ -10691,6 +10694,7 @@
           "283bebb198": "MCP configs"
         },
         "MobileEmulatorAgentControlRow": {
+          "1861982430": "Failed to load CLI status.",
           "8af7a8bc38": "Commands target the active emulator for the current worktree. Coordinates are normalized from 0..1.",
           "c7f3fe0a6e": "Common emulator commands",
           "d94ca6a623": "Enables agents to use Orca CLI commands, including mobile emulator control.",
@@ -10703,7 +10707,6 @@
           "4f2205f3b6": "Enable Orca CLI",
           "3941719a56": "Checking Orca CLI before opening skill setup.",
           "aaf62a3dd2": "Installed at",
-          "1861982430": "Failed to load CLI status.",
           "2fef055608": "Registers the Orca CLI command so agents can control the active emulator from their shell."
         },
         "MobileEmulatorExamples": {
@@ -16918,6 +16921,7 @@
             "panel": {
               "loadFailedOnMachine": "Could not load from {{machine}}: {{detail}}",
               "content": {
+                "3916814392": "behind (base commit:",
                 "755be805f6": "No comments",
                 "751f7c6e5c": "Showing first 100 comments per source",
                 "94557d68e2": "Comments",
@@ -17040,8 +17044,7 @@
                 "7c1f0a2b11": "Open",
                 "a916648574": "Open details",
                 "checksUnresolvedChip": "unresolved",
-                "0fc6f743b3": "by",
-                "3916814392": "behind (base commit:"
+                "0fc6f743b3": "by"
               },
               "empty": {
                 "state": {
@@ -19092,6 +19095,7 @@
             "continue": "Continue"
           },
           "FeatureTourPreview": {
+            "1170621527": ">",
             "f10c14dd9d": "Skip the tab-switching. Pick from your GitHub or Linear backlog and start a workspace in one click.",
             "ef8b164dd1": "review src/auth",
             "24fedd5a52": "login.spec.ts",
@@ -19120,7 +19124,6 @@
             "5d6ee181b6": "Open any workspace to return to its terminal, then split panes for tests, logs, and agents.",
             "0688842445": "GH #1799",
             "cfdfd4d6b4": "PR 2/3",
-            "1170621527": ">",
             "d54aefe09e": "LIN-329",
             "3822d8d14b": "fix/worktree-picker-truncates",
             "2a7cfc82c8": "Linked to GH #1842",
@@ -30241,7 +30244,8 @@
       "emptyNote": "Let people reach {{name}} in Slack, GitHub and Linear, and let it work in your Google and other apps.",
       "add": "Add",
       "needYou_one": "{{count}} needs you",
-      "needYou_other": "{{count}} need you"
+      "needYou_other": "{{count}} need you",
+      "dingtalk": "Chat with the bot directly from DingTalk groups and direct messages via local Stream mode."
     },
     "files": {
       "tab": "Files"
@@ -30659,7 +30663,8 @@
       "thisServer": "this server",
       "there": "there",
       "executionComputer": "the computer this agent runs on",
-      "yourComputer": "your computer"
+      "yourComputer": "your computer",
+      "reachDingTalk": "Post in DingTalk as {{name}}"
     },
     "accessRequest": {
       "toast": "{{person}} asked for access to {{name}}",
@@ -32185,7 +32190,8 @@
         "todoist": "Add, sort and complete tasks",
         "zapier": "Run actions in the apps you set up in Zapier",
         "granola": "Search meeting notes and transcripts",
-        "intercom": "Search conversations, contacts and articles"
+        "intercom": "Search conversations, contacts and articles",
+        "dingtalk": "Direct Stream messages and @mentions"
       },
       "mcp": {
         "adding": "Adding {{app}}…",
@@ -32504,7 +32510,8 @@
       "open": "Open",
       "actions": "Chat actions",
       "needsYouCount": "{{count}} needs you",
-      "hideOlder": "Hide older"
+      "hideOlder": "Hide older",
+      "kindDingtalk": "DingTalk chat"
     },
     "cloudSignIn": {
       "automationScheduledOnly": "Runs on its schedule only: its events are paused while signed out of Orca",
@@ -33060,7 +33067,98 @@
         "couldNotSignIn": "Couldn’t sign in. Try again."
       }
     },
-    "offline": "Offline"
+    "offline": "Offline",
+    "dingtalk": {
+      "name": "DingTalk",
+      "card": {
+        "removeTitle": "Remove DingTalk from {{name}}?",
+        "removeDescription": "This disconnects the local Stream client and deletes the saved Client Secret from this computer. The app in DingTalk Open Platform is not deleted.",
+        "removeConfirm": "Remove",
+        "retry": "Try again",
+        "updateCredentials": "Update credentials",
+        "connect": "Connect",
+        "howToAsk": "Mention <code>@{{name}}</code> in a DingTalk group, or send it a direct message.",
+        "editConfig": "Edit settings",
+        "ownerSetToast": "Set {{person}} as DingTalk owner.",
+        "memberApprovedToast": "Allowed {{person}} to ask {{name}}.",
+        "fileAclWarning": "OS Keychain encryption is unavailable on this host. Client Secret is stored with owner-only file permissions instead.",
+        "disconnect": "Disconnect",
+        "recentUnauthorizedHeading": "Recent unauthorized senders",
+        "recentUnauthorizedNote": "These DingTalk users messaged the bot and were silently ignored. Approve trusted people in one click.",
+        "setAsOwner": "Set as owner",
+        "allowSender": "Allow",
+        "groupAllowlistHeading": "Allowed groups",
+        "groupAllowlistConfiguredCount": "Restricted to {{count}} configured group IDs. Edit settings to change them.",
+        "noKnownGroups": "No DingTalk groups recorded yet. @mention the bot in a group and it will appear here for allowlist filtering.",
+        "allGroupsAllowed": "Currently responding in all groups where @mentioned. Check specific groups to restrict access.",
+        "onlyCheckedGroups": "Only responding in checked groups below.",
+        "subtitle": "{{appName}} · Client ID: {{clientId}} · Local Stream"
+      },
+      "setup": {
+        "anyMemberConfirmTitle": "Allow anyone in your DingTalk organization?",
+        "anyMemberConfirmDescription": "Any colleague in your DingTalk organization will be able to ask {{name}} to run tools, read files, and execute commands on this computer. Keep \"Authorized members only\" unless you explicitly trust the entire organization.",
+        "anyMemberConfirmAction": "Enable for entire organization",
+        "savedToast": "DingTalk Stream connector saved and connecting.",
+        "editTitle": "Edit DingTalk connection",
+        "title": "Connect DingTalk (Stream Mode)",
+        "subtitle": "Connects directly from this computer to DingTalk Stream. No Orca Cloud sign-in or public callback URL required.",
+        "guideTitle": "3-step DingTalk Open Platform setup",
+        "guideStep1": "Open DingTalk Open Platform → Enterprise Internal App → Create App & add Robot capability.",
+        "guideStep2": "In Robot settings, choose Stream Mode for message receiving and publish the app version.",
+        "guideStep3": "Copy Client ID (AppKey) and Client Secret (AppSecret) from Credentials & Basic Info below.",
+        "appNameLabel": "App / Robot name",
+        "clientIdLabel": "Client ID (AppKey)",
+        "clientSecretLabel": "Client Secret (AppSecret)",
+        "keepSavedSecretPlaceholder": "Leave blank to keep saved Client Secret",
+        "clientSecretPlaceholder": "Paste Client Secret",
+        "hideSecret": "Hide Client Secret",
+        "showSecret": "Show Client Secret",
+        "accessPolicyLabel": "Access policy",
+        "policyAllowlistTitle": "Authorized members only",
+        "policyAllowlistDesc": "Recommended. Strangers are silently ignored.",
+        "policyAnyMemberTitle": "Anyone in organization",
+        "policyAnyMemberDesc": "High risk: any org colleague can invoke local tools.",
+        "ownerStaffIdLabel": "Owner staffId (optional)",
+        "ownerStaffIdPlaceholder": "e.g. 0123456789",
+        "ownerStaffIdHint": "Not sure? Leave blank, message the bot once in DingTalk after connecting, and click \"Set as owner\" on the card.",
+        "groupAllowlistLabel": "Allowed group IDs (optional, one per line)",
+        "groupAllowlistPlaceholder": "Leave empty to respond in any group where @mentioned",
+        "testButton": "Test connection",
+        "saveButton": "Save & connect",
+        "clientIdPlaceholder": "dingxxxxxxxxxxxxxxxx"
+      },
+      "test": {
+        "success": "Connection verified: DingTalk Stream gateway and access token succeeded.",
+        "errorAuthFailed": "Authentication failed. Verify that Client ID (AppKey) and Client Secret (AppSecret) match your DingTalk enterprise internal app.",
+        "errorStreamNotEnabled": "Stream mode is not enabled on this DingTalk robot. Enable Stream mode under Robot settings in the DingTalk Open Platform.",
+        "errorNetwork": "Could not reach DingTalk OpenAPI. Check your network or proxy settings and try again.",
+        "errorCredentialMissing": "No saved Client Secret found for this bot. Enter the Client Secret to test.",
+        "errorInvalidInput": "Invalid credentials."
+      },
+      "status": {
+        "connecting": "Connecting…",
+        "unavailable": "Unavailable",
+        "connected": "Connected",
+        "reconnecting": "Reconnecting…",
+        "authFailed": "Auth failed",
+        "error": "Connection error",
+        "disconnected": "Disconnected"
+      },
+      "whoCanAsk": {
+        "searchPlaceholder": "Enter staffId or \"staffId Name\"",
+        "peopleHeading": "DingTalk members",
+        "noMatchTitle": "No matching member for “{{query}}”",
+        "noMatchDetail": "Type a DingTalk staffId (optionally followed by a name) to add them directly.",
+        "idleTitle": "Add by DingTalk staffId",
+        "idleDetail": "Type a staffId or \"staffId Name\" (for example: 012345 Alice), or approve recent senders on the card.",
+        "outsidersAnyMember": "Anyone in your DingTalk organization can message this bot.",
+        "outsidersAllowlist": "Unauthorized DingTalk users are silently ignored and recorded below for one-click approval.",
+        "notYet": "Connect DingTalk first to manage authorized members."
+      },
+      "offer": {
+        "connectedDetail": "Connected via local DingTalk Stream (no Orca Cloud sign-in needed)."
+      }
+    }
   },
   "plugins": {
     "blockedByTeam": "Blocked by your team.",

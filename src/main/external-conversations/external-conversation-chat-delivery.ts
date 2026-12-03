@@ -5,6 +5,7 @@ import type {
 } from '../../shared/connectors/connector-cloud-contract'
 import type { NativeChatAgent } from '../../shared/agent-launch/permissions/agent-chat-permission-support'
 import type {
+  ConnectorSource,
   ExternalConversationBot,
   ExternalConversationLink
 } from '../../shared/connectors/external-conversation-link'
@@ -48,6 +49,9 @@ export class ChatDeliveries {
   private readonly unstarted = new Map<string, { deliveryId: string; sentAt: number }[]>()
   // Each chat's told turn starts (by their start) that no turn end has followed yet, oldest first.
   private readonly openTurns = new Map<string, number[]>()
+  // In-flight connector source per session/pane so cloud resets never wipe an unlinked local delivery.
+  private readonly sessionSources = new Map<string, ConnectorSource>()
+  private readonly paneSources = new Map<string, ConnectorSource>()
   private releaseUnwatched: (() => void) | null = null
 
   constructor(
@@ -66,6 +70,51 @@ export class ChatDeliveries {
     this.delivered.clear()
     this.unstarted.clear()
     this.openTurns.clear()
+    this.sessionSources.clear()
+    this.paneSources.clear()
+  }
+
+  sourceOf(sessionId: string): ConnectorSource | undefined {
+    return this.sessionSources.get(sessionId)
+  }
+
+  sourceForPane(paneKey: string): ConnectorSource | undefined {
+    return this.paneSources.get(paneKey)
+  }
+
+  private clearSourceIfIdle(sessionId: string): void {
+    if (
+      !this.sending.has(sessionId) &&
+      !this.delivered.has(sessionId) &&
+      !this.unstarted.has(sessionId) &&
+      !this.openTurns.has(sessionId)
+    ) {
+      this.sessionSources.delete(sessionId)
+      this.paneSources.delete(chatPaneKey(sessionId))
+    }
+  }
+
+  /** Targeted clear for cloud account reset: leaves local-connector sessions untouched. */
+  clearWhere(predicate: (sessionId: string) => boolean): void {
+    for (const map of [
+      this.generations,
+      this.sending,
+      this.unstarted,
+      this.openTurns,
+      this.sessionSources
+    ]) {
+      for (const sessionId of map.keys()) {
+        if (predicate(sessionId)) {
+          map.delete(sessionId)
+          this.paneSources.delete(chatPaneKey(sessionId))
+        }
+      }
+    }
+    for (const sessionId of this.delivered) {
+      if (predicate(sessionId)) {
+        this.delivered.delete(sessionId)
+      }
+    }
   }
 
   /** Unwatched, a delivered turn keeps its thread until it ends; an end or close no watch hears still ends it. */
@@ -134,7 +183,9 @@ export class ChatDeliveries {
     } else {
       this.openTurns.delete(sessionId)
     }
-    return this.delivered.delete(sessionId) ? 'delivery' : 'local'
+    const hadDelivery = this.delivered.delete(sessionId)
+    this.clearSourceIfIdle(sessionId)
+    return hadDelivery ? 'delivery' : 'local'
   }
 
   /**
@@ -166,11 +217,14 @@ export class ChatDeliveries {
   /** A chat that already took its message elsewhere (an automation run): its turn is the conversation's. */
   adopt(key: ConversationKey, chat: LinkableChat, text: string): void {
     // Marked first, so the running turn the link joins is the conversation's.
+    this.sessionSources.set(chat.sessionId, key.source)
+    this.paneSources.set(chatPaneKey(chat.sessionId), key.source)
     this.delivered.add(chat.sessionId)
     try {
       this.link(key, chat, text)
     } catch (error) {
       this.delivered.delete(chat.sessionId)
+      this.clearSourceIfIdle(chat.sessionId)
       throw error
     }
   }
@@ -188,6 +242,8 @@ export class ChatDeliveries {
     }
   ): Promise<Delivery> {
     // A send starts the chat's agent, so the host is installed for it as any send would.
+    this.sessionSources.set(chat.sessionId, key.source)
+    this.paneSources.set(chatPaneKey(chat.sessionId), key.source)
     const generation = this.generations.get(chat.sessionId) ?? {}
     this.generations.set(chat.sessionId, generation)
     const sending = this.sending.get(chat.sessionId) ?? new Set<object>()
@@ -225,6 +281,7 @@ export class ChatDeliveries {
       if (sent) {
         this.unadmit(chat.sessionId, sent)
       }
+      this.clearSourceIfIdle(chat.sessionId)
     } else {
       // Marked first, so a turn the link joins is the delivery's.
       this.delivered.add(chat.sessionId)

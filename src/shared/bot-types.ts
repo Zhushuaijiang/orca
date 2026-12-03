@@ -24,6 +24,7 @@ export {
   BotSlackAppSchema,
   BotLinearSchema,
   BotGitHubSchema,
+  BotDingTalkSchema,
   BOT_MAX_CONNECTOR_WORKSPACES,
   BOT_MAX_SKILL_PROJECTS,
   BotItemsStaleSchema,
@@ -36,6 +37,7 @@ export {
   type BotSlackApp,
   type BotLinear,
   type BotGitHub,
+  type BotDingTalk,
   type Bot,
   type BotSlackLink,
   type BotLinearLink
@@ -166,6 +168,11 @@ export function withoutBotMember(members: readonly BotMember[], key: BotMemberKe
 /** The Linear people allowed to ask the bot in one Linear workspace. */
 export function linearMembersOf(members: readonly BotMember[], workspaceId: string): BotMember[] {
   return botMembersFrom(members, 'linear').filter((member) => member.workspaceId === workspaceId)
+}
+
+/** The DingTalk people allowed to ask the bot for one DingTalk app (`clientId`). */
+export function dingtalkMembersOf(members: readonly BotMember[], clientId: string): BotMember[] {
+  return botMembersFrom(members, 'dingtalk').filter((member) => member.workspaceId === clientId)
 }
 
 /**

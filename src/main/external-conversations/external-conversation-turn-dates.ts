@@ -130,6 +130,16 @@ export class TurnDates {
     }
   }
 
+  clearWhere(predicate: (paneKey: string) => boolean): void {
+    for (const map of [this.open, this.openers, this.ended, this.replaced]) {
+      for (const paneKey of map.keys()) {
+        if (predicate(paneKey)) {
+          map.delete(paneKey)
+        }
+      }
+    }
+  }
+
   clear(): void {
     this.open.clear()
     this.replaced.clear()

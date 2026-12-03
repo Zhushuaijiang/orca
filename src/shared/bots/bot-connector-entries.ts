@@ -49,6 +49,11 @@ type UntitledEntry<Connection, Tool extends AppTool> = { key: string; needsOwner
       /** None: its app was removed, but its Slack people remain. */ teamId?: string
       /** Its app is installed but needs Slack's update, not a sign-in. */ updateNeeded?: true
     }
+  | {
+      kind: 'dingtalk'
+      /** None: its app was removed, but its DingTalk people remain. */ clientId?: string
+      appName?: string
+    }
   | { kind: 'linear'; linear: BotLinear }
   | {
       kind: 'github'
@@ -76,6 +81,11 @@ export type BotConnectorFacts<Connection extends ComposioSignIn, Tool extends Ap
     needsOwner: boolean
     updateNeeded: boolean
   }
+  /** Optional for clients that do not inspect local DingTalk runtime status (e.g. mobile). */
+  dingtalk?: {
+    needsOwner: boolean
+    place?: string | null
+  } | null
   linearNeedsOwner: (workspace: BotLinear) => boolean
   github: {
     /** The orgs Orca is installed in where the host is linked; none until read. */
@@ -101,7 +111,14 @@ export type BotConnectorFacts<Connection extends ComposioSignIn, Tool extends Ap
 
 type ConnectorBot = Pick<
   Bot,
-  'slack' | 'slackApps' | 'linear' | 'linearWorkspaces' | 'members' | 'github' | 'google'
+  | 'slack'
+  | 'slackApps'
+  | 'linear'
+  | 'linearWorkspaces'
+  | 'members'
+  | 'github'
+  | 'google'
+  | 'dingtalk'
 >
 
 /** URL servers other than Composio's own, which is drawn as its apps. */
@@ -172,6 +189,20 @@ export function botConnectorEntries<Connection extends ComposioSignIn, Tool exte
   // People added in Slack stay listed even after the app is removed, so they can be removed too.
   if (slackApps.length === 0 && botMembersFrom(bot.members, 'slack').length > 0) {
     add({ kind: 'slack', key: 'slack', needsOwner: false }, { service: 'Slack' })
+  }
+  if (bot.dingtalk) {
+    add(
+      {
+        kind: 'dingtalk',
+        key: `dingtalk:${bot.dingtalk.clientId}`,
+        clientId: bot.dingtalk.clientId,
+        appName: bot.dingtalk.appName,
+        needsOwner: facts.dingtalk?.needsOwner ?? false
+      },
+      { service: 'DingTalk', place: facts.dingtalk?.place ?? bot.dingtalk.appName }
+    )
+  } else if (botMembersFrom(bot.members, 'dingtalk').length > 0) {
+    add({ kind: 'dingtalk', key: 'dingtalk', needsOwner: false }, { service: 'DingTalk' })
   }
   for (const workspace of botLinearWorkspaces(bot)) {
     add(

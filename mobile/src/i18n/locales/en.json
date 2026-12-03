@@ -5924,7 +5924,8 @@
       "linear": "Hand the bot issues by @mentioning or assigning it, and start automations on Linear events.",
       "github": "Hand the bot work by @mentioning it, and start automations on GitHub events.",
       "heading": "Connect a service",
-      "connect": "Connect {{service}}"
+      "connect": "Connect {{service}}",
+      "dingtalk": "Chat with the bot directly from DingTalk via local Stream mode. Set it up in Orca on your computer."
     },
     "workspaces": {
       "show": "Show {{name}}’s workspaces",
@@ -6921,7 +6922,8 @@
       "controlBriefIfAdded": "Anyone you add can act as you here.",
       "controlBriefOnHost": "They can act as you on {{computer}}.",
       "controlBriefIfAddedOnHost": "Anyone you add can act as you on {{computer}}.",
-      "yourComputer": "your computer"
+      "yourComputer": "your computer",
+      "reachDingTalk": "Post in DingTalk as {{name}}"
     },
     "accessDecide": {
       "expired": "This request was already answered or has expired.",

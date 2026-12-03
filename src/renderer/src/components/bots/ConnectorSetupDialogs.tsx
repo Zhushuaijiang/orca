@@ -27,6 +27,11 @@ const BotSlackSetupDialog = lazy(() =>
     default: module.BotSlackSetupDialog
   }))
 )
+const BotDingTalkSetupDialog = lazy(() =>
+  import('./dingtalk/BotDingTalkSetupDialog').then((module) => ({
+    default: module.BotDingTalkSetupDialog
+  }))
+)
 const GoogleAccountsDialog = lazy(() =>
   import('./google/GoogleAccountsChoice').then((module) => ({
     default: module.GoogleAccountsDialog
@@ -98,6 +103,13 @@ export function useConnectorSetup(bot: Bot): {
           bot={bot}
           open
           onOpenChange={(next) => setSetupOpen(next ? 'slack' : null)}
+        />
+      ) : null}
+      {setupOpen === 'dingtalk' ? (
+        <BotDingTalkSetupDialog
+          bot={bot}
+          open
+          onOpenChange={(next) => setSetupOpen(next ? 'dingtalk' : null)}
         />
       ) : null}
       {setupOpen === 'linear' ? (

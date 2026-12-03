@@ -226,6 +226,19 @@ export class ShownPrompts {
     }
   }
 
+  resetWhere(predicate: (paneKey: string) => boolean): void {
+    let removed = false
+    for (const [key, target] of this.conversations) {
+      if (predicate(target.paneKey)) {
+        this.conversations.delete(key)
+        removed = true
+      }
+    }
+    if (removed) {
+      this.generationValue += 1
+    }
+  }
+
   reset(): void {
     this.generationValue += 1
     this.conversations.clear()

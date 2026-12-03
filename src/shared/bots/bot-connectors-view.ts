@@ -66,6 +66,13 @@ export type LocalSignIns = {
   google?: readonly GoogleAccountView[]
   googleApp?: boolean
   googleDefault?: GoogleDefaultRead
+  dingtalk?: {
+    configured: boolean
+    connected: boolean
+    status: string
+    appName?: string
+    gap?: string
+  }
 }
 
 const OFFER_GOOGLE = '`orca bot connectors --offer google`'
@@ -140,6 +147,32 @@ function googleService(
 const SLACK_NO_APP = 'Run `orca bot connectors --offer slack` to show your owner a Connect card.'
 const SLACK_NOT_INSTALLED =
   "Your Slack app isn't installed. Ask your owner to finish its setup, or remove it, under Slack on your page in Orca."
+const DINGTALK_NO_APP =
+  'Run `orca bot connectors --offer dingtalk` to show your owner a Connect card.'
+
+function dingtalkService(
+  bot: Pick<Bot, 'dingtalk'>,
+  status?: LocalSignIns['dingtalk']
+): BotConnectorService {
+  const configured = status?.configured ?? Boolean(bot.dingtalk)
+  const connected = status?.connected === true
+  const appName = status?.appName ?? bot.dingtalk?.appName
+  const gap = connected
+    ? undefined
+    : (status?.gap ??
+      (configured
+        ? `DingTalk (${appName ?? 'local Stream'}) is ${status?.status ?? 'disconnected'}. Check its credentials or connection under DingTalk on your page in Orca.`
+        : DINGTALK_NO_APP))
+  return {
+    source: 'dingtalk',
+    tool: 'orca dingtalk',
+    actsAs: 'bot',
+    signedIn: connected,
+    ...(gap ? { gap } : {}),
+    wakes: connected,
+    ...(connected && appName ? { detail: `${appName} (local Stream)` } : {})
+  }
+}
 
 /** What Orca Cloud says a bot can act through; Slack is listed once its app is installed. */
 export type CloudSource = { source: string; approveUrl?: string }
@@ -151,7 +184,14 @@ export type CloudSource = { source: string; approveUrl?: string }
 export function botConnectorServices(
   bot: Pick<
     Bot,
-    'slack' | 'slackApps' | 'linear' | 'linearWorkspaces' | 'github' | 'google' | 'googleAccounts'
+    | 'slack'
+    | 'slackApps'
+    | 'linear'
+    | 'linearWorkspaces'
+    | 'github'
+    | 'google'
+    | 'googleAccounts'
+    | 'dingtalk'
   >,
   local: LocalSignIns,
   cloud?: readonly CloudSource[]
@@ -205,6 +245,7 @@ export function botConnectorServices(
       wakes: slack,
       ...(cloudSlack?.approveUrl ? { approveUrl: cloudSlack.approveUrl } : {})
     },
+    ...(local.dingtalk !== undefined || bot.dingtalk ? [dingtalkService(bot, local.dingtalk)] : []),
     ...(local.google
       ? [
           googleService(
@@ -232,7 +273,7 @@ function serviceLines(service: BotConnectorService, botName: string): string[] {
         ? (service.gap ?? '')
         : `${service.actsAs === 'bot' ? 'Not connected.' : 'Not signed in.'} ${service.gap ?? ''}`.trim()
   const wakes =
-    service.source === 'slack' || service.source === 'google'
+    service.source === 'slack' || service.source === 'google' || service.source === 'dingtalk'
       ? null
       : service.wakes
         ? `  Connected: Orca wakes ${botName} on @mentions and watched events here.`

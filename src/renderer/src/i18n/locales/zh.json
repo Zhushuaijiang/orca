@@ -1343,7 +1343,10 @@
       "soulEmpty": "还没有指令。双击或选择“编辑”开始撰写",
       "muteNotifications": "静音通知",
       "muteNotificationsDescription": "不再发送系统通知。未读圆点仍会显示",
-      "teamDisabled": "你的团队已关闭 Bots"
+      "teamDisabled": "你的团队已关闭 Bots",
+      "noDingTalkBots": "暂无绑定钉钉的机器人",
+      "dingTalkConnectedOne": "1 个机器人 · {{appName}}",
+      "dingTalkConnectedMany": "{{count}} 个机器人"
     },
     "automaticUpdates": {
       "title": "自动更新",
@@ -3523,6 +3526,7 @@
       },
       "PullRequestPage": {
         "2560588245": "请求评审人失败",
+        "3450247584": "评论",
         "6ad2c1ab9c": "没有更改任何文件",
         "94d95cf1f7": "检查项",
         "9e8d45700e": "对话",
@@ -3662,7 +3666,6 @@
         },
         "eb722a5a8c": "全部展开",
         "dd94111c18": "全部折叠",
-        "3450247584": "评论",
         "7c5035931a": "{{value0}} 通过",
         "791ddede19": "comment L",
         "b0e80f083d": "想要合并到",
@@ -9492,13 +9495,13 @@
           "283bebb198": "MCP 配置"
         },
         "MobileEmulatorAgentControlRow": {
+          "1861982430": "无法加载 CLI 状态。",
           "8af7a8bc38": "命令针对当前工作树的活动模拟器，坐标从 0..1 标准化",
           "c7f3fe0a6e": "常用模拟器命令",
           "d94ca6a623": "使代理能够使用 Orca CLI 命令，包括手机模拟器控制",
           "67e19ee03c": "Orca CLI 技能",
           "ff4b7e65d6": "让编码代理使用 Orca CLI 命令控制活动手机模拟器",
           "10243e70ff": "智能体手机模拟器控制",
-          "1861982430": "无法加载 CLI 状态。",
           "3d34423e88": "正在注册 Orca CLI",
           "cdeaed9e37": "在 PATH 中注册 Orca CLI。",
           "3be27641c9": "以便智能体 shell 可以运行模拟器命令。",
@@ -28611,7 +28614,8 @@
       "emptyNote": "让大家在 Slack、GitHub 和 Linear 中联系 {{name}}，并让它在你的 Google 及其他应用中工作",
       "add": "添加",
       "needYou_one": "{{count}} 个需要你",
-      "needYou_other": "{{count}} 个需要你"
+      "needYou_other": "{{count}} 个需要你",
+      "dingtalk": "通过本地 Stream 模式直接在钉钉群聊与私信中与机器人对话。"
     },
     "files": {
       "tab": "文件"
@@ -29403,7 +29407,8 @@
         "todoist": "添加、整理和完成任务",
         "zapier": "在你于 Zapier 中设置的应用里执行操作",
         "granola": "搜索会议笔记和转录",
-        "intercom": "搜索对话、联系人和文章"
+        "intercom": "搜索对话、联系人和文章",
+        "dingtalk": "本地 Stream 直连消息与 @提及"
       },
       "mcp": {
         "adding": "正在添加 {{app}}…",
@@ -29592,7 +29597,8 @@
       "open": "打开",
       "actions": "聊天操作",
       "hideOlder": "隐藏更早的",
-      "needsYouCount": "{{count}} 项需要你"
+      "needsYouCount": "{{count}} 项需要你",
+      "kindDingtalk": "钉钉对话"
     },
     "items": {
       "view": {
@@ -31119,7 +31125,8 @@
       "there": "那里",
       "executionComputer": "运行此智能体的电脑",
       "yourComputer": "你的电脑",
-      "actsAsYou": "他们会以你的身份在 {{computer}} 上操作"
+      "actsAsYou": "他们会以你的身份在 {{computer}} 上操作",
+      "reachDingTalk": "以 {{name}} 的身份在钉钉中发消息"
     },
     "import": {
       "nudgeOne": "在 {{app}} 中发现了一个 bot",
@@ -31801,6 +31808,97 @@
       "removeServer": "移除 {{server}}",
       "search": "搜索已配对的服务器",
       "tooltip": "这些服务器上的 bot 和智能体可以向 {{name}} 提问，无需每次征得你的同意"
+    },
+    "dingtalk": {
+      "name": "钉钉",
+      "card": {
+        "removeTitle": "要从 {{name}} 移除钉钉连接吗？",
+        "removeDescription": "这将断开本地 Stream 连接并删除本机保存的 Client Secret，不会删除钉钉开放平台上的应用。",
+        "removeConfirm": "移除",
+        "retry": "重试",
+        "updateCredentials": "更新凭据",
+        "connect": "连接",
+        "howToAsk": "在钉钉群聊中 <code>@{{name}}</code>，或直接给机器人发送私信。",
+        "editConfig": "编辑配置",
+        "ownerSetToast": "已将 {{person}} 设为钉钉老板。",
+        "memberApprovedToast": "已允许 {{person}} 向 {{name}} 提问。",
+        "fileAclWarning": "当前主机无法使用系统钥匙串加密，Client Secret 已降级为仅当前用户可读的文件权限保存。",
+        "disconnect": "断开连接",
+        "recentUnauthorizedHeading": "最近未授权来访",
+        "recentUnauthorizedNote": "以下钉钉用户曾向机器人发消息并被静默拦截，可一键放行信任的成员。",
+        "setAsOwner": "设为老板",
+        "allowSender": "允许提问",
+        "groupAllowlistHeading": "群白名单",
+        "groupAllowlistConfiguredCount": "当前已限制为 {{count}} 个指定群 ID，可在编辑配置中修改。",
+        "noKnownGroups": "暂未记录到钉钉群聊。在钉钉群中 @机器人后，该群会自动出现在此处供勾选过滤。",
+        "allGroupsAllowed": "当前响应所有被 @提及的群聊；勾选下方特定群聊可限制仅在选中群中响应。",
+        "onlyCheckedGroups": "当前仅在下方已勾选的群聊中响应。",
+        "subtitle": "{{appName}} · Client ID: {{clientId}} · Stream 本地直连"
+      },
+      "setup": {
+        "anyMemberConfirmTitle": "允许企业内全员向机器人提问？",
+        "anyMemberConfirmDescription": "企业内任何同事都将可以通过钉钉要求 {{name}} 在本机调用工具、读取文件并执行命令。除非明确信任全员，否则请保持「仅授权成员（推荐）」。",
+        "anyMemberConfirmAction": "确认对企业全员开放",
+        "savedToast": "钉钉 Stream 连接已保存，正在建立连接。",
+        "editTitle": "编辑钉钉连接",
+        "title": "连接钉钉（Stream 模式）",
+        "subtitle": "从本机直接连接钉钉 Stream 网关，无需登录 Orca Cloud，也无需公网回调地址。",
+        "guideTitle": "钉钉开放平台 3 步快速配置",
+        "guideStep1": "登录钉钉开放平台 → 企业内部应用 → 创建应用并添加「机器人」能力。",
+        "guideStep2": "在机器人配置中将消息接收模式选为「Stream 模式」，并发布应用版本。",
+        "guideStep3": "在「凭证与基础信息」中复制 Client ID (AppKey) 与 Client Secret (AppSecret) 填入下方。",
+        "appNameLabel": "应用 / 机器人名称",
+        "clientIdLabel": "Client ID (AppKey)",
+        "clientSecretLabel": "Client Secret (AppSecret)",
+        "keepSavedSecretPlaceholder": "留空则沿用已保存的 Client Secret",
+        "clientSecretPlaceholder": "粘贴 Client Secret",
+        "hideSecret": "隐藏 Client Secret",
+        "showSecret": "显示 Client Secret",
+        "accessPolicyLabel": "访问权限策略",
+        "policyAllowlistTitle": "仅授权成员（推荐）",
+        "policyAllowlistDesc": "默认推荐。未授权来访将被静默忽略。",
+        "policyAnyMemberTitle": "企业内全员",
+        "policyAnyMemberDesc": "高风险：企业内任何同事均可触发本机工具。",
+        "ownerStaffIdLabel": "老板 staffId（可选）",
+        "ownerStaffIdPlaceholder": "例如 0123456789",
+        "ownerStaffIdHint": "不清楚 staffId？可先留空，连接后在钉钉发一句消息，卡片会自动浮现一键「设为老板」。",
+        "groupAllowlistLabel": "群白名单 ID（可选，每行一个）",
+        "groupAllowlistPlaceholder": "留空表示响应所有被 @提及的群聊",
+        "testButton": "测试连接",
+        "saveButton": "保存并连接",
+        "clientIdPlaceholder": "例如 dingxxxxxxxxxxxxxxxx"
+      },
+      "test": {
+        "success": "连接测试通过：钉钉 Stream 网关与 Access Token 校验均成功。",
+        "errorAuthFailed": "鉴权失败，请检查 Client ID (AppKey) 与 Client Secret (AppSecret) 是否与企业内部应用一致。",
+        "errorStreamNotEnabled": "该钉钉机器人尚未开启 Stream 模式，请在钉钉开放平台机器人配置中开启并发布。",
+        "errorNetwork": "无法连接到钉钉开放平台接口，请检查本机网络或代理设置后重试。",
+        "errorCredentialMissing": "未找到已保存的 Client Secret，请重新输入后再测试。",
+        "errorInvalidInput": "凭据格式无效，请检查后重试。"
+      },
+      "status": {
+        "connecting": "连接中…",
+        "unavailable": "状态不可用",
+        "connected": "已连接",
+        "reconnecting": "重连中…",
+        "authFailed": "鉴权失败",
+        "error": "连接异常",
+        "disconnected": "已断开"
+      },
+      "whoCanAsk": {
+        "searchPlaceholder": "输入 staffId 或「staffId 姓名」",
+        "peopleHeading": "钉钉成员",
+        "noMatchTitle": "未找到匹配「{{query}}」的成员",
+        "noMatchDetail": "直接输入钉钉 staffId（可空格加姓名）即可添加到授权列表。",
+        "idleTitle": "按钉钉 staffId 添加成员",
+        "idleDetail": "输入 staffId 或「staffId 姓名」（如 012345 张三），或直接在卡片下方一键放行最近来访者。",
+        "outsidersAnyMember": "当前已对企业内全员开放，企业内任意成员均可向此机器人提问。",
+        "outsidersAllowlist": "未授权的钉钉用户会被静默忽略，并记录在卡片下方供一键放行。",
+        "notYet": "请先连接钉钉后再管理授权成员。"
+      },
+      "offer": {
+        "connectedDetail": "已通过本地钉钉 Stream 直连（无需登录 Orca Cloud）。"
+      }
     }
   },
   "speechModelUpdate": {
