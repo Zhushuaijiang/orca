@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """Zero-dependency cross-platform stdio MCP Server (`his-remote-ops`) for ToDesk hospital ops.
 
-Provides high-level, credential-isolated, OCR-backed tools so any AI agent (Claude, Codex,
-Antigravity, OpenCode, Grok, etc. on macOS or Windows) can troubleshoot hospital environments
-over ToDesk Remote Terminal in a single tool call without manually crafting PowerShell wrappers
-or reading screenshots.
+Provides high-level, credential-isolated, dual-channel (lossless clipboard / macOS QRUN +
+native OS OCR fallback) tools so any AI agent (Claude, Codex, Antigravity, OpenCode, Grok,
+etc. on macOS or Windows) can troubleshoot hospital environments over ToDesk Remote Terminal
+in a single tool call.
 
 Tools exposed:
-  1. todesk_status          Read-only ToDesk window preflight + optional hospital .md inspection
-  2. todesk_loki_query      One-shot Grafana/Loki auth + LogQL query (supports Chinese keywords)
-  3. todesk_pg_readonly     One-shot pure-Python PG v3 read-only SELECT query over ToDesk
-  4. todesk_nacos_get       One-shot Nacos namespace/config inspection (auto-masks YAML secrets)
-  5. todesk_exec_powershell Universal PowerShell 5.1 escape hatch (+ passive capture mode)
-  6. todesk_cleanup         Wipe remote `$global:*` session tokens/headers and verify LEFT=0
+  1. todesk_status            Read-only ToDesk window preflight (with AXActivationPoint) + .md inspect
+  2. todesk_loki_query        One-shot Grafana/Loki auth + LogQL query (supports Chinese keywords)
+  3. todesk_pg_readonly       One-shot read-only PG v3 query (Python 3 -> Node.js automatic fallback)
+  4. todesk_nacos_get         One-shot Nacos namespace/config inspection (auto-masks YAML secrets)
+  5. todesk_skywalking_query  One-shot SkyWalking 8.x GraphQL query (services/error traces/span detail)
+  6. todesk_fetch_file        Lossless small-file pull over clipboard (Base64 + SHA-256 + size/path guard)
+  7. todesk_exec_powershell   Universal PowerShell 5.1 escape hatch (+ passive capture + utf8_native)
+  8. todesk_cleanup           Wipe remote `$global:*` session tokens/headers and verify LEFT=0
 """
+import base64
+import hashlib
 import json
 import os
 import random
@@ -33,12 +37,36 @@ import pscheck  # noqa: E402
 import todesk_exec  # noqa: E402
 
 SERVER_NAME = 'his-remote-ops'
-SERVER_VERSION = '1.0.0'
+SERVER_VERSION = '2.0.0'
 SUPPORTED_PROTOCOLS = ('2025-06-18', '2025-03-26', '2024-11-05')
 DEFAULT_PROTOCOL = '2024-11-05'
 
 CLEANUP_TEMPLATE = os.path.join(os.path.dirname(SCRIPT_DIR), 'templates', 'cred_cleanup.ps1')
 BUILD_PG_SCRIPT = os.path.join(SCRIPT_DIR, 'build_pg_probe.py')
+
+DEFAULT_FETCH_MAX_BYTES = 262144  # 256 KB
+HARD_FETCH_MAX_BYTES = 524288     # 512 KB
+
+NATIVE_UTF8_CMD_RE = re.compile(
+    r'(?<![A-Za-z0-9_-])(?:node(?:\.exe)?|python3?(?:\.exe)?|py(?:\.exe)?|curl(?:\.exe)?)(?![A-Za-z0-9_-])',
+    re.IGNORECASE,
+)
+
+BLOCKED_FETCH_DIR_SEGMENTS = frozenset({'.ssh', '.aws', '.kube', '.gnupg'})
+BLOCKED_FETCH_EXTENSIONS = frozenset({
+    '.pem', '.key', '.p12', '.pfx', '.jks', '.keystore', '.ppk', '.kdbx', '.ovpn',
+})
+BLOCKED_FETCH_BASENAMES = frozenset({
+    'id_rsa', 'id_ed25519', 'id_ecdsa', 'id_dsa',
+    '.env', '.netrc', '_netrc', '.pgpass',
+    'credentials.json', 'secrets.json', 'secrets.yml', 'secrets.yaml',
+    'sam', 'ntds.dit', 'shadow',
+})
+
+SECRET_LINE_MASK_RE = re.compile(
+    r'(?im)^([^\r\n]*?(?:password|passwd|secret|token|access[-_]?key|private[-_]?key|'
+    r'api[-_]?key|app[-_]?secret|sm4[-_]?key|aes[-_]?key|sign[-_]?key|jwt[-_]?key)\s*[:=]\s*).*$'
+)
 
 
 def ps_ascii_string_expr(text):
@@ -80,25 +108,32 @@ def ps_ascii_string_expr(text):
     return chunks[0] if len(chunks) == 1 else '(' + ' + '.join(chunks) + ')'
 
 
+def resolve_utf8_native(script, explicit=None):
+    """Enable UTF-8 native process encoding explicitly or automatically when script invokes node/python/curl."""
+    if explicit is not None:
+        return bool(explicit)
+    return bool(NATIVE_UTF8_CMD_RE.search(script or ''))
+
+
 def collect_secrets_from_md(env_md_path):
-    secrets = []
+    secrets_list = []
     if env_md_path and os.path.isfile(os.path.expanduser(env_md_path)):
         try:
             svcs = env_runner.parse_hospital_env_md(os.path.expanduser(env_md_path))
             for v in svcs.values():
                 sec = v.get('secret', '')
                 if sec and len(sec) >= 2:
-                    secrets.append(sec)
+                    secrets_list.append(sec)
         except Exception:
             pass
-    return secrets
+    return secrets_list
 
 
-def redact_text(text, secrets):
+def redact_text(text, secrets_list):
     if not text:
         return ''
     out = text
-    for sec in secrets:
+    for sec in secrets_list:
         if sec and len(sec) >= 2:
             out = out.replace(sec, '***REDACTED***')
     out = re.sub(r'(?i)(Authorization\s*[:=]\s*(?:Basic|Bearer)\s+)[A-Za-z0-9._+/=-]{6,}', r'\1***REDACTED***', out)
@@ -106,6 +141,12 @@ def redact_text(text, secrets):
     # Scrub accidental command-not-found echo if a secret was ever pasted onto a raw prompt
     out = re.sub(r"(?m)^[^\r\n]*is not recognized as the name of a cmdlet[^\r\n]*$", '[REDACTED_CMD_NOT_FOUND_LINE]', out)
     return out
+
+
+def redact_text_lines(text, secrets_list):
+    """Apply both known-secret redaction and generic key/password line masking (for text_redact file pulls)."""
+    scrubbed = redact_text(text, secrets_list)
+    return SECRET_LINE_MASK_RE.sub(r'\1***REDACTED***', scrubbed)
 
 
 def extract_clean_ocr_block(ocr_text, run_tag=None):
@@ -165,30 +206,101 @@ def _cleanup_capture_files(files_to_remove):
                 pass
 
 
-def execute_ps_and_ocr(
+def _passive_capture_and_ocr(
+    window_title=None,
+    secrets_to_scrub=None,
+    expect_end_marker=True,
+    run_tag=None,
+    max_passive_polls=3,
+    initial_wait_ms=0,
+):
+    """Capture the current ToDesk terminal window passively (zero clicks/keystrokes) and OCR it."""
+    secrets_to_scrub = list(secrets_to_scrub or [])
+    artifact_dir = _ensure_private_capture_dir()
+    stamp = time.strftime('%Y%m%d_%H%M%S') + f'_{os.getpid()}_{random.randint(100, 999)}'
+    out_prefix = os.path.join(artifact_dir, f'passive_{stamp}')
+    created_pngs = []
+
+    try:
+        polls = 0
+        target_img = None
+        ocr = {'ok': False, 'engine': 'unknown', 'text': ''}
+        cleaned_text = ''
+        has_end = False
+
+        total_attempts = 1 + (max_passive_polls if expect_end_marker else 0)
+        for attempt in range(total_attempts):
+            wait_this = int(initial_wait_ms) if attempt == 0 else 2500
+            prefix = out_prefix if attempt == 0 else f'{out_prefix}_p{attempt}'
+            cap_cmd = [
+                sys.executable, '-I', '-X', 'utf8',
+                os.path.join(SCRIPT_DIR, 'todesk_exec.py'),
+                'capture', prefix, '--auto-window', '--wait-ms', str(max(0, wait_this)),
+            ]
+            if window_title:
+                cap_cmd.extend(['--window-title', str(window_title)])
+            cap_res = subprocess.run(
+                cap_cmd,
+                capture_output=True,
+                encoding='utf-8',
+                errors='replace',
+                timeout=max(25, (wait_this // 1000) + 20),
+            )
+            created_pngs.extend([f'{prefix}_term.png', f'{prefix}_term_big.png'])
+            if cap_res.returncode != 0:
+                if attempt == 0:
+                    err_msg = redact_text((cap_res.stderr or cap_res.stdout).strip(), secrets_to_scrub)
+                    _cleanup_capture_files(created_pngs)
+                    return {
+                        'ok': False,
+                        'stage': 'passive_capture',
+                        'transport_used': 'ocr',
+                        'error': err_msg or f'todesk_exec capture exited with code {cap_res.returncode}',
+                    }
+                break
+            p_big = f'{prefix}_term_big.png'
+            p_raw = f'{prefix}_term.png'
+            target_img = p_big if os.path.isfile(p_big) else p_raw
+            ocr = native_ocr.recognize_image(target_img)
+            cleaned_text, has_end = extract_clean_ocr_block(ocr.get('text', ''), run_tag=run_tag)
+            if attempt > 0:
+                polls = attempt
+            if not expect_end_marker or has_end:
+                break
+
+        safe_text = redact_text(cleaned_text or ocr.get('text', ''), secrets_to_scrub)
+        ocr_ok = bool(ocr.get('ok'))
+        if ocr_ok:
+            _cleanup_capture_files(created_pngs)
+        return {
+            'ok': True,
+            'transport_used': 'ocr',
+            'ocrOk': ocr_ok,
+            'ocrEngine': ocr.get('engine', 'unknown'),
+            'endMarkerSeen': has_end,
+            'passivePolls': polls,
+            'terminalText': safe_text,
+            **(({'debugScreenshotPath': target_img}) if not ocr_ok and target_img else {}),
+        }
+    except Exception:
+        _cleanup_capture_files(created_pngs)
+        raise
+
+
+def _execute_ps_ocr_only(
     ps1_content,
     secret_value=None,
     window_title=None,
     wait_ms=5000,
     activate=True,
-    extra_secrets=None,
+    secrets_to_scrub=None,
     expect_end_marker=True,
     run_tag=None,
     max_passive_polls=3,
+    utf8_native=False,
 ):
-    """Run pure-ASCII PowerShell over ToDesk, auto-poll passive captures until END marker, OCR, and purge PNGs."""
-    problems = pscheck.check_text(ps1_content.encode('utf-8'))
-    if problems:
-        return {
-            'ok': False,
-            'stage': 'pscheck',
-            'error': 'PowerShell 5.1 pre-flight check failed:\n' + '\n'.join(f'- {p}' for p in problems),
-        }
-
-    secrets_to_scrub = list(extra_secrets or [])
-    if secret_value and len(secret_value) >= 2:
-        secrets_to_scrub.append(secret_value)
-
+    """Legacy zero-config path: paste PowerShell via Cmd+V/Ctrl+V -> screenshot -> native OS OCR."""
+    secrets_to_scrub = list(secrets_to_scrub or [])
     artifact_dir = _ensure_private_capture_dir()
     stamp = time.strftime('%Y%m%d_%H%M%S') + f'_{os.getpid()}_{random.randint(100, 999)}'
     out_prefix = os.path.join(artifact_dir, f'cap_{stamp}')
@@ -206,11 +318,14 @@ def execute_ps_and_ocr(
                 os.path.join(SCRIPT_DIR, 'todesk_exec.py'),
                 'run-ps', ps1_path, out_prefix,
                 '--auto-window', '--wait-ms', str(wait_int),
+                '--transport', 'ocr',
             ]
             if activate:
                 cmd.append('--activate')
             if window_title:
                 cmd.extend(['--window-title', str(window_title)])
+            if utf8_native:
+                cmd.append('--utf8-native')
 
             env = os.environ.copy()
             if secret_value:
@@ -226,6 +341,7 @@ def execute_ps_and_ocr(
                 return {
                     'ok': False,
                     'stage': 'todesk_exec',
+                    'transport_used': 'ocr',
                     'error': err_msg or f'todesk_exec exited with code {res.returncode}',
                 }
 
@@ -259,11 +375,11 @@ def execute_ps_and_ocr(
 
         safe_text = redact_text(cleaned_text or ocr.get('text', ''), secrets_to_scrub)
         ocr_ok = bool(ocr.get('ok'))
-        # Purge PHI terminal screenshots immediately once OCR succeeds
         if ocr_ok:
             _cleanup_capture_files(created_pngs)
         return {
             'ok': True,
+            'transport_used': 'ocr',
             'ocrOk': ocr_ok,
             'ocrEngine': ocr.get('engine', 'unknown'),
             'endMarkerSeen': has_end,
@@ -276,7 +392,223 @@ def execute_ps_and_ocr(
         raise
 
 
-def build_loki_query_ps1(loki_url, loki_user, logql, minutes_ago, start_time, end_time, limit, direction, run_tag):
+def execute_ps_and_ocr(
+    ps1_content,
+    secret_value=None,
+    window_title=None,
+    wait_ms=5000,
+    activate=True,
+    extra_secrets=None,
+    expect_end_marker=True,
+    run_tag=None,
+    max_passive_polls=3,
+    transport='auto',
+    utf8_native=False,
+    max_chars=todesk_exec.DEFAULT_MAX_CHARS,
+    timeout_sec=None,
+    btn_x=todesk_exec.DEFAULT_QRUN_BTN_X,
+    btn_y=todesk_exec.DEFAULT_QRUN_BTN_Y,
+    shell='pwsh',
+):
+    """Unified dual-channel ToDesk PowerShell executor.
+
+    Transport modes:
+      - `auto` (default): Executes once via paste + clipboard marker wrapper (`also_print=True`);
+        if lossless clipboard output arrives within timeout, returns immediately with
+        `transport_used="clipboard"`; if clipboard sync is unavailable/times out, seamlessly
+        falls back to passive screenshot + native OCR without re-executing (`transport_used="ocr"`,
+        `fallback_from="clipboard"`).
+      - `clipboard`: Lossless paste + clipboard return (fails clearly on clipboard timeout).
+      - `qrun`: macOS QRUN quick-button trigger (`#TDEXEC:` + CoreGraphics click + clipboard return).
+      - `ocr`: Legacy zero-config screenshot + native OS OCR channel.
+    """
+    mode = str(transport or 'auto').strip().lower()
+    if mode not in ('auto', 'clipboard', 'qrun', 'ocr'):
+        return {
+            'ok': False,
+            'stage': 'invalid_transport',
+            'error': f'Unsupported transport {transport!r}; expected one of auto, clipboard, qrun, ocr',
+        }
+
+    if shell == 'pwsh':
+        problems = pscheck.check_text(ps1_content.encode('utf-8'))
+        if problems:
+            return {
+                'ok': False,
+                'stage': 'pscheck',
+                'error': 'PowerShell 5.1 pre-flight check failed:\n' + '\n'.join(f'- {p}' for p in problems),
+            }
+
+    secrets_to_scrub = list(extra_secrets or [])
+    if secret_value and len(secret_value) >= 2:
+        secrets_to_scrub.append(secret_value)
+
+    if mode == 'qrun' and secret_value:
+        return {
+            'ok': False,
+            'stage': 'secret_qrun_forbidden',
+            'transport_used': 'qrun',
+            'error': (
+                'SECRET_QRUN_FORBIDDEN: Passing credentials via QRUN/iex is disabled to prevent '
+                'PowerShell ScriptBlock (Event ID 4104) logging and clipboard secret residency. '
+                'Use transport="auto", "clipboard", or "ocr" (console Read-Host -AsSecureString).'
+            ),
+        }
+
+    if mode == 'ocr':
+        return _execute_ps_ocr_only(
+            ps1_content=ps1_content,
+            secret_value=secret_value,
+            window_title=window_title,
+            wait_ms=wait_ms,
+            activate=activate,
+            secrets_to_scrub=secrets_to_scrub,
+            expect_end_marker=expect_end_marker,
+            run_tag=run_tag,
+            max_passive_polls=max_passive_polls,
+            utf8_native=utf8_native,
+        )
+
+    eff_timeout = float(timeout_sec) if timeout_sec is not None else max(float(wait_ms) / 1000.0 + 4.0, 10.0)
+    if mode in ('clipboard', 'qrun'):
+        try:
+            clip_res = todesk_exec.execute_clipboard_channel(
+                command=ps1_content,
+                mode=mode,
+                shell=shell,
+                secret_value=secret_value,
+                window_title=window_title,
+                timeout_sec=eff_timeout,
+                max_chars=max_chars,
+                utf8_native=utf8_native,
+                also_print=False,
+                btn_x=btn_x,
+                btn_y=btn_y,
+                activate=activate,
+            )
+        except Exception as exc:
+            return {
+                'ok': False,
+                'stage': 'clipboard_exec',
+                'transport_used': mode,
+                'error': redact_text(f'{type(exc).__name__}: {exc}', secrets_to_scrub),
+            }
+        if not clip_res.get('ok'):
+            return {
+                'ok': False,
+                'stage': clip_res.get('stage', 'clipboard_exec'),
+                'transport_used': mode,
+                'error': redact_text(clip_res.get('error', 'Clipboard execution failed'), secrets_to_scrub),
+            }
+        safe_text = redact_text(clip_res.get('output', ''), secrets_to_scrub)
+        _, has_end = extract_clean_ocr_block(safe_text, run_tag=run_tag)
+        return {
+            'ok': True,
+            'transport_used': mode,
+            'exitCode': int(clip_res.get('exitCode', 0)),
+            'endMarkerSeen': has_end if expect_end_marker else True,
+            'terminalText': safe_text,
+        }
+
+    # mode == 'auto': single execution with clipboard + terminal tee; fall back to passive OCR on timeout
+    prev_app = todesk_exec.get_frontmost_app() if activate else ''
+    try:
+        try:
+            clip_res = todesk_exec.execute_clipboard_channel(
+                command=ps1_content,
+                mode='clipboard',
+                shell=shell,
+                secret_value=secret_value,
+                window_title=window_title,
+                timeout_sec=eff_timeout,
+                max_chars=max_chars,
+                utf8_native=utf8_native,
+                also_print=True,
+                activate=activate,
+                restore_focus=False,
+                restore_clipboard=True,
+            )
+        except ValueError as exc:
+            # If clipboard wrapper pushed a huge script past ConPTY's 7900-char limit, fall back to direct OCR run
+            if '7900' in str(exc):
+                ocr_res = _execute_ps_ocr_only(
+                    ps1_content=ps1_content,
+                    secret_value=secret_value,
+                    window_title=window_title,
+                    wait_ms=wait_ms,
+                    activate=activate,
+                    secrets_to_scrub=secrets_to_scrub,
+                    expect_end_marker=expect_end_marker,
+                    run_tag=run_tag,
+                    max_passive_polls=max_passive_polls,
+                    utf8_native=utf8_native,
+                )
+                ocr_res['fallback_from'] = 'clipboard'
+                ocr_res['fallback_reason'] = 'wrapper_size_limit'
+                return ocr_res
+            return {
+                'ok': False,
+                'stage': 'clipboard_exec',
+                'transport_used': 'clipboard',
+                'error': redact_text(f'{type(exc).__name__}: {exc}', secrets_to_scrub),
+            }
+        except Exception as exc:
+            return {
+                'ok': False,
+                'stage': 'clipboard_exec',
+                'transport_used': 'clipboard',
+                'error': redact_text(f'{type(exc).__name__}: {exc}', secrets_to_scrub),
+            }
+
+        if clip_res.get('ok'):
+            safe_text = redact_text(clip_res.get('output', ''), secrets_to_scrub)
+            _, has_end = extract_clean_ocr_block(safe_text, run_tag=run_tag)
+            return {
+                'ok': True,
+                'transport_used': 'clipboard',
+                'exitCode': int(clip_res.get('exitCode', 0)),
+                'endMarkerSeen': has_end if expect_end_marker else True,
+                'terminalText': safe_text,
+            }
+
+        if clip_res.get('stage') == 'clipboard_timeout':
+            ocr_res = _passive_capture_and_ocr(
+                window_title=window_title,
+                secrets_to_scrub=secrets_to_scrub,
+                expect_end_marker=expect_end_marker,
+                run_tag=run_tag,
+                max_passive_polls=max_passive_polls,
+                initial_wait_ms=0,
+            )
+            ocr_res['fallback_from'] = 'clipboard'
+            ocr_res['fallback_reason'] = 'clipboard_timeout'
+            return ocr_res
+
+        return {
+            'ok': False,
+            'stage': clip_res.get('stage', 'clipboard_exec'),
+            'transport_used': 'clipboard',
+            'error': redact_text(clip_res.get('error', 'Auto transport failed'), secrets_to_scrub),
+        }
+    finally:
+        if prev_app:
+            todesk_exec.restore_frontmost_app(prev_app)
+
+
+# ---------------- Probe Builders ----------------
+
+def build_loki_query_ps1(
+    loki_url,
+    loki_user,
+    logql,
+    minutes_ago,
+    start_time,
+    end_time,
+    limit,
+    direction,
+    run_tag,
+    raw_output=False,
+):
     if not re.match(r'^https?://[A-Za-z0-9._:-]+(?:/[A-Za-z0-9._/-]*)?$', loki_url):
         raise ValueError(f'Invalid Loki URL: {loki_url!r}')
     if not re.match(r'^[A-Za-z0-9._@-]+$', loki_user):
@@ -298,13 +630,16 @@ def build_loki_query_ps1(loki_url, loki_user, logql, minutes_ago, start_time, en
     $dtStart = $dtEnd.AddMinutes(-{mins})'''
 
     sort_flag = '' if direction_clean == 'FORWARD' else '-Descending'
+    max_line_len = 4000 if raw_output else 108
+    max_shown = limit_int if raw_output else 28
 
     return f'''$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$OutputEncoding = [Text.Encoding]::UTF8
 
 function W([string]$s) {{
     $clean = ($s -replace '[\\r\\n\\t]+', ' ').Trim()
-    if ($clean.Length -gt 108) {{ $clean = $clean.Substring(0, 107) + '~' }}
+    if ($clean.Length -gt {max_line_len}) {{ $clean = $clean.Substring(0, {max_line_len - 1}) + '~' }}
     Write-Output $clean
 }}
 
@@ -379,7 +714,7 @@ try {{
     W ('HITS=' + $sorted.Count)
     $shown = 0
     foreach ($it in $sorted) {{
-        if ($shown -ge 28) {{ break }}
+        if ($shown -ge {max_shown}) {{ break }}
         W $it.Line
         $shown++
     }}
@@ -394,7 +729,7 @@ W ('END ' + $runTag)
 '''
 
 
-def build_nacos_query_ps1(nacos_url, nacos_user, data_id, namespace, group, grep_pattern, run_tag):
+def build_nacos_query_ps1(nacos_url, nacos_user, data_id, namespace, group, grep_pattern, run_tag, raw_output=False):
     if not re.match(r'^https?://[A-Za-z0-9._:-]+(?:/[A-Za-z0-9._/-]*)?$', nacos_url):
         raise ValueError(f'Invalid Nacos URL: {nacos_url!r}')
     if not re.match(r'^[A-Za-z0-9._@-]+$', nacos_user):
@@ -403,13 +738,16 @@ def build_nacos_query_ps1(nacos_url, nacos_user, data_id, namespace, group, grep
     did_expr = ps_ascii_string_expr(data_id or '')
     grp_expr = ps_ascii_string_expr(group or 'DEFAULT_GROUP')
     grep_expr = ps_ascii_string_expr(grep_pattern or '')
+    max_line_len = 4000 if raw_output else 105
+    max_shown = 300 if raw_output else 28
 
     return f'''$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$OutputEncoding = [Text.Encoding]::UTF8
 
 function W([string]$s) {{
     $clean = ($s -replace '[\\r\\n\\t]+', ' ').Trim()
-    if ($clean.Length -gt 105) {{ $clean = $clean.Substring(0, 104) + '~' }}
+    if ($clean.Length -gt {max_line_len}) {{ $clean = $clean.Substring(0, {max_line_len - 1}) + '~' }}
     Write-Output $clean
 }}
 
@@ -477,7 +815,7 @@ try {{
     $grp = {grp_expr}
     $grep = {grep_expr}
     if ([string]::IsNullOrWhiteSpace($did)) {{
-        $listUri = $nacosBase + '/nacos/v1/cs/configs?dataId=&group=&tenant=' + [uri]::EscapeDataString($resolvedTenant) + '&pageNo=1&pageSize=30&search=blur&accessToken=' + [uri]::EscapeDataString($accessToken)
+        $listUri = $nacosBase + '/nacos/v1/cs/configs?dataId=&group=&tenant=' + [uri]::EscapeDataString($resolvedTenant) + '&pageNo=1&pageSize=50&search=blur&accessToken=' + [uri]::EscapeDataString($accessToken)
         $cfgList = Invoke-RestMethod -Uri $listUri -Headers $nacosHdr -Method Get -TimeoutSec 15
         $ids = @($cfgList.pageItems | ForEach-Object {{ [string]$_.dataId }}) -join ','
         W ('CONFIGS(' + [string]$cfgList.totalCount + ')=' + $ids)
@@ -489,7 +827,7 @@ try {{
         $printed = 0
         foreach ($ln in $cfgLines) {{
             if ($grep -ne '' -and $ln -notmatch $grep) {{ continue }}
-            if ($printed -ge 28) {{ break }}
+            if ($printed -ge {max_shown}) {{ break }}
             W (Mask-SecretLine $ln)
             $printed++
         }}
@@ -507,15 +845,354 @@ W ('END ' + $runTag)
 '''
 
 
+def normalize_skywalking_graphql_url(raw_url):
+    u = str(raw_url or '').strip().rstrip('/')
+    if not re.match(r'^https?://[A-Za-z0-9._:-]+(?:/[A-Za-z0-9._/-]*)?$', u):
+        raise ValueError(f'Invalid SkyWalking URL: {raw_url!r}')
+    if not u.lower().endswith('/graphql'):
+        u = u + '/graphql'
+    return u
+
+
+def build_skywalking_query_ps1(
+    skywalking_url,
+    action,
+    service_keyword='',
+    service_id='',
+    trace_id='',
+    minutes_ago=60,
+    start_time=None,
+    end_time=None,
+    limit=10,
+    run_tag='000000',
+):
+    """Build a PS 5.1 SkyWalking 8.x GraphQL probe using Invoke-WebRequest + UTF-8 RawContentStream
+    (strictly avoiding Invoke-RestMethod which throws MissingMethodException on `__type` JSON fields)."""
+    sw_url = normalize_skywalking_graphql_url(skywalking_url)
+    if action not in ('list_services', 'error_traces', 'trace_detail'):
+        raise ValueError(f'Unsupported SkyWalking action: {action!r}')
+    if action == 'trace_detail' and not str(trace_id or '').strip():
+        raise ValueError('`trace_id` is required when action is `trace_detail`')
+
+    limit_int = max(1, min(int(limit or 10), 50))
+    kw_expr = ps_ascii_string_expr(str(service_keyword or ''))
+    sid_expr = ps_ascii_string_expr(str(service_id or ''))
+    tid_expr = ps_ascii_string_expr(str(trace_id or '').strip())
+
+    if start_time and end_time:
+        if not re.match(r'^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$', start_time):
+            raise ValueError('start_time must match YYYY-MM-DD HH:MM[:SS]')
+        if not re.match(r'^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$', end_time):
+            raise ValueError('end_time must match YYYY-MM-DD HH:MM[:SS]')
+        time_block = f'''    $startStr = ([DateTime]::Parse('{start_time}')).ToString('yyyy-MM-dd HHmm')
+    $endStr = ([DateTime]::Parse('{end_time}')).ToString('yyyy-MM-dd HHmm')'''
+    else:
+        mins = max(1, min(int(minutes_ago or 60), 1440))
+        time_block = f'''    $now = Get-Date
+    $startStr = $now.AddMinutes(-{mins}).ToString('yyyy-MM-dd HHmm')
+    $endStr = $now.ToString('yyyy-MM-dd HHmm')'''
+
+    if action == 'list_services':
+        action_block = '''    $qSvcs = 'query($d: Duration!) { services: getAllServices(duration: $d) { id name } }'
+    $svcs = @((Invoke-SW $qSvcs @{ d = $dur }).data.services)
+    if ($svcKw -ne '') { $svcs = @($svcs | Where-Object { $_.name -match $svcKw }) }
+    Write-Output ('SERVICES_TOTAL=' + $svcs.Count)
+    foreach ($sv in $svcs) {
+        Write-Output ([string]$sv.id + ' | ' + [string]$sv.name)
+    }'''
+    elif action == 'error_traces':
+        action_block = f'''    $resolvedSid = $svcId
+    $resolvedName = ''
+    if ($resolvedSid -eq '' -and $svcKw -ne '') {{
+        $qSvcs = 'query($d: Duration!) {{ services: getAllServices(duration: $d) {{ id name }} }}'
+        $svcs = @((Invoke-SW $qSvcs @{{ d = $dur }}).data.services)
+        $hit = $svcs | Where-Object {{ $_.name -match $svcKw }} | Select-Object -First 1
+        if ($null -eq $hit) {{ throw ('SW_SERVICE_NOT_FOUND:' + $svcKw) }}
+        $resolvedSid = [string]$hit.id
+        $resolvedName = [string]$hit.name
+    }}
+    Write-Output ('TARGET=' + $resolvedName + ' (' + $resolvedSid + ')')
+    $cond = @{{
+        traceState = 'ERROR'
+        queryOrder = 'BY_START_TIME'
+        queryDuration = $dur
+        paging = @{{ pageNum = 1; pageSize = {limit_int}; needTotal = $true }}
+    }}
+    if ($resolvedSid -ne '') {{ $cond['serviceId'] = $resolvedSid }}
+    $qTraces = 'query($c: TraceQueryCondition) {{ queryBasicTraces(condition: $c) {{ total traces {{ endpointNames duration start isError traceIds }} }} }}'
+    $errs = (Invoke-SW $qTraces @{{ c = $cond }}).data.queryBasicTraces
+    Write-Output ('ERROR_TOTAL=' + [string]$errs.total)
+    foreach ($tr in @($errs.traces)) {{
+        $ep = (@($tr.endpointNames) -join ',')
+        $tids = (@($tr.traceIds) -join ',')
+        Write-Output ([string]$tr.duration + 'ms | ' + [string]$tr.start + ' | ' + $ep + ' | ' + $tids)
+    }}'''
+    else:
+        action_block = '''    $qDetail = 'query($traceId: ID!) { trace: queryTrace(traceId: $traceId) { spans { traceId segmentId spanId parentSpanId serviceCode startTime endTime endpointName type peer component isError layer tags { key value } logs { time data { key value } } } } }'
+    $trObj = (Invoke-SW $qDetail @{ traceId = $traceId }).data.trace
+    $spans = @($trObj.spans)
+    Write-Output ('TRACE_ID=' + $traceId + ' SPANS=' + $spans.Count)
+    foreach ($sp in $spans) {
+        $durMs = [int64]$sp.endTime - [int64]$sp.startTime
+        Write-Output ('SPAN#' + [string]$sp.spanId + ' err=' + [string]$sp.isError + ' ' + [string]$durMs + 'ms [' + [string]$sp.serviceCode + '] ' + [string]$sp.endpointName + ' peer=' + [string]$sp.peer)
+        foreach ($tg in @($sp.tags)) {
+            if ($sp.isError -or $tg.key -match '(?i)(status|error|http\\.url|db\\.statement)') {
+                Write-Output ('  TAG ' + [string]$tg.key + '=' + [string]$tg.value)
+            }
+        }
+        foreach ($lg in @($sp.logs)) {
+            foreach ($ld in @($lg.data)) {
+                $val = [string]$ld.value
+                if ($val.Length -gt 2400) { $val = $val.Substring(0, 2400) + '...[TRUNC]' }
+                Write-Output ('  LOG ' + [string]$ld.key + '=' + $val)
+            }
+        }
+    }'''
+
+    return f'''$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$OutputEncoding = [Text.Encoding]::UTF8
+
+$runTag = '{run_tag}'
+$swUrl = '{sw_url}'
+$svcKw = {kw_expr}
+$svcId = {sid_expr}
+$traceId = {tid_expr}
+
+function Invoke-SW([string]$query, $variables) {{
+    $json = (@{{ query = $query; variables = $variables }} | ConvertTo-Json -Depth 10 -Compress)
+    $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+    $resp = Invoke-WebRequest -Uri $swUrl -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes -UseBasicParsing -TimeoutSec 20
+    $raw = [Text.Encoding]::UTF8.GetString($resp.RawContentStream.ToArray())
+    $obj = ($raw | ConvertFrom-Json)
+    if ($null -ne $obj.errors -and @($obj.errors).Count -gt 0) {{
+        $errMsgs = @($obj.errors | ForEach-Object {{ [string]$_.message }}) -join '; '
+        throw ('SW_GRAPHQL_ERROR: ' + $errMsgs)
+    }}
+    return $obj
+}}
+
+Clear-Host
+try {{
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Write-Output ('BEGIN ' + $runTag + ' SW_QUERY')
+{time_block}
+    $dur = @{{ start = $startStr; end = $endStr; step = 'MINUTE' }}
+{action_block}
+}}
+catch {{
+    Write-Output ('ERR L' + $_.InvocationInfo.ScriptLineNumber + ' ' + $_.Exception.GetType().Name + ' ' + $_.Exception.Message)
+}}
+Write-Output ('END ' + $runTag)
+'''
+
+
+def validate_fetch_remote_path(remote_path):
+    """Reject empty, control-char, UNC/device, NTFS ADS (`:`), traversal (`..`), or sensitive
+    credential/private-key file paths (including Windows trailing dot/space tricks)."""
+    p = str(remote_path or '').strip()
+    if not p:
+        raise ValueError('FETCH_PATH_INVALID: remote_path is empty')
+    if any(ch in p for ch in ('\x00', '\r', '\n')):
+        raise ValueError('FETCH_PATH_INVALID: remote_path must be a single line without NUL characters')
+    if p.startswith('\\\\') or p.startswith('//'):
+        raise ValueError('FETCH_PATH_BLOCKED: UNC and Windows device paths (\\\\... / //...) are forbidden')
+
+    drive_match = re.match(r'^([A-Za-z]):(.*)$', p)
+    rest = drive_match.group(2) if drive_match else p
+    if ':' in rest:
+        raise ValueError('FETCH_PATH_BLOCKED: colon / NTFS alternate data stream (`::$DATA`) paths are forbidden')
+
+    norm = rest.replace('\\', '/')
+    segments = [seg for seg in norm.split('/') if seg]
+    if not segments:
+        raise ValueError('FETCH_PATH_INVALID: remote_path has no file name')
+
+    for seg in segments:
+        if seg == '..' or seg.rstrip(' ') == '..':
+            raise ValueError('FETCH_PATH_BLOCKED: parent directory traversal (`..`) is forbidden')
+
+    canon_segments = []
+    for seg in segments:
+        canon = seg.rstrip('. ').lower()
+        if not canon:
+            raise ValueError(f'FETCH_PATH_BLOCKED: invalid dot/space-only path segment {seg!r}')
+        canon_segments.append(canon)
+
+    for seg in canon_segments[:-1]:
+        if seg in BLOCKED_FETCH_DIR_SEGMENTS:
+            raise ValueError(f'FETCH_PATH_BLOCKED: sensitive directory segment {seg!r} is forbidden')
+
+    base = canon_segments[-1]
+    if base in BLOCKED_FETCH_BASENAMES or base.startswith('.env.'):
+        raise ValueError(f'FETCH_PATH_BLOCKED: sensitive credential/key file {base!r} is forbidden')
+    _, ext = os.path.splitext(base)
+    if ext in BLOCKED_FETCH_EXTENSIONS:
+        raise ValueError(f'FETCH_PATH_BLOCKED: sensitive private-key/keystore extension {ext!r} is forbidden')
+    return p
+
+
+def build_fetch_file_ps1(remote_path, max_bytes, run_tag):
+    clean_path = validate_fetch_remote_path(remote_path)
+    max_b = int(max_bytes)
+    if max_b < 1 or max_b > HARD_FETCH_MAX_BYTES:
+        raise ValueError(f'FETCH_MAX_BYTES_EXCEEDED: max_bytes must be between 1 and {HARD_FETCH_MAX_BYTES}')
+    path_expr = ps_ascii_string_expr(clean_path)
+
+    return f'''$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$OutputEncoding = [Text.Encoding]::UTF8
+
+$runTag = '{run_tag}'
+$p = {path_expr}
+try {{
+    Write-Output ('BEGIN ' + $runTag + ' FETCH_FILE')
+    if (-not (Test-Path -LiteralPath $p)) {{ throw 'REMOTE_FILE_NOT_FOUND' }}
+    $fi = Get-Item -LiteralPath $p -Force -ErrorAction Stop
+    if ($fi.PSIsContainer) {{ throw 'REMOTE_PATH_IS_DIRECTORY' }}
+    if (($fi.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {{ throw 'FETCH_PATH_BLOCKED:REPARSE_POINT' }}
+    $curDir = $fi.Directory
+    while ($null -ne $curDir) {{
+        if (($curDir.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {{ throw 'FETCH_PATH_BLOCKED:REPARSE_POINT_DIR' }}
+        $curDir = $curDir.Parent
+    }}
+    $full = [string]$fi.FullName
+    if ($full.StartsWith('\\\\') -or $full.StartsWith('//') -or ($full.Length -gt 2 -and $full.Substring(2).Contains(':'))) {{
+        throw 'FETCH_PATH_BLOCKED:REMOTE_UNSAFE_PATH'
+    }}
+    $relPart = if ($full.Length -ge 2 -and $full[1] -eq ':') {{ $full.Substring(2) }} else {{ $full }}
+    $segs = @($relPart -split '[\\\\/]+' | Where-Object {{ $_ -ne '' }})
+    $blkDirs = @('.ssh', '.aws', '.kube', '.gnupg')
+    $blkNames = @('id_rsa', 'id_ed25519', 'id_ecdsa', 'id_dsa', '.env', '.netrc', '_netrc', '.pgpass', 'credentials.json', 'secrets.json', 'secrets.yml', 'secrets.yaml', 'sam', 'ntds.dit', 'shadow')
+    $blkExts = @('.pem', '.key', '.p12', '.pfx', '.jks', '.keystore', '.ppk', '.kdbx', '.ovpn')
+    for ($si = 0; $si -lt $segs.Count; $si++) {{
+        $cn = $segs[$si].TrimEnd('.', ' ').ToLowerInvariant()
+        if ($cn -eq '') {{ throw 'FETCH_PATH_BLOCKED:REMOTE_EMPTY_SEG' }}
+        if ($si -lt ($segs.Count - 1)) {{
+            if ($blkDirs -contains $cn) {{ throw ('FETCH_PATH_BLOCKED:REMOTE_DIR:' + $cn) }}
+        }} else {{
+            if (($blkNames -contains $cn) -or $cn.StartsWith('.env.')) {{ throw ('FETCH_PATH_BLOCKED:REMOTE_FILE:' + $cn) }}
+            $ext = [IO.Path]::GetExtension($cn)
+            if ($blkExts -contains $ext) {{ throw ('FETCH_PATH_BLOCKED:REMOTE_EXT:' + $ext) }}
+        }}
+    }}
+    if ($fi.Length -gt {max_b}) {{ throw ('FILE_TOO_LARGE:' + $fi.Length + '>max:{max_b}') }}
+    $bytes = [IO.File]::ReadAllBytes($fi.FullName)
+    if ($bytes.Length -gt {max_b}) {{ throw ('FILE_TOO_LARGE:' + $bytes.Length + '>max:{max_b}') }}
+    $shaObj = [Security.Cryptography.SHA256]::Create()
+    try {{
+        $sha = [BitConverter]::ToString($shaObj.ComputeHash($bytes)).Replace('-', '').ToUpper()
+    }}
+    finally {{
+        $shaObj.Dispose()
+    }}
+    Write-Output ('SHA256=' + $sha)
+    Write-Output ('LEN=' + $bytes.Length)
+    Write-Output 'B64_BEGIN'
+    if ($bytes.Length -gt 0) {{
+        Write-Output ([Convert]::ToBase64String($bytes, [Base64FormattingOptions]::InsertLineBreaks))
+    }}
+    Write-Output 'B64_END'
+}}
+catch {{
+    Write-Output ('ERR=' + $_.Exception.GetType().Name + ': ' + $_.Exception.Message)
+}}
+Write-Output ('END ' + $runTag)
+'''
+
+
+def parse_and_verify_fetch_output(output_text, max_bytes):
+    """Parse `SHA256=`, `LEN=`, and `B64_BEGIN`..`B64_END` (or legacy `B64=`) from lossless
+    clipboard output, strictly verifying decoded byte count and SHA-256 digest."""
+    kv = {}
+    in_b64 = False
+    saw_b64_begin = False
+    saw_b64_end = False
+    b64_chunks = []
+
+    for line in (output_text or '').splitlines():
+        stripped = line.strip()
+        if stripped == 'B64_BEGIN':
+            in_b64 = True
+            saw_b64_begin = True
+            b64_chunks = []
+            continue
+        if stripped == 'B64_END':
+            if in_b64:
+                in_b64 = False
+                saw_b64_end = True
+            continue
+        if in_b64:
+            if stripped:
+                b64_chunks.append(''.join(stripped.split()))
+            continue
+        if '=' in line:
+            k, v = line.split('=', 1)
+            k = k.strip()
+            if k in ('SHA256', 'LEN', 'B64', 'ERR'):
+                kv[k] = v.strip()
+
+    if 'ERR' in kv:
+        raise RuntimeError(kv['ERR'])
+    if saw_b64_begin:
+        if not saw_b64_end:
+            raise ValueError('FETCH_PARSE_ERROR: truncated B64 block (missing B64_END)')
+        b64_str = ''.join(b64_chunks)
+    elif 'B64' in kv:
+        b64_str = ''.join(kv['B64'].split())
+    else:
+        raise ValueError('FETCH_PARSE_ERROR: missing B64_BEGIN/B64_END or B64 field in remote output')
+
+    if 'SHA256' not in kv or 'LEN' not in kv:
+        raise ValueError('FETCH_PARSE_ERROR: missing SHA256/LEN fields in remote output')
+
+    reported_len = int(kv['LEN'])
+    if reported_len < 0 or reported_len > int(max_bytes):
+        raise ValueError(f'FILE_TOO_LARGE: reported length {reported_len} exceeds max_bytes {max_bytes}')
+
+    raw_bytes = base64.b64decode(b64_str) if b64_str else b''
+    if len(raw_bytes) > int(max_bytes):
+        raise ValueError(f'FILE_TOO_LARGE: decoded length {len(raw_bytes)} exceeds max_bytes {max_bytes}')
+    if len(raw_bytes) != reported_len:
+        raise ValueError(f'FETCH_LEN_MISMATCH: expected {reported_len} bytes, got {len(raw_bytes)}')
+
+    local_sha = hashlib.sha256(raw_bytes).hexdigest().upper()
+    remote_sha = kv['SHA256'].upper()
+    if local_sha != remote_sha:
+        raise ValueError(f'SHA256_MISMATCH: remote={remote_sha} local={local_sha}')
+    return raw_bytes, local_sha
+
+
 # ---------------- MCP Tool Definitions (Strict OpenAI/Gemini/Claude Compatible Schemas) ----------------
+
+TRANSPORT_PROP = {
+    'type': 'string',
+    'enum': ['auto', 'clipboard', 'qrun', 'ocr'],
+    'default': 'auto',
+    'description': (
+        'Execution return channel: `auto` (default: single-shot paste + lossless clipboard return '
+        'with seamless passive OCR fallback if clipboard sync is off), `clipboard` (lossless paste + clipboard), '
+        '`qrun` (macOS QRUN bottom-bar button trigger bypassing keyboard blocking), or `ocr` (legacy screenshot OCR).'
+    ),
+}
+
+NON_QRUN_TRANSPORT_PROP = {
+    'type': 'string',
+    'enum': ['auto', 'clipboard', 'ocr'],
+    'default': 'auto',
+    'description': (
+        'Execution return channel (`auto`, `clipboard`, or `ocr`). `qrun` is disallowed for '
+        'credential-bearing probes and session cleanup (use console Read-Host / interactive parent session).'
+    ),
+}
 
 TOOLS = [
     {
         'name': 'todesk_status',
         'description': (
             'Read-only preflight check of local ToDesk Remote Terminal window readiness '
-            '(macOS/Windows) and optional redacted inspection of a hospital environment Markdown '
-            'file (`<医院环境信息>.md`). Never clicks or types.'
+            '(macOS with AXActivationPoint discrimination / Windows) and optional redacted inspection '
+            'of a hospital environment Markdown file (`<医院环境信息>.md`). Never clicks or types.'
         ),
         'inputSchema': {
             'type': 'object',
@@ -537,7 +1214,7 @@ TOOLS = [
             'One-shot hospital Grafana/Loki log query over ToDesk Remote Terminal. '
             'Reads Loki credentials from `env_md_path` in local memory (never exposed to LLM), '
             'runs `query_range` (ASCII or Chinese keywords supported), strips containerd CRI '
-            'prefixes, sorts streams chronologically, waits for completion, and returns native-OCR plain text.'
+            'prefixes, sorts streams chronologically, and returns lossless clipboard or native-OCR text.'
         ),
         'inputSchema': {
             'type': 'object',
@@ -582,16 +1259,17 @@ TOOLS = [
                     'type': 'integer',
                     'default': 5000,
                 },
+                'transport': NON_QRUN_TRANSPORT_PROP,
             },
         },
     },
     {
         'name': 'todesk_pg_readonly',
         'description': (
-            'One-shot read-only PostgreSQL query over ToDesk Remote Terminal (requires only '
-            'remote Python 3, zero psql/psycopg2 needed; supports Cleartext/MD5/SCRAM-SHA-256). '
-            'Enforces single-statement SELECT/WITH/SHOW/EXPLAIN + `BEGIN TRANSACTION READ ONLY` + '
-            '10s statement_timeout + `ROLLBACK` and returns OCR text.'
+            'One-shot read-only PostgreSQL query over ToDesk Remote Terminal (auto-selects remote '
+            'Python 3 or falls back to zero-dependency Node.js PG v3 client; zero psql/psycopg2/npm needed; '
+            'supports Trust/Cleartext/MD5/SCRAM-SHA-256). Enforces single-statement SELECT/WITH/SHOW/EXPLAIN '
+            '+ `BEGIN TRANSACTION READ ONLY` + 8s statement_timeout + `ROLLBACK`.'
         ),
         'inputSchema': {
             'type': 'object',
@@ -627,6 +1305,7 @@ TOOLS = [
                     'type': 'integer',
                     'default': 5500,
                 },
+                'transport': NON_QRUN_TRANSPORT_PROP,
             },
         },
     },
@@ -634,7 +1313,7 @@ TOOLS = [
         'name': 'todesk_nacos_get',
         'description': (
             'One-shot hospital Nacos namespace & configuration reader over ToDesk Remote Terminal. '
-            'Automatically masks password/secret/token/key lines on the remote screen before capture.'
+            'Automatically masks password/secret/token/key lines on the remote host before returning.'
         ),
         'inputSchema': {
             'type': 'object',
@@ -667,6 +1346,122 @@ TOOLS = [
                     'type': 'integer',
                     'default': 4800,
                 },
+                'transport': NON_QRUN_TRANSPORT_PROP,
+            },
+        },
+    },
+    {
+        'name': 'todesk_skywalking_query',
+        'description': (
+            'One-shot read-only SkyWalking 8.x GraphQL query over ToDesk Remote Terminal. '
+            'Supports `list_services`, `error_traces` (`queryBasicTraces(traceState: ERROR)`), and '
+            '`trace_detail` (`queryTrace(traceId)` with Span Logs & stack traces). Uses PS 5.1 '
+            '`Invoke-WebRequest -UseBasicParsing` + UTF-8 `RawContentStream` to avoid `Invoke-RestMethod` `__type` crash.'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'required': ['action'],
+            'properties': {
+                'action': {
+                    'type': 'string',
+                    'enum': ['list_services', 'error_traces', 'trace_detail'],
+                    'description': 'Query operation: `list_services`, `error_traces`, or `trace_detail`.',
+                },
+                'skywalking_url': {
+                    'type': 'string',
+                    'description': 'SkyWalking base URL or `/graphql` endpoint (e.g. `http://10.0.0.15:28080`). Optional if present in `env_md_path`.',
+                },
+                'env_md_path': {
+                    'type': 'string',
+                    'description': 'Optional hospital `.md` path to auto-resolve SkyWalking URL and scrub secrets.',
+                },
+                'service_keyword': {
+                    'type': 'string',
+                    'description': 'Optional service name regex/keyword filter (used by `list_services` and `error_traces`).',
+                },
+                'service_id': {
+                    'type': 'string',
+                    'description': 'Optional explicit SkyWalking `serviceId` (used by `error_traces`).',
+                },
+                'trace_id': {
+                    'type': 'string',
+                    'description': 'SkyWalking `traceId` (required when `action="trace_detail"`).',
+                },
+                'minutes_ago': {
+                    'type': 'integer',
+                    'default': 60,
+                    'description': 'Lookback window in minutes when `start_time`/`end_time` are omitted (default: 60).',
+                },
+                'start_time': {
+                    'type': 'string',
+                    'description': 'Optional hospital local start time `YYYY-MM-DD HH:MM:SS`.',
+                },
+                'end_time': {
+                    'type': 'string',
+                    'description': 'Optional hospital local end time `YYYY-MM-DD HH:MM:SS`.',
+                },
+                'limit': {
+                    'type': 'integer',
+                    'default': 10,
+                    'description': 'Max error traces returned for `error_traces` (default: 10, max: 50).',
+                },
+                'window_title': {
+                    'type': 'string',
+                },
+                'wait_ms': {
+                    'type': 'integer',
+                    'default': 5500,
+                },
+                'transport': TRANSPORT_PROP,
+            },
+        },
+    },
+    {
+        'name': 'todesk_fetch_file',
+        'description': (
+            'Losslessly fetch a small read-only file from the remote Windows host over ToDesk '
+            'clipboard channel (Base64 + strict local/remote SHA-256 verification). Enforces file '
+            'size cap (default 256 KB, hard cap 512 KB) and blocks credential/private-key file paths.'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'required': ['remote_path', 'local_path'],
+            'properties': {
+                'remote_path': {
+                    'type': 'string',
+                    'description': 'Remote Windows file path (e.g. `C:\\logs\\app.log` or `D:\\docs\\sample.pdf`).',
+                },
+                'local_path': {
+                    'type': 'string',
+                    'description': 'Local destination file path to save the verified bytes.',
+                },
+                'max_bytes': {
+                    'type': 'integer',
+                    'default': DEFAULT_FETCH_MAX_BYTES,
+                    'description': 'Maximum allowed file size in bytes (default: 262144 / 256 KB, hard max: 524288 / 512 KB).',
+                },
+                'text_redact': {
+                    'type': 'boolean',
+                    'default': False,
+                    'description': 'When true, treat fetched file as UTF-8 text and redact passwords/tokens before writing locally.',
+                },
+                'env_md_path': {
+                    'type': 'string',
+                    'description': 'Optional hospital `.md` path used to scrub known secrets when `text_redact=true`.',
+                },
+                'transport': {
+                    'type': 'string',
+                    'enum': ['auto', 'clipboard', 'qrun'],
+                    'default': 'auto',
+                    'description': 'Lossless clipboard trigger mode (`auto`/`clipboard` or macOS `qrun`). OCR is not permitted for file transfer.',
+                },
+                'window_title': {
+                    'type': 'string',
+                },
+                'timeout_sec': {
+                    'type': 'integer',
+                    'default': 30,
+                },
             },
         },
     },
@@ -674,8 +1469,9 @@ TOOLS = [
         'name': 'todesk_exec_powershell',
         'description': (
             'Universal escape hatch: execute a pure-ASCII Windows PowerShell 5.1 script over ToDesk '
-            '(validated by `pscheck.py`, Base64+Deflate wrapped) OR passively capture & OCR the '
-            'current terminal screen (`passive_capture_only=true` with zero clicks/keystrokes).'
+            '(validated by `pscheck.py`, Base64+Deflate wrapped, dual-channel clipboard/QRUN/OCR with '
+            'optional `utf8_native`) OR passively capture & OCR the current terminal screen '
+            '(`passive_capture_only=true` with zero clicks/keystrokes).'
         ),
         'inputSchema': {
             'type': 'object',
@@ -691,7 +1487,7 @@ TOOLS = [
                 },
                 'env_md_path': {
                     'type': 'string',
-                    'description': 'Optional hospital `.md` path used strictly to scrub any known secrets from OCR output.',
+                    'description': 'Optional hospital `.md` path used strictly to scrub any known secrets from output.',
                 },
                 'window_title': {
                     'type': 'string',
@@ -699,6 +1495,26 @@ TOOLS = [
                 'wait_ms': {
                     'type': 'integer',
                     'default': 4500,
+                },
+                'transport': TRANSPORT_PROP,
+                'utf8_native': {
+                    'type': 'boolean',
+                    'description': 'Force UTF-8 native process encoding (`[Console]::OutputEncoding` & `$OutputEncoding`). Auto-enabled when omitted if script invokes `node`/`python`/`curl`.',
+                },
+                'max_chars': {
+                    'type': 'integer',
+                    'default': todesk_exec.DEFAULT_MAX_CHARS,
+                    'description': 'Max output chars returned via lossless clipboard channel (default: 200000).',
+                },
+                'btn_x': {
+                    'type': 'number',
+                    'default': todesk_exec.DEFAULT_QRUN_BTN_X,
+                    'description': 'Optional QRUN button X offset from window left edge (default: 62).',
+                },
+                'btn_y': {
+                    'type': 'number',
+                    'default': todesk_exec.DEFAULT_QRUN_BTN_Y,
+                    'description': 'Optional QRUN button Y offset from window bottom edge (default: 16).',
                 },
             },
         },
@@ -715,6 +1531,7 @@ TOOLS = [
                 'window_title': {
                     'type': 'string',
                 },
+                'transport': NON_QRUN_TRANSPORT_PROP,
             },
         },
     },
@@ -739,10 +1556,12 @@ def handle_todesk_status(args):
     result = {
         'hostOs': 'windows' if os.name == 'nt' else sys.platform,
         'screenCaptureAccess': data.get('screenCaptureAccess'),
+        'accessibilityAccess': data.get('accessibilityAccess'),
         'screenLocked': data.get('screenLocked'),
         'frontmostApp': data.get('frontmostApp'),
         'todeskWindows': wins,
         'selectedTerminalWindow': best,
+        'supportedTransports': ['auto', 'clipboard', 'qrun', 'ocr'] if sys.platform == 'darwin' else ['auto', 'clipboard', 'ocr'],
         'ready': bool(data.get('screenCaptureAccess') and not data.get('screenLocked') and best),
     }
     if best:
@@ -774,6 +1593,7 @@ def handle_todesk_loki_query(args):
     if not lk or not lk.get('url'):
         return {'ok': False, 'error': 'No Loki/Grafana row found in env_md_path'}, True
 
+    transport = str(args.get('transport', 'auto') or 'auto')
     run_tag = time.strftime('%H%M%S') + f'{random.randint(10, 99)}'
     ps1 = build_loki_query_ps1(
         loki_url=lk['url'],
@@ -785,6 +1605,7 @@ def handle_todesk_loki_query(args):
         limit=args.get('limit', 30),
         direction=args.get('direction', 'BACKWARD'),
         run_tag=run_tag,
+        raw_output=(transport != 'ocr'),
     )
     res = execute_ps_and_ocr(
         ps1_content=ps1,
@@ -794,6 +1615,8 @@ def handle_todesk_loki_query(args):
         extra_secrets=collect_secrets_from_md(md_path),
         expect_end_marker=True,
         run_tag=run_tag,
+        transport=transport,
+        utf8_native=True,
     )
     return res, not res.get('ok', False)
 
@@ -815,6 +1638,7 @@ def handle_todesk_pg_readonly(args):
     if not queries:
         return {'ok': False, 'error': 'At least one read-only SQL query is required'}, True
 
+    transport = str(args.get('transport', 'auto') or 'auto')
     with tempfile.TemporaryDirectory() as td:
         ps1_out = os.path.join(td, 'pg_ro.ps1')
         cmd = [
@@ -826,6 +1650,8 @@ def handle_todesk_pg_readonly(args):
             '--max-rows', str(min(max(1, int(args.get('max_rows', 12))), 50)),
             '--out', ps1_out,
         ]
+        if transport != 'ocr':
+            cmd.append('--raw-output')
         for q in queries:
             cmd.extend(['--sql', str(q)])
         b_res = subprocess.run(cmd, capture_output=True, encoding='utf-8', errors='replace', timeout=15)
@@ -841,6 +1667,8 @@ def handle_todesk_pg_readonly(args):
         wait_ms=args.get('wait_ms', 5500),
         extra_secrets=collect_secrets_from_md(md_path),
         expect_end_marker=True,
+        transport=transport,
+        utf8_native=True,
     )
     return res, not res.get('ok', False)
 
@@ -854,6 +1682,7 @@ def handle_todesk_nacos_get(args):
     if not nc or not nc.get('url'):
         return {'ok': False, 'error': 'No Nacos row found in env_md_path'}, True
 
+    transport = str(args.get('transport', 'auto') or 'auto')
     run_tag = time.strftime('%H%M%S') + f'{random.randint(10, 99)}'
     ps1 = build_nacos_query_ps1(
         nacos_url=nc['url'],
@@ -863,6 +1692,7 @@ def handle_todesk_nacos_get(args):
         group=args.get('group', 'DEFAULT_GROUP'),
         grep_pattern=args.get('grep_pattern', ''),
         run_tag=run_tag,
+        raw_output=(transport != 'ocr'),
     )
     res = execute_ps_and_ocr(
         ps1_content=ps1,
@@ -872,65 +1702,196 @@ def handle_todesk_nacos_get(args):
         extra_secrets=collect_secrets_from_md(md_path),
         expect_end_marker=True,
         run_tag=run_tag,
+        transport=transport,
+        utf8_native=True,
     )
     return res, not res.get('ok', False)
 
 
+def handle_todesk_skywalking_query(args):
+    md_path = args.get('env_md_path')
+    sw_url = str(args.get('skywalking_url') or '').strip()
+    secrets_list = collect_secrets_from_md(md_path)
+    if not sw_url and md_path:
+        expanded = os.path.expanduser(md_path)
+        if not os.path.isfile(expanded):
+            return {'ok': False, 'error': f'env_md_path not found: {expanded}'}, True
+        svcs = env_runner.parse_hospital_env_md(expanded)
+        sw = svcs.get('skywalking')
+        if sw and sw.get('url'):
+            sw_url = sw['url']
+    if not sw_url:
+        return {'ok': False, 'error': 'Provide `skywalking_url` or an `env_md_path` containing a SkyWalking row'}, True
+
+    run_tag = time.strftime('%H%M%S') + f'{random.randint(10, 99)}'
+    ps1 = build_skywalking_query_ps1(
+        skywalking_url=sw_url,
+        action=args['action'],
+        service_keyword=args.get('service_keyword', ''),
+        service_id=args.get('service_id', ''),
+        trace_id=args.get('trace_id', ''),
+        minutes_ago=args.get('minutes_ago', 60),
+        start_time=args.get('start_time'),
+        end_time=args.get('end_time'),
+        limit=args.get('limit', 10),
+        run_tag=run_tag,
+    )
+    res = execute_ps_and_ocr(
+        ps1_content=ps1,
+        secret_value=None,
+        window_title=args.get('window_title'),
+        wait_ms=args.get('wait_ms', 5500),
+        extra_secrets=secrets_list,
+        expect_end_marker=True,
+        run_tag=run_tag,
+        transport=args.get('transport', 'auto'),
+        utf8_native=True,
+    )
+    return res, not res.get('ok', False)
+
+
+def handle_todesk_fetch_file(args):
+    secrets_list = collect_secrets_from_md(args.get('env_md_path'))
+    remote_path = args.get('remote_path', '')
+    local_path = os.path.expanduser(str(args.get('local_path') or '').strip())
+    if not local_path or '\x00' in local_path:
+        return {'ok': False, 'error': 'Valid `local_path` is required'}, True
+
+    raw_transport = str(args.get('transport', 'auto') or 'auto').strip().lower()
+    if raw_transport == 'ocr':
+        return {
+            'ok': False,
+            'error': 'FETCH_REQUIRES_LOSSLESS_TRANSPORT: `todesk_fetch_file` requires lossless clipboard (`clipboard` or `qrun`), not `ocr`.',
+        }, True
+    mode = 'qrun' if raw_transport == 'qrun' else 'clipboard'
+
+    max_bytes = int(args.get('max_bytes', DEFAULT_FETCH_MAX_BYTES))
+    if max_bytes < 1 or max_bytes > HARD_FETCH_MAX_BYTES:
+        return {
+            'ok': False,
+            'error': f'FETCH_MAX_BYTES_EXCEEDED: max_bytes={max_bytes} outside allowed range 1..{HARD_FETCH_MAX_BYTES}',
+        }, True
+
+    try:
+        run_tag = time.strftime('%H%M%S') + f'{random.randint(10, 99)}'
+        ps1 = build_fetch_file_ps1(remote_path=remote_path, max_bytes=max_bytes, run_tag=run_tag)
+    except Exception as exc:
+        return {'ok': False, 'error': redact_text_lines(f'{type(exc).__name__}: {exc}', secrets_list)}, True
+
+    needed_chars = max(todesk_exec.DEFAULT_MAX_CHARS, int(max_bytes * 1.45) + 4096)
+    res = execute_ps_and_ocr(
+        ps1_content=ps1,
+        secret_value=None,
+        window_title=args.get('window_title'),
+        wait_ms=5000,
+        extra_secrets=[],
+        expect_end_marker=True,
+        run_tag=run_tag,
+        transport=mode,
+        utf8_native=True,
+        max_chars=needed_chars,
+        timeout_sec=int(args.get('timeout_sec', 30)),
+    )
+    if not res.get('ok'):
+        err_res = dict(res)
+        if 'error' in err_res:
+            err_res['error'] = redact_text_lines(err_res['error'], secrets_list)
+        return err_res, True
+
+    try:
+        raw_bytes, remote_sha = parse_and_verify_fetch_output(res.get('terminalText', ''), max_bytes=max_bytes)
+    except Exception as exc:
+        return {
+            'ok': False,
+            'transport_used': res.get('transport_used', mode),
+            'error': redact_text_lines(f'{type(exc).__name__}: {exc}', secrets_list),
+        }, True
+
+    text_redact = bool(args.get('text_redact', False))
+    write_bytes = raw_bytes
+    written_sha = remote_sha
+    if text_redact:
+        decoded = raw_bytes.decode('utf-8', errors='replace')
+        scrubbed = redact_text_lines(decoded, secrets_list)
+        write_bytes = scrubbed.encode('utf-8')
+        written_sha = hashlib.sha256(write_bytes).hexdigest().upper()
+
+    parent = os.path.dirname(os.path.abspath(local_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp_path = f'{local_path}.tmp.{os.getpid()}'
+    try:
+        with open(tmp_path, 'wb') as f:
+            f.write(write_bytes)
+        os.replace(tmp_path, local_path)
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+    return {
+        'ok': True,
+        'transport_used': res.get('transport_used', mode),
+        'remotePath': remote_path,
+        'localPath': local_path,
+        'bytes': len(write_bytes),
+        'sha256': written_sha,
+        'remoteSha256': remote_sha,
+        'redacted': text_redact,
+    }, False
+
+
 def handle_todesk_exec_powershell(args):
-    secrets = collect_secrets_from_md(args.get('env_md_path'))
+    secrets_list = collect_secrets_from_md(args.get('env_md_path'))
     if args.get('passive_capture_only'):
-        artifact_dir = _ensure_private_capture_dir()
-        prefix = os.path.join(artifact_dir, f'passive_{time.strftime("%Y%m%d_%H%M%S")}_{os.getpid()}')
-        created = [f'{prefix}_term.png', f'{prefix}_term_big.png']
-        try:
-            wait_int = max(0, int(args.get('wait_ms', 0)))
-            cmd = [
-                sys.executable, '-I', '-X', 'utf8',
-                os.path.join(SCRIPT_DIR, 'todesk_exec.py'),
-                'capture', prefix, '--auto-window', '--wait-ms', str(wait_int),
-            ]
-            if args.get('window_title'):
-                cmd.extend(['--window-title', str(args['window_title'])])
-            c_res = subprocess.run(cmd, capture_output=True, encoding='utf-8', errors='replace', timeout=max(30, (wait_int // 1000) + 20))
-            if c_res.returncode != 0:
-                _cleanup_capture_files(created)
-                return {'ok': False, 'error': redact_text((c_res.stderr or c_res.stdout).strip(), secrets)}, True
-            img = f'{prefix}_term_big.png' if os.path.isfile(f'{prefix}_term_big.png') else f'{prefix}_term.png'
-            ocr = native_ocr.recognize_image(img)
-            cleaned, has_end = extract_clean_ocr_block(ocr.get('text', ''))
-            ocr_ok = bool(ocr.get('ok'))
-            if ocr_ok:
-                _cleanup_capture_files(created)
-            return {
-                'ok': True,
-                'passiveCaptureOnly': True,
-                'ocrOk': ocr_ok,
-                'ocrEngine': ocr.get('engine', 'unknown'),
-                'endMarkerSeen': has_end,
-                'terminalText': redact_text(cleaned or ocr.get('text', ''), secrets),
-                **(({'debugScreenshotPath': img}) if not ocr_ok else {}),
-            }, False
-        except Exception:
-            _cleanup_capture_files(created)
-            raise
+        res = _passive_capture_and_ocr(
+            window_title=args.get('window_title'),
+            secrets_to_scrub=secrets_list,
+            expect_end_marker=False,
+            max_passive_polls=0,
+            initial_wait_ms=max(0, int(args.get('wait_ms', 0))),
+        )
+        if res.get('ok'):
+            res['passiveCaptureOnly'] = True
+        return res, not res.get('ok', False)
 
     script = args.get('script', '')
     if not script.strip():
         return {'ok': False, 'error': '`script` is required unless `passive_capture_only=true`'}, True
 
+    explicit_utf8 = args.get('utf8_native') if 'utf8_native' in args else None
+    utf8_native = resolve_utf8_native(script, explicit=explicit_utf8)
     expect_end = ('END ' in script or 'CLEANUP_OK' in script)
     res = execute_ps_and_ocr(
         ps1_content=script,
         secret_value=None,
         window_title=args.get('window_title'),
         wait_ms=args.get('wait_ms', 4500),
-        extra_secrets=secrets,
+        extra_secrets=secrets_list,
         expect_end_marker=expect_end,
+        transport=args.get('transport', 'auto'),
+        utf8_native=utf8_native,
+        max_chars=args.get('max_chars', todesk_exec.DEFAULT_MAX_CHARS),
+        btn_x=args.get('btn_x', todesk_exec.DEFAULT_QRUN_BTN_X),
+        btn_y=args.get('btn_y', todesk_exec.DEFAULT_QRUN_BTN_Y),
     )
     return res, not res.get('ok', False)
 
 
 def handle_todesk_cleanup(args):
+    transport = str(args.get('transport', 'auto') or 'auto').strip().lower()
+    if transport == 'qrun':
+        return {
+            'ok': False,
+            'transport_used': 'qrun',
+            'error': (
+                'CLEANUP_UNSUPPORTED_TRANSPORT: `todesk_cleanup` cannot use `qrun` because QRUN runs '
+                'in an isolated child PowerShell process and cannot wipe `$global:*` variables in the '
+                'interactive parent session. Use `auto`, `clipboard`, or `ocr`.'
+            ),
+        }, True
     with open(CLEANUP_TEMPLATE, 'r', encoding='ascii') as f:
         ps1 = f.read()
     res = execute_ps_and_ocr(
@@ -940,6 +1901,7 @@ def handle_todesk_cleanup(args):
         wait_ms=2200,
         expect_end_marker=True,
         max_passive_polls=1,
+        transport=transport,
     )
     return res, not res.get('ok', False)
 
@@ -949,6 +1911,8 @@ TOOL_DISPATCH = {
     'todesk_loki_query': handle_todesk_loki_query,
     'todesk_pg_readonly': handle_todesk_pg_readonly,
     'todesk_nacos_get': handle_todesk_nacos_get,
+    'todesk_skywalking_query': handle_todesk_skywalking_query,
+    'todesk_fetch_file': handle_todesk_fetch_file,
     'todesk_exec_powershell': handle_todesk_exec_powershell,
     'todesk_cleanup': handle_todesk_cleanup,
 }
@@ -1009,10 +1973,12 @@ def handle_jsonrpc_message(msg):
             payload, is_err = handler(tool_args)
             return {'jsonrpc': '2.0', 'id': msg_id, 'result': format_tool_result(payload, is_err)}
         except Exception as exc:
+            err_secrets = collect_secrets_from_md(tool_args.get('env_md_path'))
+            safe_err = redact_text_lines(f'{type(exc).__name__}: {exc}', err_secrets)
             return {
                 'jsonrpc': '2.0',
                 'id': msg_id,
-                'result': format_tool_result({'ok': False, 'error': f'{type(exc).__name__}: {exc}'}, True),
+                'result': format_tool_result({'ok': False, 'error': safe_err}, True),
             }
 
     return {
@@ -1045,7 +2011,6 @@ def serve_stdio():
             continue
 
         use_content_length = False
-        # Header-framed mode starts with an ASCII header (`Content-Length:` or `Content-Type:`), not `{` or `[`
         if not stripped.startswith((b'{', b'[')) and b':' in stripped:
             use_content_length = True
             headers = {}
@@ -1100,7 +2065,7 @@ def run_selftest():
     loki_ps = build_loki_query_ps1(
         'http://10.0.0.10:3000/grafana',
         'admin',
-        '{app="df-sapi"} |= "胡春芳"',
+        '{app="df-sapi"} |= "测试关键字"',
         30,
         None,
         None,
@@ -1113,16 +2078,56 @@ def run_selftest():
     nacos_ps = build_nacos_query_ps1('http://10.0.0.14:8848', 'nacos', 'df-sapi.yml', 'prod', 'DEFAULT_GROUP', 'port', '12000102')
     assert pscheck.check_text(nacos_ps.encode('utf-8')) == [], 'Nacos PS1 failed pscheck'
 
-    # 2. Verify strict schema rules (no top-level `oneOf` without `type` in any tool property)
+    # 2. Verify SkyWalking 8.x probes (all 3 actions) pass pscheck.py and avoid Invoke-RestMethod
+    for sw_act, sw_kw in (
+        ('list_services', {'service_keyword': 'sapi'}),
+        ('error_traces', {'service_keyword': '门诊'}),
+        ('trace_detail', {'trace_id': '123456.789.1000'}),
+    ):
+        sw_ps = build_skywalking_query_ps1('http://10.0.0.15:28080', sw_act, run_tag='12000103', **sw_kw)
+        assert pscheck.check_text(sw_ps.encode('utf-8')) == [], f'SkyWalking {sw_act} failed pscheck'
+        assert 'Invoke-WebRequest' in sw_ps and 'Invoke-RestMethod' not in sw_ps
+
+    # 3. Verify fetch_file PS1 generation, multi-line B64 block + SHA-256 verification, and security guards
+    fetch_ps = build_fetch_file_ps1(r'C:\logs\测试.log', DEFAULT_FETCH_MAX_BYTES, '12000104')
+    assert pscheck.check_text(fetch_ps.encode('utf-8')) == [], 'Fetch file PS1 failed pscheck'
+    assert 'B64_BEGIN' in fetch_ps and 'ReparsePoint' in fetch_ps and 'Get-FileHash' not in fetch_ps
+    sample_bytes = b'hello\n\xe4\xb8\xad\xe6\x96\x87\n'
+    sample_sha = hashlib.sha256(sample_bytes).hexdigest().upper()
+    parsed_raw, parsed_sha = parse_and_verify_fetch_output(
+        f'BEGIN 12000104 FETCH_FILE\nSHA256={sample_sha}\nLEN={len(sample_bytes)}\n'
+        f'B64_BEGIN\n{base64.b64encode(sample_bytes).decode("ascii")}\nB64_END\nEND 12000104',
+        DEFAULT_FETCH_MAX_BYTES,
+    )
+    assert parsed_raw == sample_bytes and parsed_sha == sample_sha
+
+    for blocked in (
+        r'C:\Users\admin\.ssh\id_rsa',
+        r'D:\app\.env.prod',
+        r'C:\certs\server.pem.',
+        r'C:\certs\server.pem::$DATA',
+        r'\\evil-host\share\foo.txt',
+    ):
+        rejected = False
+        try:
+            validate_fetch_remote_path(blocked)
+        except ValueError:
+            rejected = True
+        assert rejected, f'Expected blocked path to fail: {blocked}'
+
+    # 4. Verify strict schema rules (no top-level `oneOf` without `type` in any tool property)
     for tool in TOOLS:
         for prop_name, prop_schema in tool['inputSchema'].get('properties', {}).items():
             assert 'type' in prop_schema and 'oneOf' not in prop_schema, f'Non-strict property {tool["name"]}.{prop_name}'
 
-    # 3. Verify secret redaction (including short secrets, accessToken=, and Basic headers)
+    # 5. Verify secret redaction & utf8_native auto-detection
     scrubbed = redact_text('pw=Ab1! url=http://x?accessToken=eyJ123 Authorization: Basic YWRtaW46MTIzNDU2Nzg=', ['Ab1!'])
     assert 'Ab1!' not in scrubbed and 'eyJ123' not in scrubbed and 'YWRtaW46MTIzNDU2Nzg=' not in scrubbed
+    assert resolve_utf8_native('node -v') is True
+    assert resolve_utf8_native('Get-Date') is False
+    assert resolve_utf8_native('node -v', explicit=False) is False
 
-    # 4. Verify PG read-only validator rejects SET / LOCK / pg_terminate_backend / multi-statement
+    # 6. Verify PG read-only validator rejects SET / LOCK / pg_terminate_backend / multi-statement
     import build_pg_probe
     for forbidden in (
         'SELECT pg_terminate_backend(123)',
@@ -1137,7 +2142,7 @@ def run_selftest():
             rejected = True
         assert rejected, f'Expected read-only guard to reject: {forbidden}'
 
-    # 5. Verify stdio JSON-RPC initialize + tools/list + todesk_status roundtrip
+    # 7. Verify stdio JSON-RPC initialize + tools/list + todesk_status roundtrip
     reqs = [
         {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2024-11-05', 'capabilities': {}, 'clientInfo': {'name': 'selftest', 'version': '1.0'}}},
         {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
@@ -1146,7 +2151,11 @@ def run_selftest():
     with tempfile.TemporaryDirectory() as td:
         md_file = os.path.join(td, 'hospital.md')
         with open(md_file, 'w', encoding='utf-8') as f:
-            f.write('| grafana地址 | `http://10.0.0.10:3000` | admin | super_secret_pw |\n| postgresql地址 | 10.0.0.11:5000 | df_zhushuju | pg_secret_pw |\n')
+            f.write(
+                '| grafana地址 | `http://10.0.0.10:3000` | admin | super_secret_pw |\n'
+                '| postgresql地址 | 10.0.0.11:5000 | df_zhushuju | pg_secret_pw |\n'
+                '| skywalking地址 | http://10.0.0.15:28080 | | |\n'
+            )
         reqs.append({
             'jsonrpc': '2.0',
             'id': 3,
@@ -1164,12 +2173,15 @@ def run_selftest():
         lines = [json.loads(ln) for ln in proc.stdout.decode('utf-8').splitlines() if ln.strip()]
         assert len(lines) == 3, f'Expected 3 responses, got {len(lines)}: {lines}'
         assert lines[0]['result']['serverInfo']['name'] == SERVER_NAME
+        tool_names = [t['name'] for t in lines[1]['result']['tools']]
+        assert 'todesk_skywalking_query' in tool_names and 'todesk_fetch_file' in tool_names
         status_text = lines[2]['result']['content'][0]['text']
         assert 'super_secret_pw' not in status_text and 'pg_secret_pw' not in status_text
         status_obj = json.loads(status_text)
         assert status_obj['hospitalServices']['loki']['hasSecret'] is True
+        assert status_obj['hospitalServices']['skywalking']['url'] == 'http://10.0.0.15:28080'
 
-    print('MCP_SERVER_SELFTEST_OK', json.dumps({'server': SERVER_NAME, 'tools': len(TOOLS)}))
+    print('MCP_SERVER_SELFTEST_OK', json.dumps({'server': SERVER_NAME, 'version': SERVER_VERSION, 'tools': len(TOOLS)}))
     return 0
 
 

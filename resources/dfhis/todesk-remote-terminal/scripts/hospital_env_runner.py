@@ -111,6 +111,13 @@ def parse_hospital_env_md(md_path):
             services['gateway'] = {
                 'url': extract_http_url(addr_raw),
             }
+        elif 'skywalking' in key_raw or '链路追踪' in key_raw or key_raw in ('sw', 'sw地址'):
+            u = extract_http_url(addr_raw)
+            services['skywalking'] = {
+                'url': u,
+                'user': user,
+                'secret': secret,
+            }
     return services
 
 
@@ -353,6 +360,7 @@ def cmd_selftest(_args):
 | 网关地址 | [http://10.0.0.17:9000](http://10.0.0.17:9000) | | |
 | postgresql地址 | 10.0.0.11:5000 | df\\_zhushuju | mock_pg_pw |
 | loki地址 | [http://10.0.0.10:3000](http://10.0.0.10:3000) | admin | mock_loki_pw |
+| skywalking地址 | [http://10.0.0.15:28080](http://10.0.0.15:28080) | | |
 """
     with tempfile.TemporaryDirectory() as td:
         md_file = os.path.join(td, 'env.md')
@@ -364,6 +372,7 @@ def cmd_selftest(_args):
         assert svcs['postgresql']['host'] == '10.0.0.11' and svcs['postgresql']['port'] == 5000
         assert svcs['postgresql']['user'] == 'df_zhushuju'
         assert svcs['gateway']['url'] == 'http://10.0.0.17:9000'
+        assert svcs['skywalking']['url'] == 'http://10.0.0.15:28080'
 
         loki_ps1 = os.path.join(td, 'loki.ps1')
         nacos_ps1 = os.path.join(td, 'nacos.ps1')
