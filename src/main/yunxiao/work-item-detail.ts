@@ -6,6 +6,7 @@ import type {
 } from '../../shared/yunxiao-types'
 import { callOfficialYunxiaoTool, getOfficialYunxiaoDefaults } from './client'
 import { normalizeYunxiaoWorkItemDescription } from './work-item-description'
+import { compactYunxiaoWorkItem } from './work-item-list'
 import {
   extractWorkItemId,
   extractWorkItemIdFromValue,
@@ -30,6 +31,17 @@ function resolveWorkItemId(workItemIdOrUrl: string): string {
   return extractWorkItemId(target) ?? target
 }
 
+function extractCompactWorkItem(parsed: unknown) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null
+  }
+  const raw =
+    'result' in parsed && parsed.result && typeof parsed.result === 'object'
+      ? parsed.result
+      : parsed
+  return compactYunxiaoWorkItem(raw)
+}
+
 export async function getYunxiaoWorkItemDetail(
   args: YunxiaoWorkItemDetailArgs
 ): Promise<YunxiaoWorkItemDetailResult> {
@@ -45,6 +57,7 @@ export async function getYunxiaoWorkItemDetail(
       120_000
     )
     const parsed = tryParseJson(result.text)
+    const workItem = extractCompactWorkItem(parsed)
     return {
       ok: true,
       workItemId: extractWorkItemIdFromValue(parsed) ?? workItemId,
@@ -54,7 +67,8 @@ export async function getYunxiaoWorkItemDetail(
           ? parsed.description
           : null
       ),
-      url: resolveWorkItemUrl(parsed, workItemId)
+      url: resolveWorkItemUrl(parsed, workItemId),
+      ...(workItem ? { workItem } : {})
     }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }

@@ -149,6 +149,40 @@ describe('getYunxiaoWorkItemDetail', () => {
       expect(detail.error).toContain('403')
     }
   })
+
+  it('includes the compacted YunxiaoWorkItem when get_work_item returns full metadata', async () => {
+    reply = () => ({
+      text: JSON.stringify({
+        id: '4169017b3c9bfb61486b741a5e',
+        serialNumber: 'DFHIS-33412',
+        subject: '补齐云效 CLI 子命令',
+        categoryId: 'Req',
+        status: { id: 'status-1', displayName: '待开发' },
+        assignedTo: { id: 'u-1', name: '张三' },
+        participants: [{ id: 'u-2', name: '李四' }],
+        sprint: { id: 'sp-1', name: 'Sprint 12' },
+        description: '详细描述'
+      })
+    })
+
+    const detail = await getYunxiaoWorkItemDetail({ workItemIdOrUrl: 'DFHIS-33412' })
+
+    expect(detail.ok).toBe(true)
+    if (detail.ok) {
+      expect(detail.workItem).toMatchObject({
+        id: '4169017b3c9bfb61486b741a5e',
+        serialNumber: 'DFHIS-33412',
+        title: '补齐云效 CLI 子命令',
+        category: 'Req',
+        statusId: 'status-1',
+        statusName: '待开发',
+        assignee: { id: 'u-1', name: '张三' },
+        participants: [{ id: 'u-2', name: '李四' }],
+        sprint: { id: 'sp-1', name: 'Sprint 12' },
+        url: 'https://devops.aliyun.com/projex/req/DFHIS-33412'
+      })
+    }
+  })
 })
 
 describe('updateYunxiaoWorkItemDescription', () => {

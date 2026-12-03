@@ -44,7 +44,14 @@ export type YunxiaoWorkItemDetailArgs = {
 }
 
 export type YunxiaoWorkItemDetailResult =
-  | { ok: true; workItemId: string; subject: string; description: string; url: string | null }
+  | {
+      ok: true
+      workItemId: string
+      subject: string
+      description: string
+      url: string | null
+      workItem?: YunxiaoWorkItem
+    }
   | { ok: false; error: string }
 
 export type YunxiaoUpdateWorkItemDescriptionArgs = {
@@ -85,17 +92,20 @@ export type YunxiaoWorkItem = {
   url: string | null
 }
 
-export type YunxiaoTodoPoolStatus =
-  | 'queued'
-  | 'needs-clarification'
-  | 'ready-to-build'
-  | 'archived'
-  | 'running'
-  | 'dispatched'
-  | 'workspace-created'
-  | 'failed'
-  | 'done'
-  | 'dismissed'
+export const YUNXIAO_TODO_POOL_STATUSES = [
+  'queued',
+  'needs-clarification',
+  'ready-to-build',
+  'archived',
+  'running',
+  'dispatched',
+  'workspace-created',
+  'failed',
+  'done',
+  'dismissed'
+] as const
+
+export type YunxiaoTodoPoolStatus = (typeof YUNXIAO_TODO_POOL_STATUSES)[number]
 
 export const DEFAULT_YUNXIAO_TODO_POOL_AUTOMATION_STATUSES = [
   'queued',
