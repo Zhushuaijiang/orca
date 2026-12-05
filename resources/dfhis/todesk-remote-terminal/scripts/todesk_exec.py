@@ -29,7 +29,9 @@ Subcommands:
 """
 import argparse
 import base64
+import contextlib
 import ctypes
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -38,11 +40,242 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zlib
 
+if os.name == 'nt':
+    import msvcrt  # pragma: no cover
+else:
+    import fcntl
+
 IS_WINDOWS = (os.name == 'nt')
 IS_MAC = (sys.platform == 'darwin')
+
+DESKTOP_OPS_LOCK_META_OFFSET = 16
+DESKTOP_OPS_LOCK_META_SLOT_LEN = 240
+_DESKTOP_LOCK_GUARD = threading.Lock()
+_DESKTOP_LOCK_STATE = {}  # norm_path -> {'depth': int, 'fd': int, 'tid': int}
+
+
+class DesktopOpsLockTimeoutError(TimeoutError):
+    """Raised when the shared `~/.cache/his-desktop-ops.lock` mutex cannot be acquired in time."""
+
+
+def get_desktop_ops_lock_path():
+    override = os.environ.get('HIS_DESKTOP_OPS_LOCK_PATH', '').strip()
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+    return os.path.join(os.path.expanduser('~'), '.cache', 'his-desktop-ops.lock')
+
+
+def _get_desktop_ops_lock_timeout_sec():
+    raw = os.environ.get('HIS_DESKTOP_OPS_LOCK_TIMEOUT_SEC', '').strip()
+    if raw:
+        try:
+            val = float(raw)
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return 30.0
+
+
+def _is_desktop_lock_inherited_from_parent():
+    raw = os.environ.get('HIS_DESKTOP_OPS_LOCK_HELD', '').strip()
+    if not raw:
+        return False
+    try:
+        return int(raw) == os.getppid()
+    except (ValueError, TypeError):
+        return False
+
+
+def _ensure_lock_header_bytes(fd):
+    try:
+        size = os.fstat(fd).st_size
+    except OSError:
+        size = 0
+    if size < DESKTOP_OPS_LOCK_META_OFFSET:
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.write(fd, b' ' * DESKTOP_OPS_LOCK_META_OFFSET)
+
+
+def _write_desktop_lock_holder_meta(fd, owner):
+    payload = json.dumps(
+        {
+            'owner': str(owner)[:48],
+            'pid': os.getpid(),
+            'ts': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        },
+        ensure_ascii=True,
+        separators=(',', ':'),
+    ).encode('ascii', errors='replace')
+    if len(payload) >= DESKTOP_OPS_LOCK_META_SLOT_LEN:
+        payload = payload[:DESKTOP_OPS_LOCK_META_SLOT_LEN - 1]
+    padded = payload.ljust(DESKTOP_OPS_LOCK_META_SLOT_LEN - 1, b' ') + b'\n'
+    try:
+        os.lseek(fd, DESKTOP_OPS_LOCK_META_OFFSET, os.SEEK_SET)
+        os.write(fd, padded)
+    except OSError:
+        pass
+
+
+def _read_desktop_lock_holder_meta(lock_path):
+    fd = None
+    try:
+        fd = os.open(lock_path, os.O_RDONLY)
+        os.lseek(fd, DESKTOP_OPS_LOCK_META_OFFSET, os.SEEK_SET)
+        raw = os.read(fd, DESKTOP_OPS_LOCK_META_SLOT_LEN).decode('ascii', errors='replace').strip()
+        if raw:
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                return {
+                    'owner': str(obj.get('owner', 'unknown'))[:48],
+                    'pid': obj.get('pid'),
+                    'ts': str(obj.get('ts', ''))[:32],
+                }
+    except Exception:
+        pass
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+    return None
+
+
+def _try_os_desktop_lock(fd):
+    if IS_WINDOWS:  # pragma: no cover
+        os.lseek(fd, 0, os.SEEK_SET)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except (BlockingIOError, OSError):
+        return False
+
+
+def _release_os_desktop_lock(fd):
+    try:
+        if IS_WINDOWS:  # pragma: no cover
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
+@contextlib.contextmanager
+def desktop_ops_lock(owner='his-remote-ops', timeout_sec=None, lock_path=None):
+    """Cross-platform, thread-safe, in-process reentrant mutex shared with `desktop-cua`.
+
+    Invariants:
+      1. Never unlinks the lock file on release (prevents POSIX inode drift).
+      2. Opens with O_CREAT | O_RDWR (never truncates).
+      3. Windows locks byte 0 only after lseek(0); holder JSON is padded at offset 16 (no ftruncate).
+      4. Skips OS lock only when inherited from direct parent (`HIS_DESKTOP_OPS_LOCK_HELD == ppid`).
+    """
+    if _is_desktop_lock_inherited_from_parent():
+        yield
+        return
+
+    path = os.path.abspath(os.path.expanduser(lock_path or get_desktop_ops_lock_path()))
+    norm_path = os.path.normcase(path)
+    timeout = _get_desktop_ops_lock_timeout_sec() if timeout_sec is None else max(0.05, float(timeout_sec))
+    tid = threading.get_ident()
+
+    with _DESKTOP_LOCK_GUARD:
+        entry = _DESKTOP_LOCK_STATE.get(norm_path)
+        if entry is not None and entry['tid'] == tid:
+            entry['depth'] += 1
+            reentered = True
+        else:
+            reentered = False
+
+    if reentered:
+        try:
+            yield
+        finally:
+            with _DESKTOP_LOCK_GUARD:
+                entry = _DESKTOP_LOCK_STATE.get(norm_path)
+                if entry is not None and entry['tid'] == tid:
+                    entry['depth'] -= 1
+                    if entry['depth'] <= 0:
+                        fd_to_close = entry['fd']
+                        del _DESKTOP_LOCK_STATE[norm_path]
+                        _release_os_desktop_lock(fd_to_close)
+                        try:
+                            os.close(fd_to_close)
+                        except OSError:
+                            pass
+        return
+
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+        if not IS_WINDOWS:
+            try:
+                os.chmod(parent, 0o700)
+            except OSError:
+                pass
+
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    if not IS_WINDOWS:
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+    acquired = False
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            with _DESKTOP_LOCK_GUARD:
+                existing = _DESKTOP_LOCK_STATE.get(norm_path)
+                if existing is not None:
+                    # Held by another thread in this process — must wait (no cross-thread penetration)
+                    pass
+                elif _try_os_desktop_lock(fd):
+                    _ensure_lock_header_bytes(fd)
+                    _write_desktop_lock_holder_meta(fd, owner)
+                    _DESKTOP_LOCK_STATE[norm_path] = {'depth': 1, 'fd': fd, 'tid': tid}
+                    acquired = True
+                    break
+            if time.monotonic() >= deadline:
+                holder = _read_desktop_lock_holder_meta(path)
+                holder_desc = json.dumps(holder, ensure_ascii=True) if holder else 'unknown'
+                raise DesktopOpsLockTimeoutError(
+                    f'DESKTOP_OPS_LOCK_TIMEOUT: Timed out after {timeout:.1f}s waiting for '
+                    f'shared desktop mutex ({path}); current holder={holder_desc}'
+                )
+            time.sleep(0.05)
+        yield
+    finally:
+        if acquired:
+            with _DESKTOP_LOCK_GUARD:
+                entry = _DESKTOP_LOCK_STATE.get(norm_path)
+                if entry is not None and entry['tid'] == tid:
+                    entry['depth'] -= 1
+                    if entry['depth'] <= 0:
+                        fd_to_close = entry['fd']
+                        del _DESKTOP_LOCK_STATE[norm_path]
+                        _release_os_desktop_lock(fd_to_close)
+                        try:
+                            os.close(fd_to_close)
+                        except OSError:
+                            pass
+        elif fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PSCHECK_PATH = os.path.join(SCRIPT_DIR, 'pscheck.py')
@@ -1387,6 +1620,47 @@ def execute_clipboard_channel(
             'error': 'QRUN mode requires macOS ToDesk; use transport="clipboard" or "auto" on Windows.',
         }
 
+    with desktop_ops_lock(owner='his-remote-ops'):
+        return _execute_clipboard_channel_locked(
+            command=command,
+            mode=mode,
+            shell=shell,
+            secret_value=secret_value,
+            secret_var=secret_var,
+            window_title=window_title,
+            window_id=window_id,
+            timeout_sec=timeout_sec,
+            max_chars=max_chars,
+            utf8_native=utf8_native,
+            also_print=also_print,
+            btn_x=btn_x,
+            btn_y=btn_y,
+            sync_delay=sync_delay,
+            activate=activate,
+            restore_focus=restore_focus,
+            restore_clipboard=restore_clipboard,
+        )
+
+
+def _execute_clipboard_channel_locked(
+    command,
+    mode='clipboard',
+    shell='pwsh',
+    secret_value=None,
+    secret_var='sec',
+    window_title=None,
+    window_id=None,
+    timeout_sec=30.0,
+    max_chars=DEFAULT_MAX_CHARS,
+    utf8_native=False,
+    also_print=False,
+    btn_x=DEFAULT_QRUN_BTN_X,
+    btn_y=DEFAULT_QRUN_BTN_Y,
+    sync_delay=DEFAULT_QRUN_SYNC_DELAY,
+    activate=True,
+    restore_focus=True,
+    restore_clipboard=True,
+):
     best, geom, _state = resolve_target_window(window_title=window_title, window_id=window_id)
     token = secrets.token_hex(6)
 
@@ -1615,7 +1889,12 @@ def cmd_qrun_setup(args):
     qrun_cmd = get_qrun_command()
     copied = False
     if args.copy:
-        set_clipboard_text(qrun_cmd)
+        try:
+            with desktop_ops_lock(owner='his-remote-ops'):
+                set_clipboard_text(qrun_cmd)
+        except DesktopOpsLockTimeoutError as exc:
+            sys.stderr.write(f'{exc}\n')
+            return 2
         copied = True
     if args.json:
         print(json.dumps({
@@ -1705,46 +1984,51 @@ def cmd_run_ps(args):
         steps.append((sec_bytes, 700))
 
     try:
-        click_x, click_y, rect_tuple, window_id = resolve_target_geometry(args, need_click=True, need_rect=True)
-    except Exception as exc:
+        with desktop_ops_lock(owner='his-remote-ops'):
+            try:
+                click_x, click_y, rect_tuple, window_id = resolve_target_geometry(args, need_click=True, need_rect=True)
+            except Exception as exc:
+                sys.stderr.write(f'{exc}\n')
+                return 2
+
+            wrapper_cmd, digest = build_ps_wrapper(payload)
+            steps.append((wrapper_cmd.encode('utf-8'), args.wait_ms))
+
+            prev_app = get_frontmost_app() if args.activate else ''
+            try:
+                rc, still_front = paste_and_enter_sequence(
+                    steps,
+                    click_x,
+                    click_y,
+                    window_id,
+                    args.activate,
+                    restore_clipboard=True,
+                    restore_cursor=True,
+                    restore_focus=False,
+                )
+                if rc != 0:
+                    return rc
+
+                if args.secret_env:
+                    print(f'SECRET_INJECTED_FROM_ENV={args.secret_env} target_var=$global:{args.secret_var}')
+                print(f'SCRIPT_SHA256={digest} WRAPPER_CHARS={len(wrapper_cmd)}')
+                if not still_front:
+                    print(
+                        'WARN_FOCUS_LOST_DURING_WAIT=true (User or another app took focus during wait! '
+                        'Execution outcome is UNKNOWN — do NOT blindly resend mutations or logins.)',
+                        file=sys.stderr,
+                    )
+
+                term_png = f'{args.output_prefix}_term.png'
+                big_png = f'{args.output_prefix}_term_big.png'
+                capture_terminal_output(rect_tuple, window_id, term_png, big_png)
+                return 0
+            finally:
+                if prev_app:
+                    restore_frontmost_app(prev_app)
+    except DesktopOpsLockTimeoutError as exc:
         sys.stderr.write(f'{exc}\n')
         return 2
-
-    wrapper_cmd, digest = build_ps_wrapper(payload)
-    steps.append((wrapper_cmd.encode('utf-8'), args.wait_ms))
-
-    prev_app = get_frontmost_app() if args.activate else ''
-    try:
-        rc, still_front = paste_and_enter_sequence(
-            steps,
-            click_x,
-            click_y,
-            window_id,
-            args.activate,
-            restore_clipboard=True,
-            restore_cursor=True,
-            restore_focus=False,
-        )
-        if rc != 0:
-            return rc
-
-        if args.secret_env:
-            print(f'SECRET_INJECTED_FROM_ENV={args.secret_env} target_var=$global:{args.secret_var}')
-        print(f'SCRIPT_SHA256={digest} WRAPPER_CHARS={len(wrapper_cmd)}')
-        if not still_front:
-            print(
-                'WARN_FOCUS_LOST_DURING_WAIT=true (User or another app took focus during wait! '
-                'Execution outcome is UNKNOWN — do NOT blindly resend mutations or logins.)',
-                file=sys.stderr,
-            )
-
-        term_png = f'{args.output_prefix}_term.png'
-        big_png = f'{args.output_prefix}_term_big.png'
-        capture_terminal_output(rect_tuple, window_id, term_png, big_png)
-        return 0
-    finally:
-        if prev_app:
-            restore_frontmost_app(prev_app)
 
 
 def cmd_run_clip(args):
@@ -1752,22 +2036,26 @@ def cmd_run_clip(args):
     if not cmd_text.strip():
         sys.stderr.write('Provide a command argument or pass --stdin.\n')
         return 2
-    res = execute_clipboard_channel(
-        command=cmd_text,
-        mode=args.mode,
-        shell=args.shell,
-        window_title=args.window_title,
-        window_id=args.window_id,
-        timeout_sec=args.timeout,
-        max_chars=args.max_chars,
-        utf8_native=args.utf8_native,
-        btn_x=args.btn_x,
-        btn_y=args.btn_y,
-        sync_delay=args.sync_delay,
-        activate=True,
-        restore_focus=not args.no_restore_focus,
-        restore_clipboard=not args.keep_clipboard,
-    )
+    try:
+        res = execute_clipboard_channel(
+            command=cmd_text,
+            mode=args.mode,
+            shell=args.shell,
+            window_title=args.window_title,
+            window_id=args.window_id,
+            timeout_sec=args.timeout,
+            max_chars=args.max_chars,
+            utf8_native=args.utf8_native,
+            btn_x=args.btn_x,
+            btn_y=args.btn_y,
+            sync_delay=args.sync_delay,
+            activate=True,
+            restore_focus=not args.no_restore_focus,
+            restore_clipboard=not args.keep_clipboard,
+        )
+    except DesktopOpsLockTimeoutError as exc:
+        sys.stderr.write(f'[todesk_exec] ERROR: {exc}\n')
+        return 2
     if not res.get('ok'):
         sys.stderr.write(f"[todesk_exec] ERROR: {res.get('error')}\n")
         return 2
@@ -1805,21 +2093,26 @@ def cmd_paste_secret(args):
         return 2
 
     try:
-        click_x, click_y, _, window_id = resolve_target_geometry(args, need_click=True, need_rect=False)
-    except Exception as exc:
+        with desktop_ops_lock(owner='his-remote-ops'):
+            try:
+                click_x, click_y, _, window_id = resolve_target_geometry(args, need_click=True, need_rect=False)
+            except Exception as exc:
+                sys.stderr.write(f'{exc}\n')
+                return 2
+
+            rc, still_front = paste_and_enter_sequence(
+                [(payload, args.wait_ms)],
+                click_x,
+                click_y,
+                window_id,
+                args.activate,
+                restore_clipboard=True,
+                restore_cursor=True,
+                restore_focus=args.activate,
+            )
+    except DesktopOpsLockTimeoutError as exc:
         sys.stderr.write(f'{exc}\n')
         return 2
-
-    rc, still_front = paste_and_enter_sequence(
-        [(payload, args.wait_ms)],
-        click_x,
-        click_y,
-        window_id,
-        args.activate,
-        restore_clipboard=True,
-        restore_cursor=True,
-        restore_focus=args.activate,
-    )
     if rc != 0:
         return rc
     print(f'SECRET_SUBMITTED_FROM_ENV={args.env_var} STILL_FRONTMOST={still_front}')

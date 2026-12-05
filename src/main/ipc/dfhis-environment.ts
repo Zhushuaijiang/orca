@@ -44,6 +44,10 @@ import {
   checkHisRemoteOpsMcpPrerequisite,
   ensureHisRemoteOpsMcpInstalled
 } from '../dfhis-environment/his-remote-ops-mcp'
+import {
+  checkDesktopCuaMcpPrerequisite,
+  ensureDesktopCuaMcpInstalled
+} from '../dfhis-environment/desktop-cua-mcp'
 import { describeYgtCompanyEnvironmentStatus } from '../dfhis-environment/ygt-company-environment'
 import { startSkillContributionScheduler } from '../skill-contributions/scheduler'
 
@@ -73,13 +77,23 @@ function refreshDfHisWorkflowPackInBackground(): void {
         error instanceof Error ? error.message : String(error)
       )
     }
-    await ensureHisRemoteOpsMcpInstalled()
-  })().catch((error: unknown) => {
-    console.warn(
-      '[dfhis] HIS remote ops MCP auto-refresh failed:',
-      error instanceof Error ? error.message : String(error)
-    )
-  })
+    try {
+      await ensureHisRemoteOpsMcpInstalled()
+    } catch (error: unknown) {
+      console.warn(
+        '[dfhis] HIS remote ops MCP auto-refresh failed:',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+    try {
+      await ensureDesktopCuaMcpInstalled()
+    } catch (error: unknown) {
+      console.warn(
+        '[dfhis] Desktop CUA MCP auto-refresh failed:',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  })()
 }
 
 async function checkGitLabPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
@@ -125,6 +139,7 @@ async function checkGitLabPrerequisite(): Promise<DfHisEnvironmentPrerequisiteRe
 export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResult> {
   await ensureDfHisWorkflowPackInstalled()
   await ensureHisRemoteOpsMcpInstalled()
+  await ensureDesktopCuaMcpInstalled()
   const [
     git,
     python,
@@ -132,6 +147,7 @@ export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResu
     yunxiaoMcpTools,
     hisMcpTools,
     hisRemoteOpsMcp,
+    desktopCuaMcp,
     dfhisWorkflowPack,
     hisCodeRoot,
     hisWorkflowCatalog,
@@ -144,6 +160,7 @@ export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResu
     checkYunxiaoMcpToolsPrerequisite(),
     checkHisMcpToolsPrerequisite(),
     checkHisRemoteOpsMcpPrerequisite(),
+    checkDesktopCuaMcpPrerequisite(),
     checkDfHisWorkflowPackPrerequisites(),
     checkHisCodeRootPrerequisite(),
     checkHisWorkflowCatalogPrerequisite(),
@@ -161,6 +178,7 @@ export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResu
       yunxiaoMcpTools,
       hisMcpTools,
       hisRemoteOpsMcp,
+      desktopCuaMcp,
       ...dfhisWorkflowPack,
       ...(magicApiSkillPack ? [magicApiSkillPack] : []),
       hisCodeRoot,
@@ -202,6 +220,7 @@ export async function installDfHisEnvironment(
     await installGitLabAccess(config),
     ...(await pullAndEnsureDfHisWorkflowPack(config.dfhisSkillPackUrl)),
     ...(await ensureHisRemoteOpsMcpInstalled()),
+    ...(await ensureDesktopCuaMcpInstalled()),
     ...(await pullAndEnsureMagicApiSkillPack(config.magicApiSkillPackUrl)),
     describeYgtCompanyEnvironmentStatus(),
     await ensureArchiveWorkspace(config)

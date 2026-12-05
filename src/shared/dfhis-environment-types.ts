@@ -21,6 +21,7 @@ export type DfHisEnvironmentPrerequisiteId =
   | 'yunxiao-mcp-tools'
   | 'his-mcp-tools'
   | 'his-remote-ops-mcp'
+  | 'desktop-cua-mcp'
   | DfHisMagicApiSkillPackPrerequisiteId
   | DfHisWorkflowPackPrerequisiteId
   | 'his-code-root'

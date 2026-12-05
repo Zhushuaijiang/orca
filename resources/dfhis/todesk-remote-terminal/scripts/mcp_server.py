@@ -213,6 +213,7 @@ def _passive_capture_and_ocr(
     run_tag=None,
     max_passive_polls=3,
     initial_wait_ms=0,
+    lock_held_by_parent=False,
 ):
     """Capture the current ToDesk terminal window passively (zero clicks/keystrokes) and OCR it."""
     secrets_to_scrub = list(secrets_to_scrub or [])
@@ -239,8 +240,12 @@ def _passive_capture_and_ocr(
             ]
             if window_title:
                 cap_cmd.extend(['--window-title', str(window_title)])
+            cap_env = os.environ.copy()
+            if lock_held_by_parent:
+                cap_env['HIS_DESKTOP_OPS_LOCK_HELD'] = str(os.getpid())
             cap_res = subprocess.run(
                 cap_cmd,
+                env=cap_env,
                 capture_output=True,
                 encoding='utf-8',
                 errors='replace',
@@ -328,6 +333,7 @@ def _execute_ps_ocr_only(
                 cmd.append('--utf8-native')
 
             env = os.environ.copy()
+            env['HIS_DESKTOP_OPS_LOCK_HELD'] = str(os.getpid())
             if secret_value:
                 env['_DFHIS_MCP_SEC'] = secret_value
                 cmd.extend(['--secret-env', '_DFHIS_MCP_SEC'])
@@ -363,7 +369,9 @@ def _execute_ps_ocr_only(
             ]
             if window_title:
                 cap_cmd.extend(['--window-title', str(window_title)])
-            cap_res = subprocess.run(cap_cmd, capture_output=True, encoding='utf-8', errors='replace', timeout=25)
+            poll_env = os.environ.copy()
+            poll_env['HIS_DESKTOP_OPS_LOCK_HELD'] = str(os.getpid())
+            cap_res = subprocess.run(cap_cmd, env=poll_env, capture_output=True, encoding='utf-8', errors='replace', timeout=25)
             created_pngs.extend([f'{poll_prefix}_term.png', f'{poll_prefix}_term_big.png'])
             if cap_res.returncode != 0:
                 break
@@ -455,6 +463,53 @@ def execute_ps_and_ocr(
             ),
         }
 
+    try:
+        with todesk_exec.desktop_ops_lock(owner=SERVER_NAME):
+            return _execute_ps_and_ocr_locked(
+                ps1_content=ps1_content,
+                mode=mode,
+                secret_value=secret_value,
+                window_title=window_title,
+                wait_ms=wait_ms,
+                activate=activate,
+                secrets_to_scrub=secrets_to_scrub,
+                expect_end_marker=expect_end_marker,
+                run_tag=run_tag,
+                max_passive_polls=max_passive_polls,
+                utf8_native=utf8_native,
+                max_chars=max_chars,
+                timeout_sec=timeout_sec,
+                btn_x=btn_x,
+                btn_y=btn_y,
+                shell=shell,
+            )
+    except todesk_exec.DesktopOpsLockTimeoutError as exc:
+        return {
+            'ok': False,
+            'stage': 'desktop_ops_lock_timeout',
+            'transport_used': mode,
+            'error': redact_text(str(exc), secrets_to_scrub),
+        }
+
+
+def _execute_ps_and_ocr_locked(
+    ps1_content,
+    mode,
+    secret_value,
+    window_title,
+    wait_ms,
+    activate,
+    secrets_to_scrub,
+    expect_end_marker,
+    run_tag,
+    max_passive_polls,
+    utf8_native,
+    max_chars,
+    timeout_sec,
+    btn_x,
+    btn_y,
+    shell,
+):
     if mode == 'ocr':
         return _execute_ps_ocr_only(
             ps1_content=ps1_content,
@@ -579,6 +634,7 @@ def execute_ps_and_ocr(
                 run_tag=run_tag,
                 max_passive_polls=max_passive_polls,
                 initial_wait_ms=0,
+                lock_held_by_parent=True,
             )
             ocr_res['fallback_from'] = 'clipboard'
             ocr_res['fallback_reason'] = 'clipboard_timeout'
