@@ -790,7 +790,12 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
             )
 
         # Also exercise the REAL frozen official archive on this macOS host when available
-        frozen_dir = '/Users/jianzhu/.orca/bots/bot/artifacts/item85-cua-driver-mirror'
+        frozen_dir = os.environ.get('HIS_MCP_FROZEN_CUA_MIRROR_DIR', '').strip()
+        if not frozen_dir or not os.path.isdir(frozen_dir):
+            self.skipTest(
+                'HIS_MCP_FROZEN_CUA_MIRROR_DIR is not set or does not exist; '
+                'set HIS_MCP_FROZEN_CUA_MIRROR_DIR to run real frozen cua-driver archive verification'
+            )
         if sys.platform == 'darwin' and os.path.isfile(os.path.join(frozen_dir, 'manifest.json')):
             real_home = os.path.join(self.tmp, 'home_real_frozen')
             os.makedirs(real_home, exist_ok=True)
