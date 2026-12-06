@@ -144,7 +144,7 @@ main() {
     local cua_sh="$tmp_dir/install-cua-driver.sh"
     if command -v curl >/dev/null 2>&1 \
       && curl -fsSL --noproxy '192.168.1.10,localhost,127.0.0.1' --connect-timeout 5 --max-time 45 "$cua_install_url" -o "$cua_sh" </dev/null 2>/dev/null \
-      && bash "$cua_sh" </dev/null; then
+      && CUA_DRIVER_NO_CONNECT=1 CUA_DRIVER_NO_TEST=1 bash "$cua_sh" --no-connect --no-test </dev/null; then
       if cua_bin="$(detect_cua_driver "$target_home")"; then
         cua_note="installed-now"
         printf '  cua-driver 安装成功: %s\n' "$cua_bin"
@@ -509,7 +509,7 @@ def _extract_and_verify_pack(zip_path, manifest_data, zip_sha256, mode, unpack_r
 def is_symlink_or_junction(path):
     if os.path.islink(path):
         return True
-    if os.name == 'nt' and os.path.exists(path):
+    if os.name == 'nt' and os.path.lexists(path):
         try:
             st = os.lstat(path)
             attrs = getattr(st, 'st_file_attributes', 0)
@@ -920,9 +920,9 @@ HIS_MCP_ENGINE_EOF
     --lan-base-url "$lan_base_url"
     --external-base-url "$ext_base_url"
     --mode "$mode"
-    --cua-driver-bin "$cua_bin"
-    --cua-driver-note "$cua_note"
   )
+  [ -n "$cua_bin" ] && engine_args+=(--cua-driver-bin "$cua_bin")
+  [ -n "$cua_note" ] && engine_args+=(--cua-driver-note "$cua_note")
   [ -n "$base_url" ] && engine_args+=(--base-url "$base_url")
   [ -n "$zip_path" ] && engine_args+=(--zip-path "$zip_path")
   [ -n "$manifest_path" ] && engine_args+=(--manifest-path "$manifest_path")

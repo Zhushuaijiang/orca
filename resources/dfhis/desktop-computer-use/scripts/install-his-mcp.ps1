@@ -1,5 +1,5 @@
-# Dongfang Medical HIS Dual MCP (desktop-cua + his-remote-ops) Standalone Installer (Windows PowerShell 5.1+)
-# Supports: [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; irm <url>/install-his-mcp.ps1 | iex
+# Dongfang Medical HIS Dual MCP (desktop-cua + his-remote-ops) Standalone Installer (Windows PowerShell 5.1+ / PS 7+)
+# Supports: [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; $wc = New-Object Net.WebClient; $wc.Encoding = [Text.UTF8Encoding]::new($false); iex ($wc.DownloadString('<url>/install-his-mcp.ps1'))
 # Compliance red line: NEVER install or enable cua-perception (AGPL-3.0-only).
 param(
   [string]$BaseUrl = "",
@@ -133,6 +133,16 @@ function Resolve-CuaDriverBinary {
   }
   $cands = @()
   if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+    $cands += (Join-Path $env:LOCALAPPDATA "Programs\Cua\cua-driver\bin\cua-driver.exe")
+  }
+  if (-not [string]::IsNullOrWhiteSpace($HomeDir)) {
+    $cands += (Join-Path $HomeDir ".cua-driver\packages\current\cua-driver.exe")
+  }
+  if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE) -and $env:USERPROFILE -ne $HomeDir) {
+    $cands += (Join-Path $env:USERPROFILE ".cua-driver\packages\current\cua-driver.exe")
+  }
+  if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+    $cands += (Join-Path $env:LOCALAPPDATA "Programs\trycua\cua-driver-rs\bin\cua-driver.exe")
     $cands += (Join-Path $env:LOCALAPPDATA "Programs\cua-driver\cua-driver.exe")
     $cands += (Join-Path $env:LOCALAPPDATA "cua-driver\cua-driver.exe")
   }
@@ -189,7 +199,7 @@ function Invoke-HisMcpStandaloneDeploy {
   }
 
   if ($Help) {
-    Write-Output "Usage: irm http://192.168.1.10:18800/static/downloads/dfhis/install-his-mcp.ps1 | iex"
+    Write-Output "Usage (LAN): `$wc = New-Object Net.WebClient; `$wc.Proxy = `$null; `$wc.Encoding = [Text.UTF8Encoding]::new(`$false); iex (`$wc.DownloadString('http://192.168.1.10:18800/static/downloads/dfhis/install-his-mcp.ps1'))"
     Write-Output "Env vars: HIS_MCP_BASE_URL, HIS_MCP_ZIP_PATH, HIS_MCP_MANIFEST_PATH, HIS_MCP_MODE, HIS_MCP_HOME, HIS_MCP_TARGETS, HIS_MCP_SKIP_CUA_INSTALL, HIS_MCP_NONINTERACTIVE"
     return
   }
@@ -232,10 +242,28 @@ function Invoke-HisMcpStandaloneDeploy {
         $cuaPs1Path = Join-Path $tmpDir "install-cua-driver.ps1"
         [System.IO.File]::WriteAllText($cuaPs1Path, $cuaScriptBody, [System.Text.UTF8Encoding]::new($false))
         $prevPref = $ErrorActionPreference
-        $ErrorActionPreference = "Continue"
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $cuaPs1Path
-        $cuaRc = $LASTEXITCODE
-        $ErrorActionPreference = $prevPref
+        $prevNoConnect = $env:CUA_DRIVER_NO_CONNECT
+        $prevNoTest = $env:CUA_DRIVER_NO_TEST
+        $cuaRc = 1
+        try {
+          $env:CUA_DRIVER_NO_CONNECT = "1"
+          $env:CUA_DRIVER_NO_TEST = "1"
+          $ErrorActionPreference = "Continue"
+          & powershell -NoProfile -ExecutionPolicy Bypass -File $cuaPs1Path -NoConnect -NoTest
+          $cuaRc = $LASTEXITCODE
+        } finally {
+          $ErrorActionPreference = $prevPref
+          if ($null -eq $prevNoConnect) {
+            Remove-Item Env:CUA_DRIVER_NO_CONNECT -ErrorAction SilentlyContinue
+          } else {
+            $env:CUA_DRIVER_NO_CONNECT = $prevNoConnect
+          }
+          if ($null -eq $prevNoTest) {
+            Remove-Item Env:CUA_DRIVER_NO_TEST -ErrorAction SilentlyContinue
+          } else {
+            $env:CUA_DRIVER_NO_TEST = $prevNoTest
+          }
+        }
         $cuaBin = Resolve-CuaDriverBinary -HomeDir $effHome
         if ($cuaRc -eq 0 -and -not [string]::IsNullOrWhiteSpace($cuaBin)) {
           $cuaNote = "installed-now"
@@ -592,7 +620,7 @@ function Invoke-HisMcpStandaloneDeploy {
     'def is_symlink_or_junction(path):',
     '    if os.path.islink(path):',
     '        return True',
-    '    if os.name == ''nt'' and os.path.exists(path):',
+    '    if os.name == ''nt'' and os.path.lexists(path):',
     '        try:',
     '            st = os.lstat(path)',
     '            attrs = getattr(st, ''st_file_attributes'', 0)',
@@ -1005,10 +1033,14 @@ function Invoke-HisMcpStandaloneDeploy {
       "--home", $effHome,
       "--lan-base-url", $effLanBase,
       "--external-base-url", $effExtBase,
-      "--mode", $effMode,
-      "--cua-driver-bin", ([string]$cuaBin),
-      "--cua-driver-note", ([string]$cuaNote)
+      "--mode", $effMode
     )
+    if (-not [string]::IsNullOrWhiteSpace($cuaBin)) {
+      $engineArgs += @("--cua-driver-bin", $cuaBin)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($cuaNote)) {
+      $engineArgs += @("--cua-driver-note", $cuaNote)
+    }
     if (-not [string]::IsNullOrWhiteSpace($effBaseUrl)) {
       $engineArgs += @("--base-url", $effBaseUrl)
     }

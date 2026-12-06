@@ -3,8 +3,10 @@
 import ast
 import hashlib
 import http.server
+import importlib.util
 import json
 import os
+import re
 import socket
 import socketserver
 import stat
@@ -13,6 +15,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 import zipfile
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -21,6 +24,7 @@ DFHIS_ROOT = os.path.dirname(SKILL_DIR)
 SCRIPTS_DIR = os.path.join(SKILL_DIR, 'scripts')
 SH_SCRIPT = os.path.join(SCRIPTS_DIR, 'install-his-mcp.sh')
 PS_SCRIPT = os.path.join(SCRIPTS_DIR, 'install-his-mcp.ps1')
+GUARD_SCRIPT = os.path.join(SCRIPTS_DIR, 'cua_mcp_guard.py')
 DEPLOY_DOC = os.path.join(SKILL_DIR, 'references', 'team-standalone-deploy.md')
 PSCHECK_SCRIPT = os.path.join(DFHIS_ROOT, 'todesk-remote-terminal', 'scripts', 'pscheck.py')
 SKIP_NAMES = {'__pycache__', '.DS_Store', '.bundle-manifest.json', '.keepers.local.md'}
@@ -213,7 +217,7 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
 
         # 2) pscheck.py + Tls12 + no -NoProxy + pure ASCII without BOM
         p_ps = subprocess.run(
-            [sys.executable, '-I', '-X', 'utf8', PSCHECK_SCRIPT, PS_SCRIPT],
+            [sys.executable, '-B', '-I', '-X', 'utf8', PSCHECK_SCRIPT, PS_SCRIPT],
             capture_output=True, text=True, timeout=10,
         )
         self.assertEqual(p_ps.returncode, 0, p_ps.stdout + p_ps.stderr)
@@ -224,12 +228,40 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
         self.assertIn('Tls12', ps_txt)
         self.assertNotIn('-NoProxy', ps_txt)
 
-        # 3) Embedded Python engine AST is 100% identical between .sh and .ps1
+        # P0-1: Conditional --cua-driver-bin/--cua-driver-note (never pass empty string to native process in PS 5.1)
+        self.assertNotIn('([string]$cuaBin)', ps_txt)
+        self.assertNotIn('([string]$cuaNote)', ps_txt)
+        self.assertIn('if (-not [string]::IsNullOrWhiteSpace($cuaBin))', ps_txt)
+        self.assertIn('if (-not [string]::IsNullOrWhiteSpace($cuaNote))', ps_txt)
+
+        # P0-1: Official Windows cua-driver paths in Resolve-CuaDriverBinary
+        for win_path_part in (
+            r'Programs\Cua\cua-driver\bin\cua-driver.exe',
+            r'.cua-driver\packages\current\cua-driver.exe',
+            r'Programs\trycua\cua-driver-rs\bin\cua-driver.exe',
+        ):
+            self.assertIn(win_path_part, ps_txt, f'Missing official Windows path in .ps1: {win_path_part}')
+
+        # P1-1: Upstream cua-driver installer disables default connect & test on BOTH .sh and .ps1
+        with open(SH_SCRIPT, 'r', encoding='utf-8') as f:
+            sh_txt = f.read()
+        self.assertIn('[ -n "$cua_bin" ] && engine_args+=(--cua-driver-bin "$cua_bin")', sh_txt)
+        self.assertIn('[ -n "$cua_note" ] && engine_args+=(--cua-driver-note "$cua_note")', sh_txt)
+        self.assertIn('CUA_DRIVER_NO_CONNECT=1 CUA_DRIVER_NO_TEST=1 bash "$cua_sh" --no-connect --no-test', sh_txt)
+        self.assertIn('$env:CUA_DRIVER_NO_CONNECT = "1"', ps_txt)
+        self.assertIn('$env:CUA_DRIVER_NO_TEST = "1"', ps_txt)
+        self.assertIn('-File $cuaPs1Path -NoConnect -NoTest', ps_txt)
+        self.assertIn('Remove-Item Env:CUA_DRIVER_NO_CONNECT', ps_txt)
+        self.assertIn('Remove-Item Env:CUA_DRIVER_NO_TEST', ps_txt)
+
+        # 3) Embedded Python engine AST is 100% identical between .sh and .ps1 + P1-2 lexists for broken junctions
         sh_engine = _extract_embedded_py_from_sh(SH_SCRIPT)
         ps_engine = _extract_embedded_py_from_ps1(PS_SCRIPT)
         self.assertEqual(ast.dump(ast.parse(sh_engine)), ast.dump(ast.parse(ps_engine)))
+        self.assertIn("if os.name == 'nt' and os.path.lexists(path):", sh_engine)
+        self.assertNotIn("if os.name == 'nt' and os.path.exists(path):", sh_engine)
 
-        # 4) Deployment doc exists, uses correct brand spelling, covers LAN/EXT & Windows boundary
+        # 4) Deployment doc exists, uses correct brand spelling, fixes P0-2 bash pipe env scope & P2-1 WebClient commands
         self.assertTrue(os.path.isfile(DEPLOY_DOC))
         with open(DEPLOY_DOC, 'r', encoding='utf-8') as f:
             doc = f.read()
@@ -240,6 +272,19 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
         self.assertIn('/opt/workspace/github/hermes-agent-260623/bot_manager/static/downloads/dfhis', doc)
         self.assertIn('%USERPROFILE%', doc)
         self.assertIn('%APPDATA%', doc)
+        # P0-2 anti-regression: NEVER place HIS_MCP_* on the left side of `curl ... | bash`
+        doc_joined = re.sub(r'\\\r?\n', ' ', doc)
+        self.assertIsNone(
+            re.search(r'HIS_MCP_\w+=[^\n|]*curl[^\n|]*\|[^\n]*bash', doc_joined),
+            'Found broken left-of-pipe HIS_MCP_* env assignment before curl | bash in team-standalone-deploy.md',
+        )
+        self.assertIn(
+            'curl -fsSL https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his-mcp.sh | HIS_MCP_TARGETS="workbuddy,workbuddy-ai,codebuddy,qoder" bash',
+            doc,
+        )
+        # P2-1: PS 5.1 / PS 7 MIME-safe Net.WebClient one-liners present for LAN & external
+        self.assertIn("New-Object Net.WebClient; $wc.Proxy = $null", doc)
+        self.assertIn("DownloadString('https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his-mcp.ps1')", doc)
 
     def test_02_dual_source_lan_fallback_range_206_and_piped_bash_with_full_client_sync(self):
         dead_port = _get_closed_localhost_port()
@@ -429,6 +474,99 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
             cb_mcps = json.load(f)['mcpServers']
         self.assertIn('desktop-cua', cb_mcps)
         self.assertIn('his-remote-ops', cb_mcps)
+
+    def test_06_piped_right_side_targets_isolation_preserves_orca_clients(self):
+        home = os.path.join(self.tmp, 'home_pipe_iso')
+        for d in ('.claude', '.codex', '.cursor', '.workbuddy', '.qoder'):
+            os.makedirs(os.path.join(home, d), exist_ok=True)
+
+        claude_path = os.path.join(home, '.claude.json')
+        codex_path = os.path.join(home, '.codex', 'config.toml')
+        cursor_path = os.path.join(home, '.cursor', 'mcp.json')
+        with open(claude_path, 'w', encoding='utf-8') as f:
+            json.dump({'mcpServers': {'orca-existing': {'command': 'echo'}}}, f, indent=2)
+        with open(codex_path, 'w', encoding='utf-8') as f:
+            f.write('model = "gpt-5"\n[mcp_servers.his]\nurl = "http://127.0.0.1:9020/mcp"\n')
+        with open(cursor_path, 'w', encoding='utf-8') as f:
+            json.dump({'mcpServers': {'cursor-existing': {'command': 'echo'}}}, f, indent=2)
+
+        def sha256_file(p):
+            with open(p, 'rb') as f:
+                return hashlib.sha256(f.read()).hexdigest()
+
+        before_hashes = {p: sha256_file(p) for p in (claude_path, codex_path, cursor_path)}
+
+        env = os.environ.copy()
+        env.update({
+            'HIS_MCP_HOME': home,
+            'HIS_MCP_ZIP_PATH': self.zip_path,
+            'HIS_MCP_MANIFEST_PATH': self.manifest_path,
+            'HIS_MCP_SKIP_CUA_INSTALL': '1',
+            'HIS_MCP_NONINTERACTIVE': '1',
+        })
+        env.pop('HIS_MCP_TARGETS', None)
+
+        # Real shell pipeline with HIS_MCP_TARGETS positioned on the RIGHT side before bash
+        proc = subprocess.run(
+            ['bash', '-c', 'cat "$1" | HIS_MCP_TARGETS="workbuddy,qoder" bash', '_', SH_SCRIPT],
+            capture_output=True,
+            env=env,
+            timeout=45,
+        )
+        out = proc.stdout.decode('utf-8', 'replace')
+        err = proc.stderr.decode('utf-8', 'replace')
+        self.assertEqual(proc.returncode, 0, f'STDOUT:\n{out}\nSTDERR:\n{err}')
+
+        # Verify ONLY workbuddy & qoder received dual MCP configs
+        for rel in (os.path.join('.workbuddy', 'mcp.json'), os.path.join('.qoder', 'settings.json')):
+            with open(os.path.join(home, rel), encoding='utf-8') as f:
+                mcps = json.load(f)['mcpServers']
+            self.assertIn('desktop-cua', mcps)
+            self.assertIn('his-remote-ops', mcps)
+
+        # Verify Orca-managed files stayed byte-for-byte identical
+        for p, old_sha in before_hashes.items():
+            self.assertEqual(sha256_file(p), old_sha, f'Orca-managed file unexpectedly modified: {p}')
+
+    def test_07_broken_ntfs_junction_lexists_and_guard_windows_cua_paths(self):
+        # 1) P1-2: is_symlink_or_junction detects broken NTFS junction via lexists even when exists() is False
+        sh_engine = _extract_embedded_py_from_sh(SH_SCRIPT)
+        ns = {}
+        exec(compile(sh_engine, '<deploy_engine>', 'exec'), ns)
+        fake_stat = mock.Mock(st_file_attributes=0x0400)
+        with mock.patch.object(ns['os'], 'name', 'nt'), \
+             mock.patch.object(ns['os'].path, 'islink', return_value=False), \
+             mock.patch.object(ns['os'].path, 'exists', return_value=False), \
+             mock.patch.object(ns['os'].path, 'lexists', return_value=True), \
+             mock.patch.object(ns['os'], 'lstat', return_value=fake_stat):
+            self.assertTrue(ns['is_symlink_or_junction'](r'C:\Users\dev\.workbuddy\skills\desktop-computer-use'))
+
+        # 2) P0-1: cua_mcp_guard.find_cua_driver_binary discovers all 3 official Windows install paths
+        spec = importlib.util.spec_from_file_location('guard_win_path_test', GUARD_SCRIPT)
+        guard_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard_mod)
+
+        fake_home = os.path.join(self.tmp, 'win_home')
+        fake_local = os.path.join(self.tmp, 'win_local')
+        for rel_root, rel_parts in (
+            (fake_local, ('Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe')),
+            (fake_home, ('.cua-driver', 'packages', 'current', 'cua-driver.exe')),
+            (fake_local, ('Programs', 'trycua', 'cua-driver-rs', 'bin', 'cua-driver.exe')),
+        ):
+            target = os.path.join(rel_root, *rel_parts)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, 'wb') as f:
+                f.write(b'MZ')
+            os.chmod(target, 0o755)
+            try:
+                with mock.patch.dict(os.environ, {'LOCALAPPDATA': fake_local, 'CUA_DRIVER_BIN': ''}), \
+                     mock.patch.object(guard_mod.os, 'name', 'nt'), \
+                     mock.patch.object(guard_mod.shutil, 'which', return_value=None), \
+                     mock.patch.object(guard_mod.os.path, 'expanduser', return_value=fake_home):
+                    found = guard_mod.find_cua_driver_binary()
+                    self.assertEqual(found, target, f'Expected discovery of {target}, got {found}')
+            finally:
+                os.remove(target)
 
 
 if __name__ == '__main__':

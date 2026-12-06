@@ -19,9 +19,9 @@
 curl -fsSL --noproxy '192.168.1.10' http://192.168.1.10:18800/static/downloads/dfhis/install-his-mcp.sh | bash
 ```
 
-**Windows（PowerShell 5.1+）**：
+**Windows（PowerShell 5.1 / PowerShell 7 通用，兼容 `application/octet-stream` MIME 且绕过系统代理）**：
 ```powershell
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; irm http://192.168.1.10:18800/static/downloads/dfhis/install-his-mcp.ps1 | iex
+$wc = New-Object Net.WebClient; $wc.Proxy = $null; $wc.Encoding = [Text.UTF8Encoding]::new($false); iex ($wc.DownloadString('http://192.168.1.10:18800/static/downloads/dfhis/install-his-mcp.ps1'))
 ```
 
 **Windows 备选（PowerShell 受代理或策略限制时使用 `curl.exe`）**：
@@ -36,9 +36,9 @@ curl.exe -fsSL --noproxy "192.168.1.10" http://192.168.1.10:18800/static/downloa
 curl -fsSL https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his-mcp.sh | bash
 ```
 
-**Windows（PowerShell 5.1+）**：
+**Windows（PowerShell 5.1 / PowerShell 7 通用，含 TLS 1.2 与 UTF-8 文本下载加固）**：
 ```powershell
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; irm https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his-mcp.ps1 | iex
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; $wc = New-Object Net.WebClient; $wc.Encoding = [Text.UTF8Encoding]::new($false); iex ($wc.DownloadString('https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his-mcp.ps1'))
 ```
 
 **Windows 备选（`curl.exe`）**：
@@ -55,15 +55,14 @@ curl.exe -fsSL https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his
 若本机已使用 Orca 托管 Claude Code / Codex / Cursor，可通过 `HIS_MCP_TARGETS`（或 `--targets`）**只注册非 Orca 客户端**，完全不碰 `~/.claude.json`、`~/.codex/config.toml`、`~/.cursor/mcp.json`：
 
 ```bash
-# macOS / Linux（通过环境变量传入管道）
-HIS_MCP_TARGETS="workbuddy,workbuddy-ai,codebuddy,qoder" \
-  curl -fsSL https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his-mcp.sh | bash
+# macOS / Linux（注意：环境变量必须置于管道右侧 bash 之前，避免仅作用于 curl 子进程）
+curl -fsSL https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his-mcp.sh | HIS_MCP_TARGETS="workbuddy,workbuddy-ai,codebuddy,qoder" bash
 ```
 
 ```powershell
-# Windows PowerShell 5.1+
+# Windows PowerShell 5.1 / PowerShell 7 通用
 $env:HIS_MCP_TARGETS = "workbuddy,workbuddy-ai,codebuddy,qoder"
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; irm https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his-mcp.ps1 | iex
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; $wc = New-Object Net.WebClient; $wc.Encoding = [Text.UTF8Encoding]::new($false); iex ($wc.DownloadString('https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his-mcp.ps1'))
 ```
 
 ### 2.2 纯离线包部署（无内网且无外网）
@@ -156,6 +155,10 @@ for f in install-his-mcp.sh install-his-mcp.ps1 dfhis-skill-pack.json dfhis-skil
   code="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "https://bot-direct.dfounder.cn/static/downloads/dfhis/$f")"
   printf '[EXT] %-24s -> %s\n' "$f" "$code"
 done
+
+# 3. 核验 install-his-mcp.ps1 内容为真实纯文本脚本而非 HTML 登录页（即使静态服务器返回 application/octet-stream 也可由 Net.WebClient 正确拉取）
+curl -fsSL --noproxy '192.168.1.10' http://192.168.1.10:18800/static/downloads/dfhis/install-his-mcp.ps1 | grep -q 'Invoke-HisMcpStandaloneDeploy' && echo '[LAN PS1 CONTENT OK]'
+curl -fsSL https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his-mcp.ps1 | grep -q 'Invoke-HisMcpStandaloneDeploy' && echo '[EXT PS1 CONTENT OK]'
 ```
 
 ---

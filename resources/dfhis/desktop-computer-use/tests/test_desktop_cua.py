@@ -164,7 +164,7 @@ def run_guard_session(requests, env_overrides=None, content_length_framing=False
         else:
             chunks.append(raw + b'\n')
     proc = subprocess.run(
-        [sys.executable, '-I', '-X', 'utf8', '-W', 'error::ResourceWarning', os.path.join(SCRIPTS_DIR, 'cua_mcp_guard.py')],
+        [sys.executable, '-B', '-I', '-X', 'utf8', '-W', 'error::ResourceWarning', os.path.join(SCRIPTS_DIR, 'cua_mcp_guard.py')],
         input=b''.join(chunks),
         capture_output=True,
         env=env,
@@ -423,7 +423,7 @@ class TestDesktopCuaGuard(unittest.TestCase):
                 time.sleep(float(sys.argv[3]))
         ''')
         holder = subprocess.Popen(
-            [sys.executable, '-I', '-c', holder_code, TODESK_SCRIPTS_DIR, self.lock_path, '0.6'],
+            [sys.executable, '-B', '-I', '-c', holder_code, TODESK_SCRIPTS_DIR, self.lock_path, '0.6'],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -450,7 +450,7 @@ class TestDesktopCuaGuard(unittest.TestCase):
 
         # Timeout test when his-remote-ops holds lock longer than timeout
         holder2 = subprocess.Popen(
-            [sys.executable, '-I', '-c', holder_code, TODESK_SCRIPTS_DIR, self.lock_path, '1.2'],
+            [sys.executable, '-B', '-I', '-c', holder_code, TODESK_SCRIPTS_DIR, self.lock_path, '1.2'],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -515,7 +515,7 @@ class TestDesktopCuaGuard(unittest.TestCase):
             # Forged PID (999999 != os.getppid()) must block & time out
             bad_env = dict(os.environ, HIS_DESKTOP_OPS_LOCK_HELD='999999')
             r_bad = subprocess.run(
-                [sys.executable, '-I', '-c', child_code, TODESK_SCRIPTS_DIR, self.lock_path],
+                [sys.executable, '-B', '-I', '-c', child_code, TODESK_SCRIPTS_DIR, self.lock_path],
                 env=bad_env, capture_output=True, text=True, timeout=5,
             )
             self.assertEqual(r_bad.stdout.strip(), 'TIMED_OUT')
@@ -523,7 +523,7 @@ class TestDesktopCuaGuard(unittest.TestCase):
             # Genuine parent PID must inherit cleanly without self-deadlock
             good_env = dict(os.environ, HIS_DESKTOP_OPS_LOCK_HELD=str(os.getpid()))
             r_good = subprocess.run(
-                [sys.executable, '-I', '-c', child_code, TODESK_SCRIPTS_DIR, self.lock_path],
+                [sys.executable, '-B', '-I', '-c', child_code, TODESK_SCRIPTS_DIR, self.lock_path],
                 env=good_env, capture_output=True, text=True, timeout=5,
             )
             self.assertEqual(r_good.stdout.strip(), 'ACQUIRED')
@@ -730,7 +730,7 @@ class TestDesktopCuaGuard(unittest.TestCase):
         ]
         # Run in a single session so snapshot_ids stay live inside the same guard instance
         proc = subprocess.Popen(
-            [sys.executable, '-I', '-X', 'utf8', '-W', 'error::ResourceWarning', os.path.join(SCRIPTS_DIR, 'cua_mcp_guard.py')],
+            [sys.executable, '-B', '-I', '-X', 'utf8', '-W', 'error::ResourceWarning', os.path.join(SCRIPTS_DIR, 'cua_mcp_guard.py')],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env=dict(os.environ, **env),
         )
@@ -972,13 +972,13 @@ class TestDesktopCuaRegistrarExtended(unittest.TestCase):
         # CLI rejects invalid target and `--orca-managed --targets` conflict with non-zero exit
         reg_script = os.path.join(SCRIPTS_DIR, 'register_mcp.py')
         p_invalid = subprocess.run(
-            [sys.executable, '-I', '-X', 'utf8', reg_script, '--home', self.home, '--targets', 'workbuddy,nope'],
+            [sys.executable, '-B', '-I', '-X', 'utf8', reg_script, '--home', self.home, '--targets', 'workbuddy,nope'],
             capture_output=True, text=True, timeout=10,
         )
         self.assertNotEqual(p_invalid.returncode, 0)
 
         p_conflict = subprocess.run(
-            [sys.executable, '-I', '-X', 'utf8', reg_script, '--home', self.home, '--orca-managed', '--targets', 'qoder'],
+            [sys.executable, '-B', '-I', '-X', 'utf8', reg_script, '--home', self.home, '--orca-managed', '--targets', 'qoder'],
             capture_output=True, text=True, timeout=10,
         )
         self.assertNotEqual(p_conflict.returncode, 0)

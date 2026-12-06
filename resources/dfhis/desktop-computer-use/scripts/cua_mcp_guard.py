@@ -651,6 +651,9 @@ def find_cua_driver_binary():
     if os.name == 'nt':
         local_app = os.environ.get('LOCALAPPDATA', '')
         candidates = [
+            os.path.join(local_app, 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe') if local_app else '',
+            os.path.join(home, '.cua-driver', 'packages', 'current', 'cua-driver.exe'),
+            os.path.join(local_app, 'Programs', 'trycua', 'cua-driver-rs', 'bin', 'cua-driver.exe') if local_app else '',
             os.path.join(local_app, 'Programs', 'cua-driver', 'cua-driver.exe') if local_app else '',
             os.path.join(home, '.local', 'bin', 'cua-driver.exe'),
             os.path.join(home, '.cargo', 'bin', 'cua-driver.exe'),
