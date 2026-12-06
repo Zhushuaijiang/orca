@@ -1242,6 +1242,103 @@ class TestDesktopCuaRegistrarExtended(unittest.TestCase):
                 res = mod._probe_python_candidate(['py', '-3'], is_windows=True, which_fn=lambda _: r'C:\Windows\py.exe', isfile_fn=lambda p: p == real_py)
                 self.assertEqual(res, real_py)
 
+    def test_07_windows_python_tiered_discovery_workbuddy_fastpath_and_numeric_sort(self):
+        from unittest import mock
+
+        for mod in (register_mcp, self.todesk_reg):
+            with tempfile.TemporaryDirectory() as td:
+                win_apps = os.path.join(td, 'Local', 'Microsoft', 'WindowsApps')
+                real_path_dir = os.path.join(td, 'RealPathPy')
+                os.makedirs(win_apps, exist_ok=True)
+                os.makedirs(real_path_dir, exist_ok=True)
+                stub_exe = os.path.join(win_apps, 'python.exe')
+                real_path_exe = os.path.join(real_path_dir, 'python.exe')
+                for p in (stub_exe, real_path_exe):
+                    with open(p, 'wb') as f:
+                        f.write(b'MZ')
+
+                # 1) Tier 1 PATH skips leading WindowsApps stub and picks real Python later on PATH
+                fake_env_t1 = {'PATH': f'{win_apps};{real_path_dir}'}
+                def probe_t1(cmd):
+                    if cmd == [real_path_exe]:
+                        return {'path': real_path_exe, 'version': (3, 11, 9)}
+                    return None
+                picked_t1 = mod.resolve_windows_python_command(home_dir=td, env=fake_env_t1, probe_fn=probe_t1, path_sep=';')
+                self.assertEqual(picked_t1, real_path_exe)
+
+                # 2) Tier 2 numeric sort: Python313 > Python312 > Python39 (never lexicographical Python39 > Python312)
+                local_app = os.path.join(td, 'LocalApp')
+                py39 = os.path.join(local_app, 'Programs', 'Python', 'Python39', 'python.exe')
+                py312 = os.path.join(local_app, 'Programs', 'Python', 'Python312', 'python.exe')
+                py313 = os.path.join(local_app, 'Programs', 'Python', 'Python313', 'python3.exe')
+                for p in (py39, py312, py313):
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                    with open(p, 'wb') as f:
+                        f.write(b'MZ')
+
+                official_cands = mod._windows_official_python_candidates(env={'LOCALAPPDATA': local_app})
+                self.assertEqual([c[0] for c in official_cands[:3]], [py313, py312, py39])
+
+                ver_map_t2 = {py39: (3, 9, 18), py312: (3, 12, 8), py313: (3, 13, 2)}
+                picked_t2 = mod.resolve_windows_python_command(
+                    home_dir=td,
+                    env={'PATH': win_apps, 'LOCALAPPDATA': local_app},
+                    probe_fn=lambda cmd: {'path': cmd[0], 'version': ver_map_t2[cmd[0]]} if cmd[0] in ver_map_t2 else None,
+                    path_sep=';',
+                )
+                self.assertEqual(picked_t2, py313)
+
+                # 3) Tier 3 WorkBuddy explicit fast-path + depth-5 BFS (binaries\python\versions\3.13.12\python3.exe & bin\python3.exe)
+                home_t3 = os.path.join(td, 'home_t3')
+                wb_313 = os.path.join(home_t3, '.workbuddy', 'binaries', 'python', 'versions', '3.13.12', 'python3.exe')
+                wb_312_bin = os.path.join(home_t3, '.workbuddy', 'binaries', 'python', 'versions', '3.12.8', 'bin', 'python3.exe')
+                wb_venv = os.path.join(home_t3, '.workbuddy', 'venv', 'Scripts', 'python.exe')
+                qoder_d5 = os.path.join(home_t3, '.qoder', 'a', 'b', 'c', 'd', 'e', 'python.exe')
+                for p in (wb_313, wb_312_bin, wb_venv, qoder_d5):
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                    with open(p, 'wb') as f:
+                        f.write(b'MZ')
+
+                emb_cands = [c[0] for c in mod._windows_embedded_python_candidates(home_dir=home_t3, env={'USERPROFILE': home_t3})]
+                self.assertIn(wb_313, emb_cands)
+                self.assertIn(wb_312_bin, emb_cands)
+                self.assertIn(qoder_d5, emb_cands)
+
+                ver_map_t3 = {
+                    wb_313: (3, 13, 12),
+                    wb_312_bin: (3, 12, 8),
+                    wb_venv: (3, 14, 0),  # venv Scripts should rank below standalone runtime even if higher version
+                    qoder_d5: (3, 11, 5),
+                }
+                picked_t3 = mod.resolve_windows_python_command(
+                    home_dir=home_t3,
+                    env={'PATH': win_apps, 'USERPROFILE': home_t3, 'LOCALAPPDATA': os.path.join(td, 'empty_local')},
+                    probe_fn=lambda cmd: {'path': cmd[0], 'version': ver_map_t3[cmd[0]]} if cmd[0] in ver_map_t3 else None,
+                    path_sep=';',
+                )
+                self.assertEqual(picked_t3, wb_313)
+
+                # 4) Explicit --python-cmd rejects WindowsApps stub and writes exact WorkBuddy absolute path to MCP command
+                srv = os.path.join(SCRIPTS_DIR, 'cua_mcp_guard.py') if mod is register_mcp else os.path.join(
+                    os.path.dirname(os.path.dirname(SCRIPTS_DIR)), 'todesk-remote-terminal', 'scripts', 'mcp_server.py'
+                )
+                os.makedirs(os.path.join(home_t3, '.workbuddy'), exist_ok=True)
+                bad_res = mod.sync_all_targets(
+                    home_t3,
+                    python_cmd=r'C:\Users\dev\AppData\Local\Microsoft\WindowsApps\python3.exe',
+                    server_script=srv,
+                    targets='workbuddy',
+                )
+                self.assertFalse(bad_res['ok'])
+                self.assertIn('WindowsApps', bad_res['error'])
+
+                abs_wb_py = r'C:\Users\dev\.workbuddy\binaries\python\versions\3.13.12\python3.exe'
+                ok_res = mod.sync_all_targets(home_t3, python_cmd=abs_wb_py, server_script=srv, targets='workbuddy')
+                self.assertTrue(ok_res['ok'], ok_res)
+                with open(os.path.join(home_t3, '.workbuddy', 'mcp.json'), encoding='utf-8') as f:
+                    wb_cfg = json.load(f)
+                self.assertEqual(wb_cfg['mcpServers'][mod.SERVER_NAME]['command'], abs_wb_py)
+
 
 if __name__ == '__main__':
     unittest.main()

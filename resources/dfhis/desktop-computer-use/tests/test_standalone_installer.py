@@ -4,14 +4,17 @@ import ast
 import hashlib
 import http.server
 import importlib.util
+import io
 import json
 import os
+import platform
 import re
 import socket
 import socketserver
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -234,42 +237,97 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
         self.assertIn('if (-not [string]::IsNullOrWhiteSpace($cuaBin))', ps_txt)
         self.assertIn('if (-not [string]::IsNullOrWhiteSpace($cuaNote))', ps_txt)
 
-        # P0-1: Official Windows cua-driver paths in Resolve-CuaDriverBinary
+        # P0-1: Official & mirror Windows cua-driver paths in Resolve-CuaDriverBinary
         for win_path_part in (
+            r'cua-driver\bin\cua-driver.exe',
             r'Programs\Cua\cua-driver\bin\cua-driver.exe',
             r'.cua-driver\packages\current\cua-driver.exe',
             r'Programs\trycua\cua-driver-rs\bin\cua-driver.exe',
         ):
-            self.assertIn(win_path_part, ps_txt, f'Missing official Windows path in .ps1: {win_path_part}')
+            self.assertIn(win_path_part, ps_txt, f'Missing Windows path in .ps1: {win_path_part}')
 
-        # P1-1: Upstream cua-driver installer disables default connect & test on BOTH .sh and .ps1
+        # P1-1: Windows Python tiered discovery, WorkBuddy fast-path, depth-5 BFS, zero-quote probe, PS 5.1 curl --ssl-no-revoke fallback
+        for required_ps_tok in (
+            'Get-Command -Name "python.exe", "python3.exe", "python", "python3" -All',
+            r'binaries\python\versions',
+            'MaxDepth = 5',
+            'sep=chr(124)',
+            'Test-IsPrivateOrLoopbackHost',
+            '$a -eq 172 -and $b -ge 16 -and $b -le 31',
+            r'System32\curl.exe',
+            '--ssl-no-revoke',
+            'Add-UserPathEntryIdempotent',
+            '--cua-mirror-install',
+            '--isolated-home',
+        ):
+            self.assertIn(required_ps_tok, ps_txt, f'Missing P1/P2 requirement in .ps1: {required_ps_tok}')
+
+        # P1-1 / P1-2 / P2-3: Upstream cua-driver fallback flags + Windows Bash delegation + safe cleanup
         with open(SH_SCRIPT, 'r', encoding='utf-8') as f:
             sh_txt = f.read()
         self.assertIn('[ -n "$cua_bin" ] && engine_args+=(--cua-driver-bin "$cua_bin")', sh_txt)
         self.assertIn('[ -n "$cua_note" ] && engine_args+=(--cua-driver-note "$cua_note")', sh_txt)
         self.assertIn('CUA_DRIVER_NO_CONNECT=1 CUA_DRIVER_NO_TEST=1 bash "$cua_sh" --no-connect --no-test', sh_txt)
+        self.assertIn('MINGW*|MSYS*|CYGWIN*', sh_txt)
+        self.assertIn('cygpath -w', sh_txt)
+        self.assertIn('unset HIS_MCP_HOME', sh_txt)
+        self.assertIn('local rc=$?', sh_txt)
+        self.assertIn('shutil.rmtree(sys.argv[1], ignore_errors=True)', sh_txt)
+        self.assertLess(
+            sh_txt.index('trap cleanup_tmp_dir EXIT INT TERM'),
+            sh_txt.index('if is_windows_shell; then'),
+            'trap cleanup_tmp_dir MUST be registered before Windows Bash delegation creates any temp dir',
+        )
         self.assertIn('$env:CUA_DRIVER_NO_CONNECT = "1"', ps_txt)
         self.assertIn('$env:CUA_DRIVER_NO_TEST = "1"', ps_txt)
         self.assertIn('-File $cuaPs1Path -NoConnect -NoTest', ps_txt)
         self.assertIn('Remove-Item Env:CUA_DRIVER_NO_CONNECT', ps_txt)
         self.assertIn('Remove-Item Env:CUA_DRIVER_NO_TEST', ps_txt)
 
-        # 3) Embedded Python engine AST is 100% identical between .sh and .ps1 + P1-2 lexists for broken junctions
+        # 3) Embedded Python engine AST is 100% identical between .sh and .ps1 + P1-2 lexists + P2-2 RFC1918
         sh_engine = _extract_embedded_py_from_sh(SH_SCRIPT)
         ps_engine = _extract_embedded_py_from_ps1(PS_SCRIPT)
         self.assertEqual(ast.dump(ast.parse(sh_engine)), ast.dump(ast.parse(ps_engine)))
         self.assertIn("if os.name == 'nt' and os.path.lexists(path):", sh_engine)
         self.assertNotIn("if os.name == 'nt' and os.path.exists(path):", sh_engine)
 
-        # 4) Deployment doc exists, uses correct brand spelling, fixes P0-2 bash pipe env scope & P2-1 WebClient commands
+        # P2-2: Strict RFC1918 172.16.0.0/12 check in embedded deploy_engine.py
+        ns = {}
+        exec(compile(sh_engine, '<deploy_engine>', 'exec'), ns)
+        is_priv = ns['_is_private_or_loopback_host']
+        for host in ('localhost', '127.0.0.1', '::1', '10.0.0.1', '192.168.1.10', '172.16.0.1', '172.31.255.254'):
+            self.assertTrue(is_priv(host), f'Expected private/loopback True for {host}')
+        for host in ('172.1.0.1', '172.15.255.255', '172.32.0.1', '8.8.8.8', 'bot-direct.dfounder.cn', '192.168.1.999'):
+            self.assertFalse(is_priv(host), f'Expected private/loopback False for {host}')
+
+        # 4) Static hygiene guards across BOTH bundled skills: zero __pycache__/*.pyc, 100% 东昉 (zero wrong brand), zero cua-perception install/enable
+        wrong_brand = '\u4e1c\u65b9'
+        for skill_name in ('desktop-computer-use', 'todesk-remote-terminal'):
+            skill_root = os.path.join(DFHIS_ROOT, skill_name)
+            for root, dirs, files in os.walk(skill_root):
+                self.assertNotIn('__pycache__', dirs, f'Found __pycache__ inside {root}')
+                for fname in files:
+                    self.assertFalse(fname.endswith('.pyc'), f'Found .pyc inside {root}/{fname}')
+                    if not fname.endswith(('.md', '.py', '.sh', '.ps1')):
+                        continue
+                    fpath = os.path.join(root, fname)
+                    with open(fpath, 'r', encoding='utf-8') as fh:
+                        for lineno, line in enumerate(fh, 1):
+                            if wrong_brand in line and 'assertNotIn' not in line:
+                                self.fail(f'Found wrong brand spelling in {fpath}:{lineno}: {line.strip()}')
+
+        # 5) Deployment doc exists, uses correct brand spelling, fixes P0-2 bash pipe env scope & P2-1/P2-4 requirements
         self.assertTrue(os.path.isfile(DEPLOY_DOC))
         with open(DEPLOY_DOC, 'r', encoding='utf-8') as f:
             doc = f.read()
         self.assertIn('东昉医疗', doc)
-        self.assertNotIn('东方医疗', doc)
+        self.assertNotIn(wrong_brand, doc)
         self.assertIn('http://192.168.1.10:18800/static/downloads/dfhis/install-his-mcp.sh', doc)
         self.assertIn('https://bot-direct.dfounder.cn/static/downloads/dfhis/install-his-mcp.ps1', doc)
-        self.assertIn('/opt/workspace/github/hermes-agent-260623/bot_manager/static/downloads/dfhis', doc)
+        self.assertIn('/opt/workspace/github/hermes-agent-260623/bot_manager/static/downloads/dfhis/cua-driver/', doc)
+        self.assertIn('HIS_MCP_CUA_MIRROR_BASE_URL', doc)
+        self.assertIn('HIS_MCP_CUA_OFFLINE_DIR', doc)
+        self.assertIn('--ssl-no-revoke', doc)
         self.assertIn('%USERPROFILE%', doc)
         self.assertIn('%APPDATA%', doc)
         # P0-2 anti-regression: NEVER place HIS_MCP_* on the left side of `curl ... | bash`
@@ -541,17 +599,21 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
              mock.patch.object(ns['os'], 'lstat', return_value=fake_stat):
             self.assertTrue(ns['is_symlink_or_junction'](r'C:\Users\dev\.workbuddy\skills\desktop-computer-use'))
 
-        # 2) P0-1: cua_mcp_guard.find_cua_driver_binary discovers all 3 official Windows install paths
+        # 2) P0-1 / P2-1: cua_mcp_guard.find_cua_driver_binary discovers mirror + official Windows install paths & CUA_DRIVER_BIN > CUA_DRIVER_PATH Fail-Closed
         spec = importlib.util.spec_from_file_location('guard_win_path_test', GUARD_SCRIPT)
         guard_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(guard_mod)
 
         fake_home = os.path.join(self.tmp, 'win_home')
         fake_local = os.path.join(self.tmp, 'win_local')
+        fake_pf = os.path.join(self.tmp, 'win_pf')
         for rel_root, rel_parts in (
+            (fake_local, ('cua-driver', 'bin', 'cua-driver.exe')),
             (fake_local, ('Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe')),
             (fake_home, ('.cua-driver', 'packages', 'current', 'cua-driver.exe')),
             (fake_local, ('Programs', 'trycua', 'cua-driver-rs', 'bin', 'cua-driver.exe')),
+            (fake_home, ('.local', 'bin', 'cua-driver.exe')),
+            (fake_pf, ('cua-driver', 'bin', 'cua-driver.exe')),
         ):
             target = os.path.join(rel_root, *rel_parts)
             os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -559,14 +621,482 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
                 f.write(b'MZ')
             os.chmod(target, 0o755)
             try:
-                with mock.patch.dict(os.environ, {'LOCALAPPDATA': fake_local, 'CUA_DRIVER_BIN': ''}), \
-                     mock.patch.object(guard_mod.os, 'name', 'nt'), \
+                with mock.patch.dict(
+                    os.environ,
+                    {'LOCALAPPDATA': fake_local, 'ProgramFiles': fake_pf, 'CUA_DRIVER_BIN': '', 'CUA_DRIVER_PATH': ''},
+                ), mock.patch.object(guard_mod.os, 'name', 'nt'), \
                      mock.patch.object(guard_mod.shutil, 'which', return_value=None), \
                      mock.patch.object(guard_mod.os.path, 'expanduser', return_value=fake_home):
                     found = guard_mod.find_cua_driver_binary()
                     self.assertEqual(found, target, f'Expected discovery of {target}, got {found}')
             finally:
                 os.remove(target)
+
+        # CUA_DRIVER_BIN > CUA_DRIVER_PATH precedence & Fail-Closed on nonexistent path
+        bin_a = os.path.join(self.tmp, 'guard-cua-a')
+        bin_b = os.path.join(self.tmp, 'guard-cua-b')
+        for bp in (bin_a, bin_b):
+            with open(bp, 'w', encoding='utf-8') as f:
+                f.write('#!/bin/sh\necho cua-driver 0.73.1\n')
+            os.chmod(bp, 0o755)
+        with mock.patch.dict(os.environ, {'CUA_DRIVER_BIN': bin_a, 'CUA_DRIVER_PATH': bin_b}), \
+             mock.patch.object(guard_mod.shutil, 'which', return_value='/usr/local/bin/cua-driver'):
+            self.assertEqual(guard_mod.find_cua_driver_binary(), os.path.abspath(bin_a))
+        with mock.patch.dict(os.environ, {'CUA_DRIVER_BIN': os.path.join(self.tmp, 'missing-a'), 'CUA_DRIVER_PATH': bin_b}), \
+             mock.patch.object(guard_mod.shutil, 'which', return_value='/usr/local/bin/cua-driver'):
+            self.assertIsNone(guard_mod.find_cua_driver_binary())
+        with mock.patch.dict(os.environ, {'CUA_DRIVER_BIN': '', 'CUA_DRIVER_PATH': os.path.join(self.tmp, 'missing-b')}), \
+             mock.patch.object(guard_mod.shutil, 'which', return_value='/usr/local/bin/cua-driver'):
+            self.assertIsNone(guard_mod.find_cua_driver_binary())
+
+    def _current_platform_key(self):
+        mach = (platform.machine() or '').strip().lower()
+        if sys.platform == 'darwin':
+            return 'darwin-arm64' if mach in ('arm64', 'aarch64') else 'darwin-x86_64'
+        return 'linux-x86_64'
+
+    def _build_mock_cua_mirror(
+        self,
+        out_dir,
+        version='0.73.1',
+        manifest_overrides=None,
+        platform_overrides=None,
+        extra_tar_members=None,
+        add_symlink=False,
+        tamper_sha=False,
+        tamper_size=False,
+    ):
+        os.makedirs(out_dir, exist_ok=True)
+        pkey = self._current_platform_key()
+        stage_dir = f'cua-driver-rs-{version}-{pkey}'
+        tar_name = f'{stage_dir}.tar.gz'
+        tar_path = os.path.join(out_dir, tar_name)
+
+        mock_cua_script = (
+            '#!/bin/sh\n'
+            'if [ "$1" = "--version" ]; then echo "cua-driver ' + version + '"; exit 0; fi\n'
+            'if [ "$1" = "telemetry" ]; then exit 0; fi\n'
+            'if [ "$1" = "permissions" ]; then echo "Accessibility: granted"; echo "Screen Recording: granted"; exit 0; fi\n'
+            'exit 0\n'
+        ).encode('utf-8')
+        mock_theme = b'#!/bin/sh\nexit 0\n'
+        mit_bytes = b'MIT License\nCopyright (c) 2025 Cua AI, Inc.\n'
+        notices_bytes = b'# Third Party Notices (MIT/Apache-2.0 only)\n'
+
+        with tarfile.open(tar_path, 'w:gz') as tf:
+            def _add_bytes(arc_name, data, mode=0o644):
+                ti = tarfile.TarInfo(arc_name)
+                ti.size = len(data)
+                ti.mode = mode
+                tf.addfile(ti, io.BytesIO(data))
+
+            _add_bytes(f'{stage_dir}/cua-driver', mock_cua_script, mode=0o755)
+            _add_bytes(f'{stage_dir}/cua-cursor-theme', mock_theme, mode=0o755)
+            _add_bytes(f'{stage_dir}/LICENSE', mit_bytes, mode=0o644)
+            _add_bytes(f'{stage_dir}/THIRD_PARTY_NOTICES.md', notices_bytes, mode=0o644)
+
+            if extra_tar_members:
+                for mname, mdata in extra_tar_members:
+                    _add_bytes(mname, mdata, mode=0o644)
+
+            if add_symlink:
+                si = tarfile.TarInfo(f'{stage_dir}/evil-link')
+                si.type = tarfile.SYMTYPE
+                si.linkname = '/etc/passwd'
+                tf.addfile(si)
+
+        with open(tar_path, 'rb') as f:
+            raw_tar = f.read()
+        sha = hashlib.sha256(raw_tar).hexdigest()
+        sz = len(raw_tar)
+        if tamper_sha:
+            sha = 'f' * 64
+        if tamper_size:
+            sz = sz + 17
+
+        plat_obj = {
+            'filename': tar_name,
+            'sha256': sha,
+            'size': sz,
+            'license': 'MIT',
+            'upstreamUrl': f'https://example.invalid/{tar_name}',
+            'archiveFormat': 'tar.gz',
+            'binaryRelPath': f'{stage_dir}/cua-driver',
+            'companionRelPaths': [
+                f'{stage_dir}/cua-cursor-theme',
+                f'{stage_dir}/LICENSE',
+                f'{stage_dir}/THIRD_PARTY_NOTICES.md',
+            ],
+        }
+        if platform_overrides:
+            plat_obj.update(platform_overrides)
+
+        mf = {
+            'schemaVersion': 1,
+            'package': 'cua-driver',
+            'version': version,
+            'license': 'MIT',
+            'licenseUrl': 'https://github.com/trycua/cua/blob/cua-driver-rs-v0.73.1/LICENSE.md',
+            'upstreamRepo': 'https://github.com/trycua/cua',
+            'upstreamReleaseUrl': 'https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.73.1',
+            'agplFreeConfirmed': True,
+            'generatedAt': '2026-12-06T00:00:00Z',
+            'platforms': {pkey: plat_obj},
+        }
+        if manifest_overrides:
+            mf.update(manifest_overrides)
+
+        mf_path = os.path.join(out_dir, 'manifest.json')
+        with open(mf_path, 'w', encoding='utf-8') as f:
+            json.dump(mf, f, ensure_ascii=False, indent=2)
+        return mf_path, tar_path, tar_name
+
+    def test_08_cua_mirror_lan_fallback_to_external_isolated_home_and_real_frozen_archive(self):
+        dead_port = _get_closed_localhost_port()
+        cua_dir = os.path.join(self.tmp, 'cua_mirror_good')
+        mf_path, tar_path, tar_name = self._build_mock_cua_mirror(cua_dir)
+        fmap = {
+            '/static/downloads/dfhis/cua-driver/manifest.json': mf_path,
+            f'/static/downloads/dfhis/cua-driver/{tar_name}': tar_path,
+        }
+        home = os.path.join(self.tmp, 'home_cua_ext')
+        os.makedirs(os.path.join(home, '.workbuddy'), exist_ok=True)
+
+        # Run WITHOUT HIS_MCP_SKIP_CUA_INSTALL: isolated --home must NOT hit host cua-driver,
+        # must fallback from closed LAN mirror to External mirror, verify SHA-256, install atomically, and pass handshake!
+        with _PackHTTPServer(fmap, support_range=True) as ext_srv:
+            res = self._run_sh(
+                home,
+                extra_env={
+                    'HIS_MCP_SKIP_CUA_INSTALL': '0',
+                    'HIS_MCP_CUA_LAN_BASE_URL': f'http://127.0.0.1:{dead_port}/static/downloads/dfhis/cua-driver',
+                    'HIS_MCP_CUA_EXTERNAL_BASE_URL': f'{ext_srv.base_url}/static/downloads/dfhis/cua-driver',
+                    'HIS_MCP_CUA_INSTALL_URL': f'http://127.0.0.1:{dead_port}/install.sh',
+                },
+                cli_args=['--zip-path', self.zip_path, '--manifest-path', self.manifest_path, '--targets', 'workbuddy'],
+            )
+            out = res.stdout.decode('utf-8', 'replace')
+            err = res.stderr.decode('utf-8', 'replace')
+            self.assertEqual(res.returncode, 0, f'STDOUT:\n{out}\nSTDERR:\n{err}')
+            self.assertIn('installed-from-mirror', out)
+            installed_bin = os.path.join(home, '.local', 'bin', 'cua-driver')
+            self.assertTrue(os.path.isfile(installed_bin) and os.access(installed_bin, os.X_OK))
+            self.assertTrue(os.path.isfile(os.path.join(home, '.local', 'share', 'cua-driver', 'LICENSE')))
+            self.assertIn('cuaDriver.installed=True', out)
+            self.assertIn('version=cua-driver 0.73.1', out)
+            self.assertEqual(
+                subprocess.check_output([installed_bin, '--version'], text=True).strip(),
+                'cua-driver 0.73.1',
+            )
+
+        # Also exercise the REAL frozen official archive on this macOS host when available
+        frozen_dir = '/Users/jianzhu/.orca/bots/bot/artifacts/item85-cua-driver-mirror'
+        if sys.platform == 'darwin' and os.path.isfile(os.path.join(frozen_dir, 'manifest.json')):
+            real_home = os.path.join(self.tmp, 'home_real_frozen')
+            os.makedirs(real_home, exist_ok=True)
+            sh_engine = _extract_embedded_py_from_sh(SH_SCRIPT)
+            engine_file = os.path.join(self.tmp, 'engine_real_cua.py')
+            with open(engine_file, 'w', encoding='utf-8') as f:
+                f.write(sh_engine)
+            p_real = subprocess.run(
+                [
+                    sys.executable, '-B', '-I', '-X', 'utf8', engine_file,
+                    '--cua-mirror-install',
+                    '--isolated-home',
+                    '--home', real_home,
+                    '--cua-offline-dir', frozen_dir,
+                ],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(p_real.returncode, 0, p_real.stdout + p_real.stderr)
+            real_bin = os.path.join(real_home, '.local', 'bin', 'cua-driver')
+            self.assertTrue(os.path.isfile(real_bin) and os.access(real_bin, os.X_OK))
+            self.assertIn('0.73.1', subprocess.check_output([real_bin, '--version'], text=True))
+
+    def test_09_cua_mirror_fail_closed_security_matrix_and_preserve_old_binary(self):
+        home = os.path.join(self.tmp, 'home_cua_sec')
+        old_bin = os.path.join(home, '.local', 'bin', 'cua-driver')
+        os.makedirs(os.path.dirname(old_bin), exist_ok=True)
+        old_bytes = b'#!/bin/sh\necho "OLD_BINARY_MUST_SURVIVE 0.70.0"\n'
+        with open(old_bin, 'wb') as f:
+            f.write(old_bytes)
+        os.chmod(old_bin, 0o755)
+
+        cases = [
+            ('tamper_sha', dict(tamper_sha=True), 'SHA-256'),
+            ('tamper_size', dict(tamper_size=True), 'size'),
+            ('bad_top_license', dict(manifest_overrides={'license': 'AGPL-3.0-only'}), '顶层许可证不合规'),
+            ('bad_plat_license', dict(platform_overrides={'license': 'GPL-3.0-only'}), '平台许可证不合规'),
+            ('agpl_string_true', dict(manifest_overrides={'agplFreeConfirmed': 'true'}), 'agplFreeConfirmed'),
+            ('agpl_false', dict(manifest_overrides={'agplFreeConfirmed': False}), 'agplFreeConfirmed'),
+            ('bad_companion_traversal', dict(platform_overrides={'companionRelPaths': ['../escape.txt']}), 'companionRelPaths'),
+            ('missing_companion', dict(platform_overrides={'companionRelPaths': ['cua-driver-rs-0.73.1-darwin-arm64/missing.txt']}), '缺失声明文件'),
+            ('tar_traversal', dict(extra_tar_members=[('../escaped_cua.txt', b'evil')]), '路径穿越'),
+            ('tar_symlink', dict(add_symlink=True), '符号链接'),
+            ('tar_perception', dict(extra_tar_members=[('cua-driver-rs-0.73.1-darwin-arm64/cua-perception', b'agpl')]), 'cua-perception'),
+        ]
+
+        for idx, (label, kwargs, expected_err) in enumerate(cases):
+            cdir = os.path.join(self.tmp, f'cua_bad_{idx}_{label}')
+            self._build_mock_cua_mirror(cdir, **kwargs)
+            res = self._run_sh(
+                home,
+                extra_env={
+                    'HIS_MCP_SKIP_CUA_INSTALL': '0',
+                    'HIS_MCP_FORCE_CUA_INSTALL': '1',
+                    'HIS_MCP_CUA_OFFLINE_DIR': cdir,
+                },
+                cli_args=['--zip-path', self.zip_path, '--manifest-path', self.manifest_path],
+            )
+            err = res.stderr.decode('utf-8', 'replace')
+            self.assertEqual(res.returncode, 2, f'Case {label} expected rc=2, got {res.returncode}\nSTDERR:\n{err}')
+            self.assertIn(expected_err, err, f'Case {label} missing {expected_err!r} in:\n{err}')
+            with open(old_bin, 'rb') as f:
+                self.assertEqual(f.read(), old_bytes, f'Case {label} modified existing old binary!')
+
+        # Also verify zip pre-audit rejects traversal, symlink, and cua-perception before extracting any file
+        sh_engine = _extract_embedded_py_from_sh(SH_SCRIPT)
+        ns = {}
+        exec(compile(sh_engine, '<deploy_engine>', 'exec'), ns)
+        preaudit = ns['_preaudit_and_extract_cua_archive']
+        CuaIntegrityError = ns['CuaIntegrityError']
+        base_spec = {
+            'binaryRelPath': 'pkg/cua-driver.exe',
+            'companionRelPaths': [],
+            'appBundleRelPath': '',
+        }
+        for zlabel, builder in (
+            ('zip_traversal', lambda zf: (zf.writestr('pkg/cua-driver.exe', b'MZ'), zf.writestr('../evil.exe', b'x'))),
+            ('zip_perception', lambda zf: (zf.writestr('pkg/cua-driver.exe', b'MZ'), zf.writestr('pkg/cua-perception.exe', b'x'))),
+            ('zip_symlink', lambda zf: (
+                zf.writestr('pkg/cua-driver.exe', b'MZ'),
+                zf.writestr(type('ZI', (), {}) if False else (lambda zi: (setattr(zi, 'external_attr', (stat.S_IFLNK | 0o777) << 16), zi)[1])(zipfile.ZipInfo('pkg/link')), b'/etc/passwd'),
+            )),
+        ):
+            zp = os.path.join(self.tmp, f'{zlabel}.zip')
+            ex = os.path.join(self.tmp, f'{zlabel}_out')
+            os.makedirs(ex, exist_ok=True)
+            with zipfile.ZipFile(zp, 'w') as zf:
+                builder(zf)
+            with self.assertRaises(CuaIntegrityError, msg=f'{zlabel} must fail pre-audit'):
+                preaudit(zp, 'zip', base_spec, ex)
+            self.assertEqual(os.listdir(ex), [], f'{zlabel} must NOT extract any file before audit passes!')
+
+    def test_10_cua_mirror_explicit_lock_source_and_offline_degradation(self):
+        dead_port = _get_closed_localhost_port()
+        cua_dir = os.path.join(self.tmp, 'cua_live_sentinel')
+        mf_path, tar_path, tar_name = self._build_mock_cua_mirror(cua_dir)
+        cua_fmap = {
+            '/static/downloads/dfhis/cua-driver/manifest.json': mf_path,
+            f'/static/downloads/dfhis/cua-driver/{tar_name}': tar_path,
+        }
+        pack_only_fmap = {
+            '/static/downloads/dfhis/dfhis-skill-pack.json': self.manifest_path,
+            '/static/downloads/dfhis/dfhis-skill-pack.zip': self.zip_path,
+        }
+
+        with _PackHTTPServer(cua_fmap, support_range=True) as live_lan, _PackHTTPServer(cua_fmap, support_range=True) as live_ext:
+            # A) Explicit HIS_MCP_CUA_MIRROR_BASE_URL unreachable -> Fail-Closed rc=2, ZERO drift
+            home_a = os.path.join(self.tmp, 'home_lock_a')
+            os.makedirs(home_a, exist_ok=True)
+            r_a = self._run_sh(
+                home_a,
+                extra_env={
+                    'HIS_MCP_SKIP_CUA_INSTALL': '0',
+                    'HIS_MCP_CUA_MIRROR_BASE_URL': f'http://127.0.0.1:{dead_port}/cua-driver',
+                    'HIS_MCP_CUA_LAN_BASE_URL': f'{live_lan.base_url}/static/downloads/dfhis/cua-driver',
+                    'HIS_MCP_CUA_EXTERNAL_BASE_URL': f'{live_ext.base_url}/static/downloads/dfhis/cua-driver',
+                },
+                cli_args=['--zip-path', self.zip_path, '--manifest-path', self.manifest_path],
+            )
+            self.assertEqual(r_a.returncode, 2)
+            self.assertEqual(live_lan.requests_seen, [])
+            self.assertEqual(live_ext.requests_seen, [])
+
+            # B) Explicit HIS_MCP_CUA_OFFLINE_DIR missing -> Fail-Closed rc=2, ZERO drift
+            r_b = self._run_sh(
+                home_a,
+                extra_env={
+                    'HIS_MCP_SKIP_CUA_INSTALL': '0',
+                    'HIS_MCP_CUA_OFFLINE_DIR': os.path.join(self.tmp, 'no_such_offline_dir'),
+                    'HIS_MCP_CUA_LAN_BASE_URL': f'{live_lan.base_url}/static/downloads/dfhis/cua-driver',
+                    'HIS_MCP_CUA_EXTERNAL_BASE_URL': f'{live_ext.base_url}/static/downloads/dfhis/cua-driver',
+                },
+                cli_args=['--zip-path', self.zip_path, '--manifest-path', self.manifest_path],
+            )
+            self.assertEqual(r_b.returncode, 2)
+            self.assertEqual(live_lan.requests_seen, [])
+            self.assertEqual(live_ext.requests_seen, [])
+
+            # C) Explicit HIS_MCP_BASE_URL with 404 on /cua-driver/manifest.json -> graceful degradation rc=0, ZERO drift to LAN/EXT
+            home_c = os.path.join(self.tmp, 'home_lock_c')
+            os.makedirs(os.path.join(home_c, '.qoder'), exist_ok=True)
+            with _PackHTTPServer(pack_only_fmap, support_range=True) as base_srv:
+                r_c = self._run_sh(
+                    home_c,
+                    extra_env={
+                        'HIS_MCP_SKIP_CUA_INSTALL': '0',
+                        'HIS_MCP_BASE_URL': base_srv.base_url,
+                        'HIS_MCP_CUA_LAN_BASE_URL': f'{live_lan.base_url}/static/downloads/dfhis/cua-driver',
+                        'HIS_MCP_CUA_EXTERNAL_BASE_URL': f'{live_ext.base_url}/static/downloads/dfhis/cua-driver',
+                        'HIS_MCP_TARGETS': 'qoder',
+                    },
+                )
+                out_c = r_c.stdout.decode('utf-8', 'replace')
+                err_c = r_c.stderr.decode('utf-8', 'replace')
+                self.assertEqual(r_c.returncode, 0, f'STDOUT:\n{out_c}\nSTDERR:\n{err_c}')
+                self.assertIn('explicit-base-no-cua-mirror-degraded', out_c)
+                self.assertEqual(live_lan.requests_seen, [])
+                self.assertEqual(live_ext.requests_seen, [])
+
+        # D) Full offline (LAN, External, official cua.ai all closed) -> graceful degradation rc=0, Steps 2-5 pass!
+        home_d = os.path.join(self.tmp, 'home_offline_deg')
+        os.makedirs(os.path.join(home_d, '.workbuddy'), exist_ok=True)
+        r_d = self._run_sh(
+            home_d,
+            extra_env={
+                'HIS_MCP_SKIP_CUA_INSTALL': '0',
+                'HIS_MCP_CUA_LAN_BASE_URL': f'http://127.0.0.1:{dead_port}/cua-driver',
+                'HIS_MCP_CUA_EXTERNAL_BASE_URL': f'http://127.0.0.1:{dead_port}/cua-driver',
+                'HIS_MCP_CUA_INSTALL_URL': f'http://127.0.0.1:{dead_port}/install.sh',
+            },
+            cli_args=['--zip-path', self.zip_path, '--manifest-path', self.manifest_path, '--targets', 'workbuddy'],
+        )
+        out_d = r_d.stdout.decode('utf-8', 'replace')
+        err_d = r_d.stderr.decode('utf-8', 'replace')
+        self.assertEqual(r_d.returncode, 0, f'STDOUT:\n{out_d}\nSTDERR:\n{err_d}')
+        self.assertIn('install-failed-degraded', out_d)
+        self.assertIn('desktop-cua   : 握手成功', out_d)
+        self.assertIn('his-remote-ops: 握手成功', out_d)
+
+    def test_11_windows_git_bash_delegation_and_safe_delete_cleanup(self):
+        # 1) Mock cygpath + mock powershell.exe under MINGW64_NT-10.0
+        fake_bin = os.path.join(self.tmp, 'win_bash_bin')
+        os.makedirs(fake_bin, exist_ok=True)
+        capture_file = os.path.join(self.tmp, 'ps_capture.json')
+
+        cygpath_bin = os.path.join(fake_bin, 'cygpath')
+        with open(cygpath_bin, 'w', encoding='utf-8') as f:
+            f.write('#!/bin/sh\nif [ "$1" = "-w" ]; then shift; fi\nprintf "WIN:%s\\n" "$1"\n')
+        os.chmod(cygpath_bin, 0o755)
+
+        mock_ps = os.path.join(fake_bin, 'mock_powershell.sh')
+        with open(mock_ps, 'w', encoding='utf-8') as f:
+            f.write(
+                f'#!{sys.executable}\n'
+                'import json, os, sys\n'
+                f'cap = {capture_file!r}\n'
+                'data = {\n'
+                '    "argv": sys.argv[1:],\n'
+                '    "has_home": "HIS_MCP_HOME" in os.environ,\n'
+                '    "env": {k: os.environ.get(k) for k in sorted(os.environ) if k.startswith("HIS_MCP_")},\n'
+                '}\n'
+                'with open(cap, "w", encoding="utf-8") as fh:\n'
+                '    json.dump(data, fh, ensure_ascii=False)\n'
+                'sys.exit(int(os.environ.get("MOCK_PS_RC", "0")))\n'
+            )
+        os.chmod(mock_ps, 0o755)
+
+        env_base = os.environ.copy()
+        for k in list(env_base):
+            if k.startswith('HIS_MCP_'):
+                env_base.pop(k, None)
+        env_base['PATH'] = fake_bin + os.pathsep + env_base.get('PATH', '')
+        env_base['HIS_MCP_FORCE_UNAME_S'] = 'MINGW64_NT-10.0'
+        env_base['HIS_MCP_POWERSHELL_BIN'] = mock_ps
+        env_base['MOCK_PS_RC'] = '7'
+
+        # A) Without --home / HIS_MCP_HOME: MUST NOT pass POSIX HIS_MCP_HOME; converts paths with cygpath -w & preserves rc=7
+        p_a = subprocess.run(
+            [
+                'bash', SH_SCRIPT,
+                '--mode', 'full',
+                '--targets', 'workbuddy,qoder',
+                '--zip-path', '/c/tmp/pack.zip',
+                '--manifest-path', '/c/tmp/pack.json',
+                '--cua-offline-dir', '/c/tmp/cua',
+                '--skip-cua-install',
+            ],
+            stdin=subprocess.DEVNULL, capture_output=True, env=env_base, timeout=20,
+        )
+        self.assertEqual(p_a.returncode, 7, p_a.stdout.decode('utf-8', 'replace') + p_a.stderr.decode('utf-8', 'replace'))
+        self.assertIn('检测到当前处于 Windows Bash 环境', p_a.stdout.decode('utf-8', 'replace'))
+        with open(capture_file, encoding='utf-8') as f:
+            cap_a = json.load(f)
+        self.assertFalse(cap_a['has_home'], f'Default $HOME must NOT be forwarded as HIS_MCP_HOME: {cap_a}')
+        self.assertEqual(cap_a['env']['HIS_MCP_MODE'], 'full')
+        self.assertEqual(cap_a['env']['HIS_MCP_TARGETS'], 'workbuddy,qoder')
+        self.assertEqual(cap_a['env']['HIS_MCP_ZIP_PATH'], 'WIN:/c/tmp/pack.zip')
+        self.assertEqual(cap_a['env']['HIS_MCP_MANIFEST_PATH'], 'WIN:/c/tmp/pack.json')
+        self.assertEqual(cap_a['env']['HIS_MCP_CUA_OFFLINE_DIR'], 'WIN:/c/tmp/cua')
+        self.assertEqual(cap_a['env']['HIS_MCP_SKIP_CUA_INSTALL'], '1')
+        self.assertIn('-File', cap_a['argv'])
+        file_idx = cap_a['argv'].index('-File')
+        self.assertTrue(cap_a['argv'][file_idx + 1].startswith('WIN:'))
+        self.assertTrue(cap_a['argv'][file_idx + 1].endswith('install-his-mcp.ps1'))
+
+        # B) With explicit --home: MUST forward cygpath-converted HIS_MCP_HOME
+        env_b = dict(env_base, MOCK_PS_RC='0')
+        p_b = subprocess.run(
+            ['bash', SH_SCRIPT, '--home', '/c/Users/dev'],
+            stdin=subprocess.DEVNULL, capture_output=True, env=env_b, timeout=20,
+        )
+        self.assertEqual(p_b.returncode, 0, p_b.stdout.decode('utf-8', 'replace') + p_b.stderr.decode('utf-8', 'replace'))
+        with open(capture_file, encoding='utf-8') as f:
+            cap_b = json.load(f)
+        self.assertTrue(cap_b['has_home'])
+        self.assertEqual(cap_b['env']['HIS_MCP_HOME'], 'WIN:/c/Users/dev')
+
+        # C) Missing powershell.exe -> clear Chinese manual guidance & rc=1
+        env_c = dict(env_base, HIS_MCP_POWERSHELL_BIN='/nonexistent/powershell.exe')
+        p_c = subprocess.run(['bash', SH_SCRIPT], stdin=subprocess.DEVNULL, capture_output=True, env=env_c, timeout=20)
+        self.assertEqual(p_c.returncode, 1)
+        err_c = p_c.stderr.decode('utf-8', 'replace')
+        self.assertIn('未检测到可用的 powershell.exe', err_c)
+        self.assertIn('install-his-mcp.ps1', err_c)
+
+        # D) WorkBuddy `safe-delete` rm-wrapper immunity + exit code preservation (both success=0 and failure!=0)
+        safe_del_bin = os.path.join(self.tmp, 'safe_delete_bin')
+        os.makedirs(safe_del_bin, exist_ok=True)
+        fake_rm = os.path.join(safe_del_bin, 'rm')
+        with open(fake_rm, 'w', encoding='utf-8') as f:
+            f.write('#!/bin/sh\necho "safe-delete: embedded drive prefix is not allowed" >&2\nexit 1\n')
+        os.chmod(fake_rm, 0o755)
+
+        isolated_tmp = os.path.join(self.tmp, 'custom_tmpdir')
+        os.makedirs(isolated_tmp, exist_ok=True)
+        home_sd = os.path.join(self.tmp, 'home_safe_del')
+        os.makedirs(os.path.join(home_sd, '.workbuddy'), exist_ok=True)
+
+        # Success run under hostile rm MUST exit 0 and leave zero temp dirs behind
+        p_ok = self._run_sh(
+            home_sd,
+            extra_env={
+                'PATH': safe_del_bin + os.pathsep + os.environ.get('PATH', ''),
+                'TMPDIR': isolated_tmp + '/',
+            },
+            cli_args=['--zip-path', self.zip_path, '--manifest-path', self.manifest_path, '--targets', 'workbuddy'],
+        )
+        self.assertEqual(
+            p_ok.returncode, 0,
+            f'Hostile rm must NOT turn success into Exit Code 1!\nSTDOUT:\n{p_ok.stdout.decode("utf-8", "replace")}\nSTDERR:\n{p_ok.stderr.decode("utf-8", "replace")}',
+        )
+        leaked_ok = [n for n in os.listdir(isolated_tmp) if n.startswith('his-mcp-install')]
+        self.assertEqual(leaked_ok, [], f'Temp dir was not cleaned by Python shutil.rmtree: {leaked_ok}')
+
+        # Failing run under hostile rm MUST preserve non-zero exit code and still clean temp dir
+        dead_port = _get_closed_localhost_port()
+        p_fail = self._run_sh(
+            home_sd,
+            extra_env={
+                'PATH': safe_del_bin + os.pathsep + os.environ.get('PATH', ''),
+                'TMPDIR': isolated_tmp + '/',
+                'HIS_MCP_BASE_URL': f'http://127.0.0.1:{dead_port}/static/downloads/dfhis',
+            },
+        )
+        self.assertNotEqual(p_fail.returncode, 0)
+        leaked_fail = [n for n in os.listdir(isolated_tmp) if n.startswith('his-mcp-install')]
+        self.assertEqual(leaked_fail, [], f'Temp dir leaked on failure run: {leaked_fail}')
 
 
 if __name__ == '__main__':

@@ -635,12 +635,13 @@ def inspect_policy_files():
 # ---------------------------------------------------------------------------
 
 def find_cua_driver_binary():
-    env_bin = os.environ.get('CUA_DRIVER_BIN', '').strip()
-    if env_bin:
-        expanded = os.path.abspath(os.path.expanduser(env_bin))
-        if os.path.isfile(expanded):
-            return expanded
-        return None
+    for env_key in ('CUA_DRIVER_BIN', 'CUA_DRIVER_PATH'):
+        env_bin = os.environ.get(env_key, '').strip()
+        if env_bin:
+            expanded = os.path.abspath(os.path.expanduser(env_bin))
+            if os.path.isfile(expanded) and (os.name == 'nt' or os.access(expanded, os.X_OK)):
+                return expanded
+            return None
 
     for name in ('cua-driver.exe', 'cua-driver') if os.name == 'nt' else ('cua-driver',):
         found = shutil.which(name)
@@ -650,12 +651,17 @@ def find_cua_driver_binary():
     home = os.path.expanduser('~')
     if os.name == 'nt':
         local_app = os.environ.get('LOCALAPPDATA', '')
+        prog_files = os.environ.get('ProgramFiles', '')
         candidates = [
+            os.path.join(local_app, 'cua-driver', 'bin', 'cua-driver.exe') if local_app else '',
             os.path.join(local_app, 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe') if local_app else '',
             os.path.join(home, '.cua-driver', 'packages', 'current', 'cua-driver.exe'),
             os.path.join(local_app, 'Programs', 'trycua', 'cua-driver-rs', 'bin', 'cua-driver.exe') if local_app else '',
             os.path.join(local_app, 'Programs', 'cua-driver', 'cua-driver.exe') if local_app else '',
+            os.path.join(local_app, 'cua-driver', 'cua-driver.exe') if local_app else '',
             os.path.join(home, '.local', 'bin', 'cua-driver.exe'),
+            os.path.join(prog_files, 'cua-driver', 'bin', 'cua-driver.exe') if prog_files else '',
+            os.path.join(prog_files, 'cua-driver', 'cua-driver.exe') if prog_files else '',
             os.path.join(home, '.cargo', 'bin', 'cua-driver.exe'),
         ]
     else:
@@ -663,10 +669,12 @@ def find_cua_driver_binary():
             os.path.join(home, '.local', 'bin', 'cua-driver'),
             '/opt/homebrew/bin/cua-driver',
             '/usr/local/bin/cua-driver',
+            '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+            os.path.join(home, 'Applications', 'CuaDriver.app', 'Contents', 'MacOS', 'cua-driver'),
             os.path.join(home, '.cargo', 'bin', 'cua-driver'),
         ]
     for cand in candidates:
-        if cand and os.path.isfile(cand) and os.access(cand, os.X_OK):
+        if cand and os.path.isfile(cand) and (os.name == 'nt' or os.access(cand, os.X_OK)):
             return cand
     return None
 
@@ -1835,7 +1843,7 @@ class DesktopCuaGuardServer:
                 if sys.platform == 'darwin':
                     remediation.append('安装 cua-driver（macOS）：按 Cua Driver 官方发布包安装至 ~/.local/bin/cua-driver 或 /opt/homebrew/bin/cua-driver，或设置 CUA_DRIVER_BIN。')
                 elif sys.platform == 'win32':
-                    remediation.append('安装 cua-driver（Windows）：安装 cua-driver.exe 至 %LOCALAPPDATA%\\Programs\\cua-driver\\ 或加入 PATH，或设置 CUA_DRIVER_BIN。')
+                    remediation.append('安装 cua-driver（Windows）：运行东昉 HIS 一键部署脚本自动从内/外网镜像安装至 %LOCALAPPDATA%\\cua-driver\\bin\\cua-driver.exe，或放入 %USERPROFILE%\\.local\\bin\\cua-driver.exe / 设置 CUA_DRIVER_BIN。')
                 else:
                     remediation.append('安装 cua-driver（Linux）：安装至 ~/.local/bin/cua-driver 并确保已启用 AT-SPI，或设置 CUA_DRIVER_BIN。')
             if binary and not self.upstream.is_running():

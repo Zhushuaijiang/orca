@@ -112,4 +112,4 @@ python3 -I "$SKILL_DIR/scripts/mcp_server.py" --selftest
 python3 -I "$SKILL_DIR/scripts/register_mcp.py" --selftest
 ```
 
-> **无 Orca 跨平台独立部署（支持 WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Cursor 等全 9 端）**：请使用同套一键安装脚本 `~/.agents/skills/desktop-computer-use/scripts/install-his-mcp.{sh,ps1}`，内外网一键命令与运维托管指引见 `../desktop-computer-use/references/team-standalone-deploy.md`。
+> **无 Orca 跨平台独立部署（支持 WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Cursor 等全 9 端）**：请使用同套一键安装脚本 `~/.agents/skills/desktop-computer-use/scripts/install-his-mcp.{sh,ps1}`（支持 Windows 免单装 Python、`cua-driver` 内外网 MIT 镜像安装、`CUA_DRIVER_BIN` / `CUA_DRIVER_PATH` 及 Windows `%LOCALAPPDATA%\cua-driver\bin\cua-driver.exe` 统一自动探测，以及 Windows Git Bash 自动转交 PowerShell），内外网一键命令与运维托管指引见 `../desktop-computer-use/references/team-standalone-deploy.md`。

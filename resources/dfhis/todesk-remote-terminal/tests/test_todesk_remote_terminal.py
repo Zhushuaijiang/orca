@@ -1429,6 +1429,56 @@ class TestHisRemoteOpsRegistrarExtended(unittest.TestCase):
             # Selftest passes
             self.assertEqual(self.reg.run_selftest(), 0)
 
+    def test_find_cua_driver_binary_windows_paths_env_precedence_and_fail_closed(self):
+        with tempfile.TemporaryDirectory() as td:
+            fake_home = os.path.join(td, 'win_home')
+            fake_local = os.path.join(td, 'win_local')
+            fake_pf = os.path.join(td, 'win_pf')
+
+            # 1) Windows discovery without PATH (including new %LOCALAPPDATA%\cua-driver\bin\cua-driver.exe)
+            for rel_root, rel_parts in (
+                (fake_local, ('cua-driver', 'bin', 'cua-driver.exe')),
+                (fake_local, ('Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe')),
+                (fake_home, ('.cua-driver', 'packages', 'current', 'cua-driver.exe')),
+                (fake_home, ('.local', 'bin', 'cua-driver.exe')),
+                (fake_pf, ('cua-driver', 'bin', 'cua-driver.exe')),
+            ):
+                target = os.path.join(rel_root, *rel_parts)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, 'wb') as f:
+                    f.write(b'MZ')
+                try:
+                    with mock.patch.dict(
+                        os.environ,
+                        {'LOCALAPPDATA': fake_local, 'ProgramFiles': fake_pf, 'CUA_DRIVER_BIN': '', 'CUA_DRIVER_PATH': ''},
+                    ), mock.patch.object(todesk_exec.os, 'name', 'nt'), \
+                         mock.patch.object(todesk_exec.shutil, 'which', return_value=None), \
+                         mock.patch.object(todesk_exec.os.path, 'expanduser', return_value=fake_home):
+                        self.assertEqual(todesk_exec.find_cua_driver_binary(), target)
+                finally:
+                    os.remove(target)
+
+            # 2) Env precedence CUA_DRIVER_BIN > CUA_DRIVER_PATH
+            bin_a = os.path.join(td, 'cua-bin-a')
+            bin_b = os.path.join(td, 'cua-bin-b')
+            for bp in (bin_a, bin_b):
+                with open(bp, 'w', encoding='utf-8') as f:
+                    f.write('#!/bin/sh\necho cua-driver 0.73.1\n')
+                os.chmod(bp, 0o755)
+            with mock.patch.dict(os.environ, {'CUA_DRIVER_BIN': bin_a, 'CUA_DRIVER_PATH': bin_b}), \
+                 mock.patch.object(todesk_exec.shutil, 'which', return_value='/usr/local/bin/cua-driver'):
+                self.assertEqual(todesk_exec.find_cua_driver_binary(), os.path.abspath(bin_a))
+
+            # 3) Explicit nonexistent CUA_DRIVER_BIN or CUA_DRIVER_PATH MUST Fail-Closed (return None, no PATH fallback)
+            missing_bin = os.path.join(td, 'does-not-exist')
+            with mock.patch.dict(os.environ, {'CUA_DRIVER_BIN': missing_bin, 'CUA_DRIVER_PATH': bin_b}), \
+                 mock.patch.object(todesk_exec.shutil, 'which', return_value='/usr/local/bin/cua-driver'):
+                self.assertIsNone(todesk_exec.find_cua_driver_binary())
+
+            with mock.patch.dict(os.environ, {'CUA_DRIVER_BIN': '', 'CUA_DRIVER_PATH': missing_bin}), \
+                 mock.patch.object(todesk_exec.shutil, 'which', return_value='/usr/local/bin/cua-driver'):
+                self.assertIsNone(todesk_exec.find_cua_driver_binary())
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

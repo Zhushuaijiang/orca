@@ -57,7 +57,7 @@ description: 全编码 Agent 通用受控本机桌面 Computer Use MCP（`deskto
 
 ## 5. 跨 Agent 注册、无 Orca 一键部署与离线自检命令
 
-未安装 Orca 或需独立接入 **WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder** 时，请使用跨平台一键部署脚本（`scripts/install-his-mcp.sh`、`scripts/install-his-mcp.ps1`），完整内外网一键命令与运维托管说明见 [references/team-standalone-deploy.md](./references/team-standalone-deploy.md)。
+未安装 Orca 或需独立接入 **WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder** 时，请使用跨平台一键部署脚本（`scripts/install-his-mcp.sh`、`scripts/install-his-mcp.ps1`），支持 Windows 免单装 Python（自动复用 IDE/`uv`/Orca 内置 Python 3.7+）、`cua-driver` 内外网 MIT 镜像先审后解安装（Windows 默认落盘 `%LOCALAPPDATA%\cua-driver\bin\cua-driver.exe` 且运行时自动探测免刷新 PATH）与 Windows Git Bash 自动转交 PowerShell，完整内外网一键命令与运维托管说明见 [references/team-standalone-deploy.md](./references/team-standalone-deploy.md)。
 
 ```bash
 SKILL_DIR="$HOME/.agents/skills/desktop-computer-use"

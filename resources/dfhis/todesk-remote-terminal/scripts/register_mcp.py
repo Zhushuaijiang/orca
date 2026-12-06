@@ -18,6 +18,7 @@ Supported targets (9):
   - qoder        : `<home>/.qoder/settings.json`
 """
 import argparse
+from collections import deque
 from datetime import datetime, timezone
 import json
 import os
@@ -49,6 +50,34 @@ BACKUP_DIR_REL = os.path.join('.cache', 'his-mcp-backups')
 _BACKUP_SEQ = 0
 
 
+EMBEDDED_PYTHON_MAX_DEPTH = 5
+EMBEDDED_PYTHON_PRUNE_DIRS = frozenset({
+    'node_modules',
+    '.git',
+    'site-packages',
+    'lib',
+    'include',
+    'tcl',
+    'doc',
+    'tools',
+    'cache',
+    'caches',
+    'logs',
+    'tmp',
+    'temp',
+    'worktrees',
+    'sessions',
+    'blobs',
+    'backups',
+    'skills',
+    '__pycache__',
+})
+_PYTHON_PROBE_SNIPPET = (
+    'import sys; assert sys.version_info >= (3, 7); '
+    'print("{0}.{1}.{2}|{3}".format(sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable))'
+)
+
+
 def is_windows_store_python_stub(path):
     """Return True if path points inside WindowsApps (0-byte Microsoft Store alias stub)."""
     if not path:
@@ -57,7 +86,25 @@ def is_windows_store_python_stub(path):
     return '\\microsoft\\windowsapps\\' in norm
 
 
-def _probe_python_candidate(cmd_list, is_windows=None, which_fn=None, isfile_fn=None):
+def _is_venv_scripts_python(path):
+    norm = str(path or '').replace('/', '\\').lower()
+    return 1 if ('\\scripts\\' in norm or '\\venv\\' in norm or '\\.venv\\' in norm) else 0
+
+
+def _parse_probe_output(stdout):
+    lines = [ln.strip() for ln in (stdout or '').splitlines() if ln.strip()]
+    if not lines:
+        return None, ''
+    last = lines[-1]
+    if '|' in last:
+        ver_str, exe = last.split('|', 1)
+        m = re.match(r'^(\d+)\.(\d+)\.(\d+)$', ver_str.strip())
+        if m:
+            return (int(m.group(1)), int(m.group(2)), int(m.group(3))), exe.strip()
+    return (0, 0, 0), last
+
+
+def _probe_python_candidate_info(cmd_list, is_windows=None, which_fn=None, isfile_fn=None):
     if not cmd_list:
         return None
     nt_mode = (os.name == 'nt') if is_windows is None else bool(is_windows)
@@ -75,49 +122,268 @@ def _probe_python_candidate(cmd_list, is_windows=None, which_fn=None, isfile_fn=
 
     try:
         res = subprocess.run(
-            [*cmd_list, '-c', 'import sys; assert sys.version_info >= (3, 7); print(sys.executable)'],
+            [*cmd_list, '-c', _PYTHON_PROBE_SNIPPET],
             capture_output=True,
             encoding='utf-8',
             errors='replace',
             timeout=5,
         )
         if res.returncode == 0:
-            lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
-            exe = lines[-1] if lines else ''
+            ver, exe = _parse_probe_output(res.stdout)
             if exe and (not nt_mode or not is_windows_store_python_stub(exe)) and isfile(exe):
-                return exe
+                return {'path': exe, 'version': ver or (0, 0, 0)}
     except Exception:
         pass
     return None
 
 
-def _windows_python_fallback_paths():
-    paths = []
+def _probe_python_candidate(cmd_list, is_windows=None, which_fn=None, isfile_fn=None):
+    info = _probe_python_candidate_info(cmd_list, is_windows=is_windows, which_fn=which_fn, isfile_fn=isfile_fn)
+    return info['path'] if info else None
+
+
+def _windows_path_python_candidates(env=None, isfile_fn=None, path_sep=None):
+    env_map = os.environ if env is None else env
+    isfile = os.path.isfile if isfile_fn is None else isfile_fn
+    raw_path = env_map.get('PATH') or env_map.get('Path') or ''
+    if path_sep is None:
+        sep = ';' if (os.name == 'nt' or (';' in raw_path and os.pathsep != ';')) else os.pathsep
+    else:
+        sep = path_sep
+
+    candidates = []
+    seen = set()
+    for entry in raw_path.split(sep):
+        d = entry.strip().strip('"')
+        if not d:
+            continue
+        if is_windows_store_python_stub(d.rstrip('/\\') + '\\python.exe'):
+            continue
+        for exe_name in ('python.exe', 'python3.exe'):
+            cand = os.path.join(d, exe_name)
+            key = cand.replace('/', '\\').lower()
+            if key in seen or is_windows_store_python_stub(cand):
+                continue
+            if isfile(cand):
+                seen.add(key)
+                candidates.append([cand])
+    candidates.append(['py', '-3'])
+    return candidates
+
+
+def _windows_official_python_candidates(env=None, isdir_fn=None, listdir_fn=None, isfile_fn=None):
+    env_map = os.environ if env is None else env
+    isdir = os.path.isdir if isdir_fn is None else isdir_fn
+    listdir = os.listdir if listdir_fn is None else listdir_fn
+    isfile = os.path.isfile if isfile_fn is None else isfile_fn
+
     roots = []
-    local_app = os.environ.get('LOCALAPPDATA')
+    local_app = env_map.get('LOCALAPPDATA')
     if local_app:
         roots.append(os.path.join(local_app, 'Programs', 'Python'))
-    prog_files = os.environ.get('ProgramFiles')
+    prog_files = env_map.get('ProgramFiles')
     if prog_files:
         roots.append(prog_files)
+    prog_files_x86 = env_map.get('ProgramFiles(x86)')
+    if prog_files_x86:
+        roots.append(prog_files_x86)
     roots.append('C:\\')
 
+    scored = []
+    seen = set()
     for root in roots:
-        if not os.path.isdir(root):
+        if not isdir(root):
             continue
         try:
-            entries = sorted(os.listdir(root), reverse=True)
+            entries = listdir(root)
         except OSError:
             continue
         for name in entries:
-            if re.match(r'^Python3\d+$', name, re.IGNORECASE):
-                cand = os.path.join(root, name, 'python.exe')
-                if os.path.isfile(cand) and not is_windows_store_python_stub(cand):
-                    paths.append([cand])
-    return paths
+            m = re.match(r'^Python3(\d+)$', name, re.IGNORECASE)
+            if not m:
+                continue
+            minor_num = int(m.group(1))
+            for exe_name in ('python.exe', 'python3.exe'):
+                cand = os.path.join(root, name, exe_name)
+                key = cand.replace('/', '\\').lower()
+                if key in seen or is_windows_store_python_stub(cand):
+                    continue
+                if isfile(cand):
+                    seen.add(key)
+                    scored.append((minor_num, cand))
+
+    scored.sort(key=lambda item: (-item[0], item[1].lower()))
+    return [[cand] for _, cand in scored]
 
 
-def resolve_python_command():
+def _bounded_bfs_python_exes(root_dir, max_depth=EMBEDDED_PYTHON_MAX_DEPTH, max_results=24):
+    found = []
+    seen_files = set()
+    visited_dirs = set()
+    if not root_dir or not os.path.isdir(root_dir):
+        return found
+
+    queue = deque([(root_dir, 0)])
+    while queue and len(found) < max_results:
+        cur_dir, depth = queue.popleft()
+        try:
+            real_cur = os.path.normcase(os.path.realpath(cur_dir))
+        except OSError:
+            real_cur = os.path.normcase(cur_dir)
+        if real_cur in visited_dirs:
+            continue
+        visited_dirs.add(real_cur)
+
+        try:
+            names = sorted(os.listdir(cur_dir))
+        except OSError:
+            continue
+
+        for name in names:
+            low = name.lower()
+            full = os.path.join(cur_dir, name)
+            if low in ('python.exe', 'python3.exe'):
+                if os.path.isfile(full) and not is_windows_store_python_stub(full):
+                    key = full.replace('/', '\\').lower()
+                    if key not in seen_files:
+                        seen_files.add(key)
+                        found.append(full)
+                        if len(found) >= max_results:
+                            break
+            elif depth < max_depth and low not in EMBEDDED_PYTHON_PRUNE_DIRS:
+                if os.path.isdir(full) and not os.path.islink(full):
+                    queue.append((full, depth + 1))
+    return found
+
+
+def _windows_embedded_python_candidates(home_dir=None, env=None):
+    env_map = os.environ if env is None else env
+    user_home = home_dir or env_map.get('USERPROFILE') or os.path.expanduser('~')
+    local_app = env_map.get('LOCALAPPDATA') or ''
+    app_data = env_map.get('APPDATA') or ''
+
+    out = []
+    seen = set()
+
+    def _add(cand):
+        if not cand or is_windows_store_python_stub(cand):
+            return
+        key = cand.replace('/', '\\').lower()
+        if key in seen:
+            return
+        if os.path.isfile(cand):
+            seen.add(key)
+            out.append([cand])
+
+    # Explicit fast-path for WorkBuddy / CodeBuddy / Qoder managed Python versions
+    for dotdir in ('.workbuddy', '.workbuddy-ai', '.codebuddy', '.qoder'):
+        versions_root = os.path.join(user_home, dotdir, 'binaries', 'python', 'versions')
+        if not os.path.isdir(versions_root):
+            continue
+        try:
+            ver_entries = sorted(os.listdir(versions_root), reverse=True)
+        except OSError:
+            continue
+        for ver_name in ver_entries:
+            ver_dir = os.path.join(versions_root, ver_name)
+            if not os.path.isdir(ver_dir):
+                continue
+            for rel in (
+                ('python.exe',),
+                ('python3.exe',),
+                ('bin', 'python.exe'),
+                ('bin', 'python3.exe'),
+            ):
+                _add(os.path.join(ver_dir, *rel))
+
+    # Bounded BFS (depth 0..5, checking files at depth 5) across IDE / uv / Orca roots
+    bfs_roots = [
+        os.path.join(user_home, '.workbuddy'),
+        os.path.join(user_home, '.workbuddy-ai'),
+        os.path.join(user_home, '.codebuddy'),
+        os.path.join(user_home, '.qoder'),
+        os.path.join(app_data, 'uv', 'python') if app_data else '',
+        os.path.join(local_app, 'uv', 'python') if local_app else '',
+        os.path.join(user_home, '.local', 'share', 'uv', 'python'),
+        os.path.join(user_home, '.uv', 'python'),
+        os.path.join(user_home, '.orca'),
+        os.path.join(local_app, 'Orca') if local_app else '',
+        os.path.join(local_app, 'WorkBuddy') if local_app else '',
+        os.path.join(local_app, 'WorkBuddy-AI') if local_app else '',
+        os.path.join(local_app, 'CodeBuddy') if local_app else '',
+        os.path.join(local_app, 'Qoder') if local_app else '',
+        os.path.join(local_app, 'Programs', 'WorkBuddy') if local_app else '',
+        os.path.join(local_app, 'Programs', 'WorkBuddy-AI') if local_app else '',
+        os.path.join(local_app, 'Programs', 'CodeBuddy') if local_app else '',
+        os.path.join(local_app, 'Programs', 'Qoder') if local_app else '',
+    ]
+    for root in bfs_roots:
+        if not root or not os.path.isdir(root):
+            continue
+        for cand in _bounded_bfs_python_exes(root, max_depth=EMBEDDED_PYTHON_MAX_DEPTH):
+            _add(cand)
+    return out
+
+
+def _windows_python_fallback_paths(home_dir=None, env=None):
+    return [
+        *_windows_official_python_candidates(env=env),
+        *_windows_embedded_python_candidates(home_dir=home_dir, env=env),
+    ]
+
+
+def resolve_windows_python_command(home_dir=None, env=None, probe_fn=None, isfile_fn=None, path_sep=None):
+    """Resolve best Windows Python 3.7+ across Tier 1 (PATH + py -3), Tier 2 (official), Tier 3 (IDE/uv/Orca)."""
+    probe = _probe_python_candidate_info if probe_fn is None else probe_fn
+    tier_builders = (
+        (1, lambda: _windows_path_python_candidates(env=env, isfile_fn=isfile_fn, path_sep=path_sep)),
+        (2, lambda: _windows_official_python_candidates(env=env, isfile_fn=isfile_fn)),
+        (3, lambda: _windows_embedded_python_candidates(home_dir=home_dir, env=env)),
+    )
+    probed_keys = set()
+    for tier, builder in tier_builders:
+        verified = []
+        for idx, cand in enumerate(builder()):
+            key = tuple(c.replace('/', '\\').lower() for c in cand)
+            if key in probed_keys:
+                continue
+            probed_keys.add(key)
+            info = probe(cand)
+            if not info or not info.get('path'):
+                continue
+            exe = info['path']
+            if is_windows_store_python_stub(exe):
+                continue
+            ver = info.get('version') or (0, 0, 0)
+            verified.append((
+                tier,
+                _is_venv_scripts_python(exe),
+                -int(ver[0]),
+                -int(ver[1]),
+                -int(ver[2]),
+                idx,
+                exe,
+            ))
+        if verified:
+            verified.sort()
+            return verified[0][-1]
+    return None
+
+
+def _normalize_explicit_python_cmd(python_cmd):
+    raw = str(python_cmd).strip()
+    if not raw:
+        return None
+    if is_windows_store_python_stub(raw):
+        raise ValueError(f'Explicit --python-cmd points to a Microsoft Store WindowsApps stub: {raw}')
+    if re.match(r'^[A-Za-z]:[\\/]', raw):
+        return raw if os.name != 'nt' else os.path.abspath(raw)
+    if os.path.isabs(raw) or '/' in raw or '\\' in raw:
+        return os.path.abspath(os.path.expanduser(raw))
+    return raw
+
+
+def resolve_python_command(home_dir=None):
     if (
         not getattr(sys, 'frozen', False)
         and sys.executable
@@ -129,11 +395,9 @@ def resolve_python_command():
             return verified
 
     if os.name == 'nt':
-        candidates = [['py', '-3'], ['python'], ['python3'], *_windows_python_fallback_paths()]
-        for cand in candidates:
-            verified = _probe_python_candidate(cand)
-            if verified:
-                return verified
+        found = resolve_windows_python_command(home_dir=home_dir)
+        if found:
+            return found
         return None if is_windows_store_python_stub(sys.executable) else sys.executable
 
     for cand in ('/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3', 'python3', 'python'):
@@ -616,7 +880,15 @@ def sync_all_targets(
 
     selected = ORCA_MANAGED_TARGETS if orca_managed else (parsed_targets or VALID_TARGETS)
 
-    py_cmd = python_cmd or resolve_python_command()
+    try:
+        py_cmd = _normalize_explicit_python_cmd(python_cmd) if python_cmd else resolve_python_command(home_dir=home_dir)
+    except ValueError as exc:
+        return {
+            'ok': False,
+            'error': str(exc),
+            'serverName': SERVER_NAME,
+            'targets': [],
+        }
     if not py_cmd:
         return {
             'ok': False,

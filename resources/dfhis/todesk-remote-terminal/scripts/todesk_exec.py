@@ -1824,21 +1824,46 @@ _PRE_RETURN_REFUSAL_CODES = frozenset({
 
 def find_cua_driver_binary():
     """Locate local `cua-driver` executable without external dependencies."""
-    override = os.environ.get('CUA_DRIVER_PATH', '').strip()
-    if override:
-        cand = os.path.expanduser(override)
-        if os.path.isfile(cand) and os.access(cand, os.X_OK):
-            return cand
-    found = shutil.which('cua-driver')
-    if found:
-        return found
-    for cand in (
-        os.path.expanduser('~/.local/bin/cua-driver'),
-        '/usr/local/bin/cua-driver',
-        '/opt/homebrew/bin/cua-driver',
-        '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
-    ):
-        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+    for env_key in ('CUA_DRIVER_BIN', 'CUA_DRIVER_PATH'):
+        override = os.environ.get(env_key, '').strip()
+        if override:
+            cand = os.path.abspath(os.path.expanduser(override))
+            if os.path.isfile(cand) and (os.name == 'nt' or os.access(cand, os.X_OK)):
+                return cand
+            return None
+
+    for name in ('cua-driver.exe', 'cua-driver') if os.name == 'nt' else ('cua-driver',):
+        found = shutil.which(name)
+        if found and os.path.isfile(found):
+            return found
+
+    home = os.path.expanduser('~')
+    if os.name == 'nt':
+        local_app = os.environ.get('LOCALAPPDATA', '')
+        prog_files = os.environ.get('ProgramFiles', '')
+        candidates = (
+            os.path.join(local_app, 'cua-driver', 'bin', 'cua-driver.exe') if local_app else '',
+            os.path.join(local_app, 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe') if local_app else '',
+            os.path.join(home, '.cua-driver', 'packages', 'current', 'cua-driver.exe'),
+            os.path.join(local_app, 'Programs', 'trycua', 'cua-driver-rs', 'bin', 'cua-driver.exe') if local_app else '',
+            os.path.join(local_app, 'Programs', 'cua-driver', 'cua-driver.exe') if local_app else '',
+            os.path.join(local_app, 'cua-driver', 'cua-driver.exe') if local_app else '',
+            os.path.join(home, '.local', 'bin', 'cua-driver.exe'),
+            os.path.join(prog_files, 'cua-driver', 'bin', 'cua-driver.exe') if prog_files else '',
+            os.path.join(prog_files, 'cua-driver', 'cua-driver.exe') if prog_files else '',
+            os.path.join(home, '.cargo', 'bin', 'cua-driver.exe'),
+        )
+    else:
+        candidates = (
+            os.path.join(home, '.local', 'bin', 'cua-driver'),
+            '/opt/homebrew/bin/cua-driver',
+            '/usr/local/bin/cua-driver',
+            '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+            os.path.join(home, 'Applications', 'CuaDriver.app', 'Contents', 'MacOS', 'cua-driver'),
+            os.path.join(home, '.cargo', 'bin', 'cua-driver'),
+        )
+    for cand in candidates:
+        if cand and os.path.isfile(cand) and (os.name == 'nt' or os.access(cand, os.X_OK)):
             return cand
     return None
 
