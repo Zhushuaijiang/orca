@@ -1349,5 +1349,86 @@ class TestServeStdioMultithreadedParallelAndGracefulShutdown(unittest.TestCase):
         self.assertEqual(p3['terminalText'], 'WIN_1766_OK')
 
 
+class TestHisRemoteOpsRegistrarExtended(unittest.TestCase):
+    def setUp(self):
+        import register_mcp as todesk_register_mcp  # noqa: E402
+        self.reg = todesk_register_mcp
+        self.srv_script = os.path.join(SCRIPTS_DIR, 'mcp_server.py')
+
+    def test_nine_targets_including_cursor_qoder_preservation_fail_closed_and_backups(self):
+        import stat
+        with tempfile.TemporaryDirectory() as td:
+            for d in ('.gemini', '.claude', '.codex', '.cursor', '.workbuddy', '.workbuddy-ai', '.codebuddy', '.qoder'):
+                os.makedirs(os.path.join(td, d), exist_ok=True)
+            qoder_path = os.path.join(td, '.qoder', 'settings.json')
+            qoder_orig = {
+                'model': 'qwen3-coder',
+                'enabledPlugins': {'p1': True},
+                'permissions': {'allow': ['read']},
+                'security': {'strict': True},
+                'providers': {'aliyun': {}},
+                'hooks': {'post': []},
+                'mcpServers': {'his': {'url': 'http://192.168.1.10:9020/mcp'}},
+            }
+            with open(qoder_path, 'w', encoding='utf-8') as f:
+                json.dump(qoder_orig, f, indent=2)
+
+            r1 = self.reg.sync_all_targets(td, python_cmd=sys.executable, server_script=self.srv_script)
+            self.assertTrue(r1['ok'] and r1['changedAny'])
+            self.assertEqual([t['client'] for t in r1['targets']], list(self.reg.VALID_TARGETS))
+
+            expected_args = ['-I', '-X', 'utf8', os.path.abspath(self.srv_script)]
+            # Cursor is now included for his-remote-ops
+            with open(os.path.join(td, '.cursor', 'mcp.json'), encoding='utf-8') as f:
+                self.assertEqual(json.load(f)['mcpServers']['his-remote-ops'], {'command': sys.executable, 'args': expected_args})
+            # Buddy family schemas (note .codebuddy/.mcp.json)
+            for rel in (
+                os.path.join('.workbuddy', 'mcp.json'),
+                os.path.join('.workbuddy-ai', 'mcp.json'),
+                os.path.join('.codebuddy', '.mcp.json'),
+            ):
+                with open(os.path.join(td, rel), encoding='utf-8') as f:
+                    self.assertEqual(
+                        json.load(f)['mcpServers']['his-remote-ops'],
+                        {'type': 'stdio', 'command': sys.executable, 'args': expected_args, 'env': {}},
+                    )
+            # Qoder top-level keys untouched & atomic backup created with 0700/0600
+            with open(qoder_path, encoding='utf-8') as f:
+                qd = json.load(f)
+            for k in ('model', 'enabledPlugins', 'permissions', 'security', 'providers', 'hooks'):
+                self.assertEqual(qd[k], qoder_orig[k])
+            self.assertIn('his', qd['mcpServers'])
+            self.assertEqual(qd['mcpServers']['his-remote-ops'], {'command': sys.executable, 'args': expected_args})
+
+            qoder_res = next(t for t in r1['targets'] if t['client'] == 'qoder')
+            self.assertTrue(os.path.isfile(qoder_res['backupPath']))
+            if os.name != 'nt':
+                self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(qoder_res['backupPath'])).st_mode), 0o700)
+                self.assertEqual(stat.S_IMODE(os.stat(qoder_res['backupPath']).st_mode), 0o600)
+
+            # Second pass idempotent
+            r2 = self.reg.sync_all_targets(td, python_cmd=sys.executable, server_script=self.srv_script)
+            self.assertTrue(r2['ok'] and not r2['changedAny'])
+
+            # Fail-Closed on non-dict mcpServers & broken TOML
+            wb_path = os.path.join(td, '.workbuddy', 'mcp.json')
+            bad_wb = b'{"mcpServers": "corrupted"}\n'
+            with open(wb_path, 'wb') as f:
+                f.write(bad_wb)
+            codex_path = os.path.join(td, '.codex', 'config.toml')
+            bad_toml = b'model = "broken\n'
+            with open(codex_path, 'wb') as f:
+                f.write(bad_toml)
+            r_err = self.reg.sync_all_targets(td, python_cmd=sys.executable, server_script=self.srv_script, targets='workbuddy,codex')
+            self.assertFalse(r_err['ok'])
+            with open(wb_path, 'rb') as f:
+                self.assertEqual(f.read(), bad_wb)
+            with open(codex_path, 'rb') as f:
+                self.assertEqual(f.read(), bad_toml)
+
+            # Selftest passes
+            self.assertEqual(self.reg.run_selftest(), 0)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

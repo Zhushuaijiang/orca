@@ -850,5 +850,398 @@ class TestDesktopCuaGuard(unittest.TestCase):
         self.assertEqual(forwarded_non_refresh, [])
 
 
+class TestDesktopCuaRegistrarExtended(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.home = self.td.name
+        self.guard_script = os.path.join(SCRIPTS_DIR, 'cua_mcp_guard.py')
+        self.todesk_reg_path = os.path.join(TODESK_SCRIPTS_DIR, 'register_mcp.py')
+        self.todesk_reg = _load_module('todesk_register_mcp_under_test', self.todesk_reg_path)
+        self.todesk_srv_script = os.path.join(TODESK_SCRIPTS_DIR, 'mcp_server.py')
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _create_all_client_dirs(self):
+        for d in ('.gemini', '.claude', '.codex', '.cursor', '.workbuddy', '.workbuddy-ai', '.codebuddy', '.qoder'):
+            os.makedirs(os.path.join(self.home, d), exist_ok=True)
+
+    def test_01_nine_targets_standalone_schema_qoder_preservation_and_idempotency(self):
+        self._create_all_client_dirs()
+        qoder_path = os.path.join(self.home, '.qoder', 'settings.json')
+        qoder_orig = {
+            'model': 'qwen3-coder-plus',
+            'enabledPlugins': {'foo': True, 'bar': False},
+            'permissions': {'allow': ['Read', 'Glob'], 'deny': ['Bash(rm:*)']},
+            'security': {'sandbox': True},
+            'providers': {'dashscope': {'baseUrl': 'https://example.invalid'}},
+            'hooks': {'PreToolUse': [{'cmd': 'echo ok'}]},
+            'mcpServers': {
+                'his': {'url': 'http://192.168.1.10:9020/mcp', 'timeout': 30},
+                'yunxiao': {'url': 'http://192.168.1.10:9021/mcp'},
+            },
+        }
+        with open(qoder_path, 'w', encoding='utf-8') as f:
+            json.dump(qoder_orig, f, indent=2)
+
+        res1 = register_mcp.sync_all_targets(
+            self.home, python_cmd=sys.executable, server_script=self.guard_script, orca_managed=False
+        )
+        self.assertTrue(res1['ok'], res1)
+        self.assertTrue(res1['changedAny'])
+        self.assertEqual([t['client'] for t in res1['targets']], list(register_mcp.VALID_TARGETS))
+
+        expected_args = ['-I', '-X', 'utf8', os.path.abspath(self.guard_script)]
+        # Verify exact schema on every client
+        with open(os.path.join(self.home, '.gemini', 'config', 'mcp_config.json'), encoding='utf-8') as f:
+            agy = json.load(f)['mcpServers']['desktop-cua']
+        self.assertEqual(agy, {'command': sys.executable, 'args': expected_args, 'timeoutSeconds': 300, 'eager': True})
+
+        with open(os.path.join(self.home, '.gemini', 'settings.json'), encoding='utf-8') as f:
+            gem = json.load(f)['mcpServers']['desktop-cua']
+        self.assertEqual(gem, {'command': sys.executable, 'args': expected_args})
+
+        with open(os.path.join(self.home, '.claude.json'), encoding='utf-8') as f:
+            cl = json.load(f)['mcpServers']['desktop-cua']
+        self.assertEqual(cl, {'type': 'stdio', 'command': sys.executable, 'args': expected_args})
+
+        with open(os.path.join(self.home, '.cursor', 'mcp.json'), encoding='utf-8') as f:
+            cur = json.load(f)['mcpServers']['desktop-cua']
+        self.assertEqual(cur, {'command': sys.executable, 'args': expected_args})
+
+        for rel in (
+            os.path.join('.workbuddy', 'mcp.json'),
+            os.path.join('.workbuddy-ai', 'mcp.json'),
+            os.path.join('.codebuddy', '.mcp.json'),
+        ):
+            with open(os.path.join(self.home, rel), encoding='utf-8') as f:
+                entry = json.load(f)['mcpServers']['desktop-cua']
+            self.assertEqual(entry, {'type': 'stdio', 'command': sys.executable, 'args': expected_args, 'env': {}}, rel)
+
+        with open(qoder_path, encoding='utf-8') as f:
+            qoder_after = json.load(f)
+        for top_key in ('model', 'enabledPlugins', 'permissions', 'security', 'providers', 'hooks'):
+            self.assertEqual(qoder_after[top_key], qoder_orig[top_key])
+        self.assertEqual(qoder_after['mcpServers']['his'], qoder_orig['mcpServers']['his'])
+        self.assertEqual(qoder_after['mcpServers']['yunxiao'], qoder_orig['mcpServers']['yunxiao'])
+        self.assertEqual(qoder_after['mcpServers']['desktop-cua'], {'command': sys.executable, 'args': expected_args})
+
+        # Second run is 100% idempotent and creates no additional backups
+        backup_dir = os.path.join(self.home, '.cache', 'his-mcp-backups')
+        backups_before = sorted(os.listdir(backup_dir))
+        res2 = register_mcp.sync_all_targets(
+            self.home, python_cmd=sys.executable, server_script=self.guard_script, orca_managed=False
+        )
+        self.assertTrue(res2['ok'])
+        self.assertFalse(res2['changedAny'])
+        self.assertTrue(all(t['status'] == 'already-current' for t in res2['targets']))
+        self.assertEqual(sorted(os.listdir(backup_dir)), backups_before)
+
+    def test_02_orca_managed_targets_validation_and_absent_dir_skip(self):
+        self._create_all_client_dirs()
+        # `--orca-managed` touches ONLY antigravity & gemini
+        r_orca = register_mcp.sync_all_targets(
+            self.home, python_cmd=sys.executable, server_script=self.guard_script, orca_managed=True
+        )
+        self.assertTrue(r_orca['ok'])
+        self.assertEqual([t['client'] for t in r_orca['targets']], ['antigravity', 'gemini'])
+        for untouched in (
+            '.claude.json',
+            os.path.join('.codex', 'config.toml'),
+            os.path.join('.cursor', 'mcp.json'),
+            os.path.join('.workbuddy', 'mcp.json'),
+            os.path.join('.workbuddy-ai', 'mcp.json'),
+            os.path.join('.codebuddy', '.mcp.json'),
+            os.path.join('.qoder', 'settings.json'),
+        ):
+            self.assertFalse(os.path.exists(os.path.join(self.home, untouched)))
+
+        # `--targets` dedup + whitespace trim
+        r_sub = register_mcp.sync_all_targets(
+            self.home,
+            python_cmd=sys.executable,
+            server_script=self.guard_script,
+            targets=' workbuddy , qoder , workbuddy ',
+        )
+        self.assertTrue(r_sub['ok'])
+        self.assertEqual([t['client'] for t in r_sub['targets']], ['workbuddy', 'qoder'])
+        self.assertTrue(os.path.isfile(os.path.join(self.home, '.workbuddy', 'mcp.json')))
+        self.assertTrue(os.path.isfile(os.path.join(self.home, '.qoder', 'settings.json')))
+        self.assertFalse(os.path.exists(os.path.join(self.home, '.codebuddy', '.mcp.json')))
+
+        # CLI rejects invalid target and `--orca-managed --targets` conflict with non-zero exit
+        reg_script = os.path.join(SCRIPTS_DIR, 'register_mcp.py')
+        p_invalid = subprocess.run(
+            [sys.executable, '-I', '-X', 'utf8', reg_script, '--home', self.home, '--targets', 'workbuddy,nope'],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertNotEqual(p_invalid.returncode, 0)
+
+        p_conflict = subprocess.run(
+            [sys.executable, '-I', '-X', 'utf8', reg_script, '--home', self.home, '--orca-managed', '--targets', 'qoder'],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertNotEqual(p_conflict.returncode, 0)
+
+        # Completely empty home: all 9 skipped-not-installed and ZERO fake directories created
+        with tempfile.TemporaryDirectory() as empty_home:
+            r_empty = register_mcp.sync_all_targets(
+                empty_home, python_cmd=sys.executable, server_script=self.guard_script
+            )
+            self.assertTrue(r_empty['ok'])
+            self.assertFalse(r_empty['changedAny'])
+            self.assertTrue(all(t['status'] == 'skipped-not-installed' for t in r_empty['targets']))
+            self.assertEqual(os.listdir(empty_home), [])
+
+    def test_03_fail_closed_corrupt_json_non_dict_mcpservers_and_corrupt_toml(self):
+        self._create_all_client_dirs()
+        bad_json_path = os.path.join(self.home, '.workbuddy', 'mcp.json')
+        bad_json_bytes = b'{"mcpServers": {broken json'
+        with open(bad_json_path, 'wb') as f:
+            f.write(bad_json_bytes)
+
+        non_obj_root = os.path.join(self.home, '.workbuddy-ai', 'mcp.json')
+        non_obj_root_bytes = b'[1, 2, 3]\n'
+        with open(non_obj_root, 'wb') as f:
+            f.write(non_obj_root_bytes)
+
+        bad_mcps_path = os.path.join(self.home, '.qoder', 'settings.json')
+        bad_mcps_bytes = b'{"model": "x", "mcpServers": ["not", "a", "dict"]}\n'
+        with open(bad_mcps_path, 'wb') as f:
+            f.write(bad_mcps_bytes)
+
+        bad_toml_path = os.path.join(self.home, '.codex', 'config.toml')
+        bad_toml_bytes = b'model = "unterminated\n[mcp_servers.his]\nargs = ["a"\n'
+        with open(bad_toml_path, 'wb') as f:
+            f.write(bad_toml_bytes)
+
+        res = register_mcp.sync_all_targets(
+            self.home,
+            python_cmd=sys.executable,
+            server_script=self.guard_script,
+            targets='workbuddy,workbuddy-ai,qoder,codex',
+        )
+        self.assertFalse(res['ok'])
+        self.assertFalse(res['changedAny'])
+        by_client = {t['client']: t['status'] for t in res['targets']}
+        self.assertTrue(by_client['workbuddy'].startswith('error-unparseable'))
+        self.assertEqual(by_client['workbuddy-ai'], 'error-root-not-object')
+        self.assertEqual(by_client['qoder'], 'error-mcpServers-not-object')
+        self.assertTrue(by_client['codex'].startswith('error-unparseable-toml'))
+
+        # Verify every corrupt file remained byte-for-byte untouched and no backup was created
+        for p_chk, orig_b in (
+            (bad_json_path, bad_json_bytes),
+            (non_obj_root, non_obj_root_bytes),
+            (bad_mcps_path, bad_mcps_bytes),
+            (bad_toml_path, bad_toml_bytes),
+        ):
+            with open(p_chk, 'rb') as f:
+                self.assertEqual(f.read(), orig_b)
+        self.assertFalse(os.path.exists(os.path.join(self.home, '.cache', 'his-mcp-backups')))
+
+        # Also test Python < 3.11 scanner path (`tomllib=None`) for unterminated multiline string & unbalanced brackets
+        orig_tomllib = register_mcp.tomllib
+        try:
+            register_mcp.tomllib = None
+            for broken_toml in (
+                'bio = """unclosed multiline\n',
+                'args = ["a", "b"\n',
+                'inline = { a = 1\n',
+            ):
+                with open(bad_toml_path, 'w', encoding='utf-8') as f:
+                    f.write(broken_toml)
+                r_no_tl = register_mcp.upsert_codex_toml(bad_toml_path, sys.executable, self.guard_script, self.home)
+                self.assertTrue(r_no_tl['status'].startswith('error-unparseable-toml'), r_no_tl)
+                with open(bad_toml_path, encoding='utf-8') as f:
+                    self.assertEqual(f.read(), broken_toml)
+        finally:
+            register_mcp.tomllib = orig_tomllib
+
+    def test_04_atomic_backup_permissions_and_dual_registrar_zero_collision(self):
+        os.makedirs(os.path.join(self.home, '.workbuddy'), exist_ok=True)
+        wb_path = os.path.join(self.home, '.workbuddy', 'mcp.json')
+        orig_content = json.dumps({'mcpServers': {'his': {'url': 'http://127.0.0.1:9020/mcp'}}}, indent=2) + '\n'
+        with open(wb_path, 'w', encoding='utf-8') as f:
+            f.write(orig_content)
+        if os.name != 'nt':
+            os.chmod(wb_path, 0o600)
+
+        # Back-to-back updates from desktop-cua and his-remote-ops in the same second must never collide
+        r1 = register_mcp.sync_all_targets(
+            self.home, python_cmd=sys.executable, server_script=self.guard_script, targets='workbuddy'
+        )
+        r2 = self.todesk_reg.sync_all_targets(
+            self.home, python_cmd=sys.executable, server_script=self.todesk_srv_script, targets='workbuddy'
+        )
+        self.assertTrue(r1['ok'] and r2['ok'])
+        bp1 = r1['targets'][0].get('backupPath')
+        bp2 = r2['targets'][0].get('backupPath')
+        self.assertTrue(bp1 and bp2 and bp1 != bp2)
+        self.assertTrue(os.path.isfile(bp1) and os.path.isfile(bp2))
+        with open(bp1, encoding='utf-8') as f:
+            self.assertEqual(f.read(), orig_content)
+        if os.name != 'nt':
+            backup_dir = os.path.join(self.home, '.cache', 'his-mcp-backups')
+            self.assertEqual(stat.S_IMODE(os.stat(backup_dir).st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(os.stat(bp1).st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(os.stat(bp2).st_mode), 0o600)
+            # Preserved target file mode (0600)
+            self.assertEqual(stat.S_IMODE(os.stat(wb_path).st_mode), 0o600)
+
+    def test_05_cua_driver_bypass_cleanup_json_and_codex_full_scan_and_no_short_circuit(self):
+        self._create_all_client_dirs()
+        expected_args = ['-I', '-X', 'utf8', os.path.abspath(self.guard_script)]
+        wb_entry = {'type': 'stdio', 'command': sys.executable, 'args': expected_args, 'env': {}}
+
+        # A. JSON already has CURRENT `desktop-cua`, PLUS direct bypasses AND false-positive traps
+        wb_path = os.path.join(self.home, '.workbuddy', 'mcp.json')
+        wb_data = {
+            'mcpServers': {
+                'desktop-cua': wb_entry,
+                'cua-driver': {'command': '/Users/me/.local/bin/cua-driver', 'args': ['mcp']},
+                'CUA_DRIVER': {'command': r'C:\Tools\cua-driver.exe', 'args': ['mcp']},
+                'cua': {'command': '/usr/bin/env', 'args': ['cua-driver', 'mcp']},
+                # False-positive traps that MUST survive:
+                'unrelated-tool': {'command': 'cua-driver', 'args': ['mcp']},
+                'his': {'url': 'http://192.168.1.10:9020/mcp'},
+            }
+        }
+        with open(wb_path, 'w', encoding='utf-8') as f:
+            json.dump(wb_data, f, indent=2)
+
+        # Also verify key=='cua' pointing to non-cua-driver OR to cua_mcp_guard.py is NEVER deleted
+        cb_path = os.path.join(self.home, '.codebuddy', '.mcp.json')
+        with open(cb_path, 'w', encoding='utf-8') as f:
+            json.dump({
+                'mcpServers': {
+                    'desktop-cua': wb_entry,
+                    'cua': {'command': 'npx', 'args': ['some-other-mcp']},
+                    'cua-driver': {'command': sys.executable, 'args': ['-I', '/opt/cua_mcp_guard.py']},
+                }
+            }, f, indent=2)
+
+        # `--check` MUST NOT short-circuit `already-current`; reports `needs-update` + `wouldRemoveBypass` without touching disk
+        with open(wb_path, 'rb') as f:
+            wb_before_bytes = f.read()
+        r_chk = register_mcp.sync_all_targets(
+            self.home, python_cmd=sys.executable, server_script=self.guard_script, check_only=True, targets='workbuddy,codebuddy'
+        )
+        self.assertTrue(r_chk['ok'])
+        self.assertFalse(r_chk['changedAny'])
+        wb_chk = r_chk['targets'][0]
+        cb_chk = r_chk['targets'][1]
+        self.assertEqual(wb_chk['status'], 'needs-update')
+        self.assertEqual(set(wb_chk['wouldRemoveBypass']), {'cua-driver', 'CUA_DRIVER', 'cua'})
+        with open(wb_path, 'rb') as f:
+            self.assertEqual(f.read(), wb_before_bytes)
+        self.assertFalse(os.path.exists(os.path.join(self.home, '.cache', 'his-mcp-backups')))
+        # Codebuddy false-positive traps should NOT trigger update
+        self.assertEqual(cb_chk['status'], 'already-current')
+
+        # Actual run removes ONLY the 3 real bypasses, preserves traps + desktop-cua
+        r_fix = register_mcp.sync_all_targets(
+            self.home, python_cmd=sys.executable, server_script=self.guard_script, targets='workbuddy'
+        )
+        self.assertTrue(r_fix['ok'] and r_fix['changedAny'])
+        self.assertEqual(set(r_fix['targets'][0]['removedBypass']), {'cua-driver', 'CUA_DRIVER', 'cua'})
+        self.assertTrue(os.path.isfile(r_fix['targets'][0]['backupPath']))
+        with open(wb_path, encoding='utf-8') as f:
+            wb_after = json.load(f)['mcpServers']
+        self.assertIn('desktop-cua', wb_after)
+        self.assertIn('unrelated-tool', wb_after)
+        self.assertIn('his', wb_after)
+        for removed in ('cua-driver', 'CUA_DRIVER', 'cua'):
+            self.assertNotIn(removed, wb_after)
+
+        # B. Codex TOML already has CURRENT `desktop-cua` + duplicate bypass main tables + quoted/bare subtables
+        codex_path = os.path.join(self.home, '.codex', 'config.toml')
+        current_own = register_mcp.render_codex_section(sys.executable, os.path.abspath(self.guard_script))
+        codex_toml = (
+            'model = "gpt-5"\n\n'
+            f'{current_own}\n'
+            '[mcp_servers.cua-driver]\ncommand = "/usr/local/bin/cua-driver"\nargs = ["mcp"]\n\n'
+            '[mcp_servers.cua-driver.env]\nFOO = "1"\n\n'
+            '[mcp_servers."cua-driver"]\ncommand = "/opt/homebrew/bin/cua-driver"\nargs = ["mcp"]\n\n'
+            '[mcp_servers."cua-driver".http_headers]\nX-Test = "1"\n\n'
+            "[mcp_servers.'cua-driver'.extra]\nA = 'b'\n\n"
+            '[mcp_servers.his]\nurl = "http://192.168.1.10:9020/mcp"\n'
+        )
+        with open(codex_path, 'w', encoding='utf-8') as f:
+            f.write(codex_toml)
+
+        # Check mode sees bypass even though desktop-cua is already current
+        c_chk = register_mcp.sync_all_targets(
+            self.home, python_cmd=sys.executable, server_script=self.guard_script, check_only=True, targets='codex'
+        )
+        self.assertTrue(c_chk['ok'])
+        self.assertEqual(c_chk['targets'][0]['status'], 'needs-update')
+        self.assertEqual(c_chk['targets'][0]['wouldRemoveBypass'], ['cua-driver'])
+        with open(codex_path, encoding='utf-8') as f:
+            self.assertEqual(f.read(), codex_toml)
+
+        # Apply cleans all duplicate main tables & all 3 subtable variants while preserving his & desktop-cua
+        c_fix = register_mcp.sync_all_targets(
+            self.home, python_cmd=sys.executable, server_script=self.guard_script, targets='codex'
+        )
+        self.assertTrue(c_fix['ok'] and c_fix['changedAny'], c_fix)
+        self.assertEqual(c_fix['targets'][0]['removedBypass'], ['cua-driver'])
+        with open(codex_path, encoding='utf-8') as f:
+            after_txt = f.read()
+        self.assertNotIn('cua-driver', after_txt)
+        self.assertNotIn('http_headers', after_txt)
+        self.assertNotIn('FOO', after_txt)
+        self.assertIn('[mcp_servers.desktop-cua]', after_txt)
+        self.assertIn('[mcp_servers.his]', after_txt)
+
+        # Second pass is idempotent
+        c_again = register_mcp.sync_all_targets(
+            self.home, python_cmd=sys.executable, server_script=self.guard_script, targets='codex'
+        )
+        self.assertTrue(c_again['ok'] and not c_again['changedAny'])
+        self.assertEqual(c_again['targets'][0]['status'], 'already-current')
+
+    def test_06_windows_store_python_stub_filtering(self):
+        from unittest import mock
+
+        for mod in (register_mcp, self.todesk_reg):
+            self.assertTrue(mod.is_windows_store_python_stub(r'C:\Users\dev\AppData\Local\Microsoft\WindowsApps\python3.exe'))
+            self.assertTrue(mod.is_windows_store_python_stub('c:/users/dev/appdata/local/microsoft/windowsapps/python.exe'))
+            self.assertFalse(mod.is_windows_store_python_stub(r'C:\Users\dev\AppData\Local\Programs\Python\Python312\python.exe'))
+
+            # 1) Direct stub candidate is rejected without spawning subprocess
+            with mock.patch.object(mod.subprocess, 'run') as m_run:
+                res = mod._probe_python_candidate(
+                    [r'C:\Users\dev\AppData\Local\Microsoft\WindowsApps\python.exe'], is_windows=True
+                )
+                self.assertIsNone(res)
+                m_run.assert_not_called()
+
+            # 2) Bare `python` resolving via PATH to WindowsApps stub is rejected
+            with mock.patch.object(mod.subprocess, 'run') as m_run:
+                res = mod._probe_python_candidate(
+                    ['python'],
+                    is_windows=True,
+                    which_fn=lambda _: r'C:\Users\dev\AppData\Local\Microsoft\WindowsApps\python.exe',
+                )
+                self.assertIsNone(res)
+                m_run.assert_not_called()
+
+            # 3) Candidate whose sys.executable resolves inside WindowsApps is rejected
+            fake_stub_out = subprocess.CompletedProcess(
+                ['py', '-3'], 0, stdout=r'C:\Users\dev\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation\python.exe' + '\n', stderr=''
+            )
+            with mock.patch.object(mod.subprocess, 'run', return_value=fake_stub_out):
+                res = mod._probe_python_candidate(['py', '-3'], is_windows=True, which_fn=lambda _: r'C:\Windows\py.exe', isfile_fn=lambda _: True)
+                self.assertIsNone(res)
+
+            # 4) Genuine Windows Python passes
+            real_py = r'C:\Users\dev\AppData\Local\Programs\Python\Python312\python.exe'
+            fake_real_out = subprocess.CompletedProcess(['py', '-3'], 0, stdout=real_py + '\n', stderr='')
+            with mock.patch.object(mod.subprocess, 'run', return_value=fake_real_out):
+                res = mod._probe_python_candidate(['py', '-3'], is_windows=True, which_fn=lambda _: r'C:\Windows\py.exe', isfile_fn=lambda p: p == real_py)
+                self.assertEqual(res, real_py)
+
+
 if __name__ == '__main__':
     unittest.main()

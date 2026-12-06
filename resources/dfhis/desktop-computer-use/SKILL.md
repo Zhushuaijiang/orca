@@ -55,18 +55,23 @@ description: 全编码 Agent 通用受控本机桌面 Computer Use MCP（`deskto
 
 ---
 
-## 5. 跨 Agent 注册与离线自检命令
+## 5. 跨 Agent 注册、无 Orca 一键部署与离线自检命令
+
+未安装 Orca 或需独立接入 **WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder** 时，请使用跨平台一键部署脚本（`scripts/install-his-mcp.sh`、`scripts/install-his-mcp.ps1`），完整内外网一键命令与运维托管说明见 [references/team-standalone-deploy.md](./references/team-standalone-deploy.md)。
 
 ```bash
 SKILL_DIR="$HOME/.agents/skills/desktop-computer-use"
 
-# 1. 独立环境幂等注册（Antigravity / Gemini CLI / Claude Code / Codex / Cursor）
+# 1. 独立环境幂等注册（全 9 端：Antigravity / Gemini CLI / Claude Code / Codex / Cursor / WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder）
 python3 -I -X utf8 "$SKILL_DIR/scripts/register_mcp.py" --json
 
-# 2. Orca 托管模式（仅写 Antigravity 与 Gemini CLI，避免遮蔽 Orca Host MCP List）
+# 2. 按需精准注册指定客户端子集（例如仅注册 WorkBuddy / CodeBuddy / Qoder，不触碰 Orca 托管端）
+python3 -I -X utf8 "$SKILL_DIR/scripts/register_mcp.py" --targets workbuddy,workbuddy-ai,codebuddy,qoder --json
+
+# 3. Orca 托管模式（仅写 Antigravity 与 Gemini CLI，避免遮蔽 Orca Host MCP List）
 python3 -I -X utf8 "$SKILL_DIR/scripts/register_mcp.py" --orca-managed --json
 
-# 3. 离线自检与完整单元测试
+# 4. 离线自检与完整单元测试
 python3 -I -X utf8 "$SKILL_DIR/scripts/register_mcp.py" --selftest
 python3 -I -X utf8 "$SKILL_DIR/scripts/cua_mcp_guard.py" --selftest
 python3 -I -X utf8 -m unittest discover -s "$SKILL_DIR/tests" -v

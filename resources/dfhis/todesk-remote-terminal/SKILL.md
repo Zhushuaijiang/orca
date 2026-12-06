@@ -109,4 +109,7 @@ python3 -I "$SKILL_DIR/scripts/todesk_exec.py" run-clip -m qrun --utf8-native -w
 python3 -I "$SKILL_DIR/scripts/hospital_env_runner.py" pg-query --env-md "<医院环境信息.md>" --output-prefix "$TMPDIR/pg_q1" --sql "SELECT current_database()" --activate --auto-window
 python3 -I "$SKILL_DIR/scripts/todesk_exec.py" selftest
 python3 -I "$SKILL_DIR/scripts/mcp_server.py" --selftest
+python3 -I "$SKILL_DIR/scripts/register_mcp.py" --selftest
 ```
+
+> **无 Orca 跨平台独立部署（支持 WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Cursor 等全 9 端）**：请使用同套一键安装脚本 `~/.agents/skills/desktop-computer-use/scripts/install-his-mcp.{sh,ps1}`，内外网一键命令与运维托管指引见 `../desktop-computer-use/references/team-standalone-deploy.md`。
