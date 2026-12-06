@@ -17,14 +17,16 @@ Tools exposed:
   8. todesk_cleanup           Wipe remote `$global:*` session tokens/headers and verify LEFT=0
 """
 import base64
+import concurrent.futures
 import hashlib
 import json
 import os
-import random
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -206,20 +208,110 @@ def _cleanup_capture_files(files_to_remove):
                 pass
 
 
-def _passive_capture_and_ocr(
-    window_title=None,
+def _make_run_tag():
+    return time.strftime('%H%M%S') + f'{secrets.randbelow(90) + 10}'
+
+
+def _make_capture_prefix(prefix_tag):
+    artifact_dir = _ensure_private_capture_dir()
+    stamp = (
+        time.strftime('%Y%m%d_%H%M%S')
+        + f'_{os.getpid()}_{threading.get_ident()}_{secrets.token_hex(4)}'
+    )
+    return os.path.join(artifact_dir, f'{prefix_tag}_{stamp}')
+
+
+def _background_capture_and_ocr(
+    pid,
+    window_id,
+    session_id,
     secrets_to_scrub=None,
     expect_end_marker=True,
     run_tag=None,
     max_passive_polls=3,
     initial_wait_ms=0,
-    lock_held_by_parent=False,
+):
+    """Capture a single ToDesk terminal window via `cua-driver` background screenshot and run native OCR.
+
+    Runs completely OUTSIDE `desktop_ops_lock`. Always removes all temporary PNGs in `finally`.
+    """
+    secrets_to_scrub = list(secrets_to_scrub or [])
+    out_prefix = _make_capture_prefix('bgcap')
+    created_pngs = []
+
+    try:
+        polls = 0
+        ocr = {'ok': False, 'engine': 'unknown', 'text': ''}
+        cleaned_text = ''
+        has_end = False
+
+        total_attempts = 1 + (max_passive_polls if expect_end_marker else 0)
+        for attempt in range(total_attempts):
+            wait_this = int(initial_wait_ms) if attempt == 0 else 2500
+            if wait_this > 0:
+                time.sleep(wait_this / 1000.0)
+            prefix = out_prefix if attempt == 0 else f'{out_prefix}_p{attempt}'
+            term_png = f'{prefix}_term.png'
+            big_png = f'{prefix}_term_big.png'
+            created_pngs.extend([term_png, big_png])
+            try:
+                todesk_exec.cua_background_capture_png(
+                    pid=pid,
+                    window_id=window_id,
+                    session_id=session_id,
+                    term_png=term_png,
+                    big_png=big_png,
+                    secrets_to_scrub=secrets_to_scrub,
+                )
+            except Exception as exc:
+                if attempt == 0:
+                    return {
+                        'ok': False,
+                        'stage': 'background_capture',
+                        'transport_used': 'ocr',
+                        'backend_used': 'cua_background',
+                        'window_id': int(window_id),
+                        'error': redact_text(str(exc), secrets_to_scrub),
+                    }
+                break
+
+            target_img = big_png if os.path.isfile(big_png) else term_png
+            ocr = native_ocr.recognize_image(target_img)
+            cleaned_text, has_end = extract_clean_ocr_block(ocr.get('text', ''), run_tag=run_tag)
+            if attempt > 0:
+                polls = attempt
+            if not expect_end_marker or has_end:
+                break
+
+        safe_text = redact_text(cleaned_text or ocr.get('text', ''), secrets_to_scrub)
+        ocr_ok = bool(ocr.get('ok'))
+        return {
+            'ok': True,
+            'transport_used': 'ocr',
+            'backend_used': 'cua_background',
+            'window_id': int(window_id),
+            'ocrOk': ocr_ok,
+            'ocrEngine': ocr.get('engine', 'unknown'),
+            'endMarkerSeen': has_end,
+            'passivePolls': polls,
+            'terminalText': safe_text,
+        }
+    finally:
+        _cleanup_capture_files(created_pngs)
+
+
+def _passive_capture_and_ocr(
+    window_title=None,
+    window_id=None,
+    secrets_to_scrub=None,
+    expect_end_marker=True,
+    run_tag=None,
+    max_passive_polls=3,
+    initial_wait_ms=0,
 ):
     """Capture the current ToDesk terminal window passively (zero clicks/keystrokes) and OCR it."""
     secrets_to_scrub = list(secrets_to_scrub or [])
-    artifact_dir = _ensure_private_capture_dir()
-    stamp = time.strftime('%Y%m%d_%H%M%S') + f'_{os.getpid()}_{random.randint(100, 999)}'
-    out_prefix = os.path.join(artifact_dir, f'passive_{stamp}')
+    out_prefix = _make_capture_prefix('passive')
     created_pngs = []
 
     try:
@@ -238,11 +330,11 @@ def _passive_capture_and_ocr(
                 os.path.join(SCRIPT_DIR, 'todesk_exec.py'),
                 'capture', prefix, '--auto-window', '--wait-ms', str(max(0, wait_this)),
             ]
+            if window_id is not None:
+                cap_cmd.extend(['--window-id', str(int(window_id))])
             if window_title:
                 cap_cmd.extend(['--window-title', str(window_title)])
-            cap_env = os.environ.copy()
-            if lock_held_by_parent:
-                cap_env['HIS_DESKTOP_OPS_LOCK_HELD'] = str(os.getpid())
+            cap_env = todesk_exec.build_subprocess_env(window_id=window_id)
             cap_res = subprocess.run(
                 cap_cmd,
                 env=cap_env,
@@ -285,6 +377,7 @@ def _passive_capture_and_ocr(
             'endMarkerSeen': has_end,
             'passivePolls': polls,
             'terminalText': safe_text,
+            **(({'window_id': int(window_id)}) if window_id is not None else {}),
             **(({'debugScreenshotPath': target_img}) if not ocr_ok and target_img else {}),
         }
     except Exception:
@@ -296,6 +389,7 @@ def _execute_ps_ocr_only(
     ps1_content,
     secret_value=None,
     window_title=None,
+    window_id=None,
     wait_ms=5000,
     activate=True,
     secrets_to_scrub=None,
@@ -304,11 +398,9 @@ def _execute_ps_ocr_only(
     max_passive_polls=3,
     utf8_native=False,
 ):
-    """Legacy zero-config path: paste PowerShell via Cmd+V/Ctrl+V -> screenshot -> native OS OCR."""
+    """Legacy zero-config foreground path: paste PowerShell via Cmd+V/Ctrl+V -> screenshot -> native OS OCR."""
     secrets_to_scrub = list(secrets_to_scrub or [])
-    artifact_dir = _ensure_private_capture_dir()
-    stamp = time.strftime('%Y%m%d_%H%M%S') + f'_{os.getpid()}_{random.randint(100, 999)}'
-    out_prefix = os.path.join(artifact_dir, f'cap_{stamp}')
+    out_prefix = _make_capture_prefix('cap')
     created_pngs = []
 
     try:
@@ -324,16 +416,18 @@ def _execute_ps_ocr_only(
                 'run-ps', ps1_path, out_prefix,
                 '--auto-window', '--wait-ms', str(wait_int),
                 '--transport', 'ocr',
+                '--backend', 'foreground',
             ]
             if activate:
                 cmd.append('--activate')
+            if window_id is not None:
+                cmd.extend(['--window-id', str(int(window_id))])
             if window_title:
                 cmd.extend(['--window-title', str(window_title)])
             if utf8_native:
                 cmd.append('--utf8-native')
 
-            env = os.environ.copy()
-            env['HIS_DESKTOP_OPS_LOCK_HELD'] = str(os.getpid())
+            env = todesk_exec.build_subprocess_env(window_id=window_id)
             if secret_value:
                 env['_DFHIS_MCP_SEC'] = secret_value
                 cmd.extend(['--secret-env', '_DFHIS_MCP_SEC'])
@@ -348,6 +442,8 @@ def _execute_ps_ocr_only(
                     'ok': False,
                     'stage': 'todesk_exec',
                     'transport_used': 'ocr',
+                    'backend_used': 'foreground',
+                    **(({'window_id': int(window_id)}) if window_id is not None else {}),
                     'error': err_msg or f'todesk_exec exited with code {res.returncode}',
                 }
 
@@ -367,10 +463,11 @@ def _execute_ps_ocr_only(
                 os.path.join(SCRIPT_DIR, 'todesk_exec.py'),
                 'capture', poll_prefix, '--auto-window', '--wait-ms', '2500',
             ]
+            if window_id is not None:
+                cap_cmd.extend(['--window-id', str(int(window_id))])
             if window_title:
                 cap_cmd.extend(['--window-title', str(window_title)])
-            poll_env = os.environ.copy()
-            poll_env['HIS_DESKTOP_OPS_LOCK_HELD'] = str(os.getpid())
+            poll_env = todesk_exec.build_subprocess_env(window_id=window_id)
             cap_res = subprocess.run(cap_cmd, env=poll_env, capture_output=True, encoding='utf-8', errors='replace', timeout=25)
             created_pngs.extend([f'{poll_prefix}_term.png', f'{poll_prefix}_term_big.png'])
             if cap_res.returncode != 0:
@@ -388,6 +485,8 @@ def _execute_ps_ocr_only(
         return {
             'ok': True,
             'transport_used': 'ocr',
+            'backend_used': 'foreground',
+            **(({'window_id': int(window_id)}) if window_id is not None else {}),
             'ocrOk': ocr_ok,
             'ocrEngine': ocr.get('engine', 'unknown'),
             'endMarkerSeen': has_end,
@@ -404,6 +503,8 @@ def execute_ps_and_ocr(
     ps1_content,
     secret_value=None,
     window_title=None,
+    window_id=None,
+    backend='auto',
     wait_ms=5000,
     activate=True,
     extra_secrets=None,
@@ -417,25 +518,30 @@ def execute_ps_and_ocr(
     btn_x=todesk_exec.DEFAULT_QRUN_BTN_X,
     btn_y=todesk_exec.DEFAULT_QRUN_BTN_Y,
     shell='pwsh',
+    _precomputed_route=None,
 ):
-    """Unified dual-channel ToDesk PowerShell executor.
+    """Unified dual-backend, dual-channel ToDesk PowerShell executor.
 
-    Transport modes:
-      - `auto` (default): Executes once via paste + clipboard marker wrapper (`also_print=True`);
-        if lossless clipboard output arrives within timeout, returns immediately with
-        `transport_used="clipboard"`; if clipboard sync is unavailable/times out, seamlessly
-        falls back to passive screenshot + native OCR without re-executing (`transport_used="ocr"`,
-        `fallback_from="clipboard"`).
-      - `clipboard`: Lossless paste + clipboard return (fails clearly on clipboard timeout).
-      - `qrun`: macOS QRUN quick-button trigger (`#TDEXEC:` + CoreGraphics click + clipboard return).
-      - `ocr`: Legacy zero-config screenshot + native OS OCR channel.
+    Locking contract (strict total order):
+      1. Read-only pre-resolve exact target `window_id` (Fail-Closed on explicit `window_id`/`window_title`).
+      2. Acquire outer per-window `window_lock(wid)` -> re-verify exact `wid` still exists & is legal.
+      3. Acquire inner `desktop_ops_lock` ONLY for input delivery (+ atomic 3-step secret injection +
+         clipboard restore), then release `desktop_ops_lock` immediately so remote waits and
+         background window OCR run in true parallel across multiple ToDesk windows.
     """
     mode = str(transport or 'auto').strip().lower()
+    req_backend = str(backend or 'auto').strip().lower()
     if mode not in ('auto', 'clipboard', 'qrun', 'ocr'):
         return {
             'ok': False,
             'stage': 'invalid_transport',
             'error': f'Unsupported transport {transport!r}; expected one of auto, clipboard, qrun, ocr',
+        }
+    if req_backend not in ('auto', 'cua_background', 'foreground'):
+        return {
+            'ok': False,
+            'stage': 'invalid_backend',
+            'error': f'Unsupported backend {backend!r}; expected one of auto, cua_background, foreground',
         }
 
     if shell == 'pwsh':
@@ -463,13 +569,201 @@ def execute_ps_and_ocr(
             ),
         }
 
+    route = _precomputed_route or todesk_exec.resolve_backend_route(
+        transport=mode,
+        backend=req_backend,
+        is_fetch_file=False,
+        has_secret=bool(secret_value),
+    )
+    if not route.get('ok'):
+        err_obj = dict(route.get('error') or {'ok': False, 'error': 'Backend route rejected'})
+        if 'error' in err_obj:
+            err_obj['error'] = redact_text(err_obj['error'], secrets_to_scrub)
+        return err_obj
+
+    # Pre-resolve exact target window BEFORE acquiring window_lock(wid)
     try:
-        with todesk_exec.desktop_ops_lock(owner=SERVER_NAME):
-            return _execute_ps_and_ocr_locked(
+        pre_best, _pre_geom, _pre_state = todesk_exec.resolve_target_window(
+            window_title=window_title,
+            window_id=window_id,
+        )
+        target_wid = int(pre_best.get('windowId', 0) or 0)
+        if target_wid <= 0:
+            raise RuntimeError('Resolved ToDesk target window has invalid windowId')
+    except Exception as exc:
+        return {
+            'ok': False,
+            'stage': 'resolve_target_window',
+            'transport_used': mode,
+            'backend_used': route['effective_backend'],
+            'error': redact_text(str(exc), secrets_to_scrub),
+        }
+
+    try:
+        with todesk_exec.window_lock(target_wid, owner=SERVER_NAME):
+            # Re-verify exact wid inside window_lock(wid) and pass exact wid downstream everywhere
+            try:
+                verified_win, _verified_geom, _verified_state = todesk_exec.resolve_target_window(
+                    window_title=window_title,
+                    window_id=target_wid,
+                )
+            except Exception as exc:
+                return {
+                    'ok': False,
+                    'stage': 'reverify_target_window',
+                    'transport_used': mode,
+                    'backend_used': route['effective_backend'],
+                    'window_id': target_wid,
+                    'error': redact_text(str(exc), secrets_to_scrub),
+                }
+
+            target_pid = int(verified_win.get('pid', 0) or 0)
+
+            if route['effective_backend'] == 'cua_background':
+                if target_pid <= 0:
+                    if req_backend == 'auto':
+                        fg_res = _execute_foreground_under_window_lock(
+                            ps1_content=ps1_content,
+                            mode=mode,
+                            secret_value=secret_value,
+                            window_title=window_title,
+                            window_id=target_wid,
+                            wait_ms=wait_ms,
+                            activate=activate,
+                            secrets_to_scrub=secrets_to_scrub,
+                            expect_end_marker=expect_end_marker,
+                            run_tag=run_tag,
+                            max_passive_polls=max_passive_polls,
+                            utf8_native=utf8_native,
+                            max_chars=max_chars,
+                            timeout_sec=timeout_sec,
+                            btn_x=btn_x,
+                            btn_y=btn_y,
+                            shell=shell,
+                            backend_reason='target_pid_unavailable',
+                            fallback_from='cua_background',
+                            fallback_reason='target_pid_unavailable',
+                        )
+                        return fg_res
+                    return {
+                        'ok': False,
+                        'stage': 'cua_background_unavailable',
+                        'transport_used': mode,
+                        'backend_used': 'cua_background',
+                        'window_id': target_wid,
+                        'error': 'Target ToDesk window is missing valid owner PID for cua_background delivery.',
+                    }
+
+                session_id = f'his_td_w{target_wid}_{os.getpid()}_{threading.get_ident()}_{secrets.token_hex(2)}'
+                try:
+                    with todesk_exec.desktop_ops_lock(owner=SERVER_NAME):
+                        if mode == 'qrun':
+                            deliv = todesk_exec.cua_background_deliver_qrun(
+                                pid=target_pid,
+                                window_id=target_wid,
+                                command=ps1_content,
+                                token=secrets.token_hex(6),
+                                session_id=session_id,
+                                shell=shell,
+                                max_chars=max_chars,
+                                utf8_native=utf8_native,
+                                also_print=True,
+                                btn_x=btn_x,
+                                btn_y=btn_y,
+                                secrets_to_scrub=secrets_to_scrub,
+                            )
+                        else:
+                            deliv = todesk_exec.cua_background_deliver(
+                                pid=target_pid,
+                                window_id=target_wid,
+                                ps1_content=ps1_content,
+                                session_id=session_id,
+                                secret_value=secret_value,
+                                secret_var='sec',
+                                utf8_native=utf8_native,
+                                secrets_to_scrub=secrets_to_scrub,
+                            )
+
+                    # desktop_ops_lock is NOW RELEASED before waiting or background OCR!
+                    if not deliv.get('ok'):
+                        if deliv.get('screen_locked'):
+                            return {
+                                'ok': False,
+                                'stage': 'screen_locked',
+                                'transport_used': mode,
+                                'backend_used': 'cua_background',
+                                'window_id': target_wid,
+                                'error': 'SCREEN_IS_LOCKED',
+                            }
+                        if deliv.get('pre_return_refusal') and not deliv.get('return_dispatched'):
+                            refusal_reason = deliv.get('refusal_reason') or 'cua_background_refused'
+                            if req_backend == 'auto':
+                                return _execute_foreground_under_window_lock(
+                                    ps1_content=ps1_content,
+                                    mode=mode,
+                                    secret_value=secret_value,
+                                    window_title=window_title,
+                                    window_id=target_wid,
+                                    wait_ms=wait_ms,
+                                    activate=activate,
+                                    secrets_to_scrub=secrets_to_scrub,
+                                    expect_end_marker=expect_end_marker,
+                                    run_tag=run_tag,
+                                    max_passive_polls=max_passive_polls,
+                                    utf8_native=utf8_native,
+                                    max_chars=max_chars,
+                                    timeout_sec=timeout_sec,
+                                    btn_x=btn_x,
+                                    btn_y=btn_y,
+                                    shell=shell,
+                                    backend_reason=refusal_reason,
+                                    fallback_from='cua_background',
+                                    fallback_reason=refusal_reason,
+                                )
+                            return {
+                                'ok': False,
+                                'stage': 'cua_background_refused',
+                                'transport_used': mode,
+                                'backend_used': 'cua_background',
+                                'window_id': target_wid,
+                                'backend_reason': refusal_reason,
+                                'error': redact_text(deliv.get('error', 'cua_background refused'), secrets_to_scrub),
+                            }
+
+                    # Wait & background capture+OCR strictly outside desktop_ops_lock
+                    ocr_res = _background_capture_and_ocr(
+                        pid=target_pid,
+                        window_id=target_wid,
+                        session_id=session_id,
+                        secrets_to_scrub=secrets_to_scrub,
+                        expect_end_marker=expect_end_marker,
+                        run_tag=run_tag,
+                        max_passive_polls=max_passive_polls,
+                        initial_wait_ms=max(0, int(wait_ms)),
+                    )
+                    ocr_res['backend_used'] = 'cua_background'
+                    ocr_res['window_id'] = target_wid
+                    ocr_res['transport_used'] = 'qrun' if mode == 'qrun' else 'ocr'
+                    if mode == 'qrun':
+                        ocr_res['readback_used'] = 'ocr'
+                    ocr_res['backend_reason'] = route.get('backend_reason', 'cua_background_ready')
+                    if deliv.get('delivery_method'):
+                        ocr_res['deliveryMethod'] = deliv['delivery_method']
+                    if not deliv.get('ok') and deliv.get('return_dispatched'):
+                        ocr_res['deliveryWarning'] = redact_text(
+                            deliv.get('error', 'Return dispatched with unverifiable status; did not replay.'),
+                            secrets_to_scrub,
+                        )
+                    return ocr_res
+                finally:
+                    todesk_exec.cua_end_session(session_id, timeout_sec=3.0)
+
+            return _execute_foreground_under_window_lock(
                 ps1_content=ps1_content,
                 mode=mode,
                 secret_value=secret_value,
                 window_title=window_title,
+                window_id=target_wid,
                 wait_ms=wait_ms,
                 activate=activate,
                 secrets_to_scrub=secrets_to_scrub,
@@ -482,21 +776,50 @@ def execute_ps_and_ocr(
                 btn_x=btn_x,
                 btn_y=btn_y,
                 shell=shell,
+                backend_reason=route.get('backend_reason', 'foreground'),
+                fallback_from=None,
+                fallback_reason=route.get('fallback_reason'),
             )
+    except todesk_exec.WindowLockTimeoutError as exc:
+        return {
+            'ok': False,
+            'stage': 'window_lock_timeout',
+            'transport_used': mode,
+            'backend_used': route['effective_backend'],
+            'window_id': target_wid,
+            'error': redact_text(str(exc), secrets_to_scrub),
+        }
     except todesk_exec.DesktopOpsLockTimeoutError as exc:
         return {
             'ok': False,
             'stage': 'desktop_ops_lock_timeout',
             'transport_used': mode,
+            'backend_used': route['effective_backend'],
+            'window_id': target_wid,
             'error': redact_text(str(exc), secrets_to_scrub),
         }
 
 
-def _execute_ps_and_ocr_locked(
+def _decorate_foreground_result(res, window_id, backend_reason=None, fallback_from=None, fallback_reason=None):
+    out = dict(res)
+    out['backend_used'] = 'foreground'
+    if window_id is not None:
+        out['window_id'] = int(window_id)
+    if backend_reason and 'backend_reason' not in out:
+        out['backend_reason'] = backend_reason
+    if fallback_from and 'fallback_from' not in out:
+        out['fallback_from'] = fallback_from
+    if fallback_reason and 'fallback_reason' not in out:
+        out['fallback_reason'] = fallback_reason
+    return out
+
+
+def _execute_foreground_under_window_lock(
     ps1_content,
     mode,
     secret_value,
     window_title,
+    window_id,
     wait_ms,
     activate,
     secrets_to_scrub,
@@ -509,12 +832,16 @@ def _execute_ps_and_ocr_locked(
     btn_x,
     btn_y,
     shell,
+    backend_reason='foreground',
+    fallback_from=None,
+    fallback_reason=None,
 ):
     if mode == 'ocr':
-        return _execute_ps_ocr_only(
+        res = _execute_ps_ocr_only(
             ps1_content=ps1_content,
             secret_value=secret_value,
             window_title=window_title,
+            window_id=window_id,
             wait_ms=wait_ms,
             activate=activate,
             secrets_to_scrub=secrets_to_scrub,
@@ -523,6 +850,7 @@ def _execute_ps_and_ocr_locked(
             max_passive_polls=max_passive_polls,
             utf8_native=utf8_native,
         )
+        return _decorate_foreground_result(res, window_id, backend_reason, fallback_from, fallback_reason)
 
     eff_timeout = float(timeout_sec) if timeout_sec is not None else max(float(wait_ms) / 1000.0 + 4.0, 10.0)
     if mode in ('clipboard', 'qrun'):
@@ -533,6 +861,7 @@ def _execute_ps_and_ocr_locked(
                 shell=shell,
                 secret_value=secret_value,
                 window_title=window_title,
+                window_id=window_id,
                 timeout_sec=eff_timeout,
                 max_chars=max_chars,
                 utf8_native=utf8_native,
@@ -542,113 +871,164 @@ def _execute_ps_and_ocr_locked(
                 activate=activate,
             )
         except Exception as exc:
-            return {
-                'ok': False,
-                'stage': 'clipboard_exec',
-                'transport_used': mode,
-                'error': redact_text(f'{type(exc).__name__}: {exc}', secrets_to_scrub),
-            }
+            return _decorate_foreground_result(
+                {
+                    'ok': False,
+                    'stage': 'clipboard_exec',
+                    'transport_used': mode,
+                    'error': redact_text(f'{type(exc).__name__}: {exc}', secrets_to_scrub),
+                },
+                window_id,
+                backend_reason,
+                fallback_from,
+                fallback_reason,
+            )
         if not clip_res.get('ok'):
-            return {
-                'ok': False,
-                'stage': clip_res.get('stage', 'clipboard_exec'),
-                'transport_used': mode,
-                'error': redact_text(clip_res.get('error', 'Clipboard execution failed'), secrets_to_scrub),
-            }
+            return _decorate_foreground_result(
+                {
+                    'ok': False,
+                    'stage': clip_res.get('stage', 'clipboard_exec'),
+                    'transport_used': mode,
+                    'error': redact_text(clip_res.get('error', 'Clipboard execution failed'), secrets_to_scrub),
+                },
+                window_id,
+                backend_reason,
+                fallback_from,
+                fallback_reason,
+            )
         safe_text = redact_text(clip_res.get('output', ''), secrets_to_scrub)
         _, has_end = extract_clean_ocr_block(safe_text, run_tag=run_tag)
-        return {
-            'ok': True,
-            'transport_used': mode,
-            'exitCode': int(clip_res.get('exitCode', 0)),
-            'endMarkerSeen': has_end if expect_end_marker else True,
-            'terminalText': safe_text,
-        }
+        return _decorate_foreground_result(
+            {
+                'ok': True,
+                'transport_used': mode,
+                'exitCode': int(clip_res.get('exitCode', 0)),
+                'endMarkerSeen': has_end if expect_end_marker else True,
+                'terminalText': safe_text,
+            },
+            window_id,
+            backend_reason,
+            fallback_from,
+            fallback_reason,
+        )
 
-    # mode == 'auto': single execution with clipboard + terminal tee; fall back to passive OCR on timeout
-    prev_app = todesk_exec.get_frontmost_app() if activate else ''
-    try:
+    # mode == 'auto' in foreground: clipboard + terminal tee under desktop_ops_lock;
+    # release desktop_ops_lock & restore focus before passive OCR polling on timeout.
+    clip_res = None
+    wrapper_size_limit = False
+    with todesk_exec.desktop_ops_lock(owner=SERVER_NAME):
+        prev_app = todesk_exec.get_frontmost_app() if activate else ''
         try:
-            clip_res = todesk_exec.execute_clipboard_channel(
-                command=ps1_content,
-                mode='clipboard',
-                shell=shell,
-                secret_value=secret_value,
-                window_title=window_title,
-                timeout_sec=eff_timeout,
-                max_chars=max_chars,
-                utf8_native=utf8_native,
-                also_print=True,
-                activate=activate,
-                restore_focus=False,
-                restore_clipboard=True,
-            )
-        except ValueError as exc:
-            # If clipboard wrapper pushed a huge script past ConPTY's 7900-char limit, fall back to direct OCR run
-            if '7900' in str(exc):
-                ocr_res = _execute_ps_ocr_only(
-                    ps1_content=ps1_content,
+            try:
+                clip_res = todesk_exec.execute_clipboard_channel(
+                    command=ps1_content,
+                    mode='clipboard',
+                    shell=shell,
                     secret_value=secret_value,
                     window_title=window_title,
-                    wait_ms=wait_ms,
-                    activate=activate,
-                    secrets_to_scrub=secrets_to_scrub,
-                    expect_end_marker=expect_end_marker,
-                    run_tag=run_tag,
-                    max_passive_polls=max_passive_polls,
+                    window_id=window_id,
+                    timeout_sec=eff_timeout,
+                    max_chars=max_chars,
                     utf8_native=utf8_native,
+                    also_print=True,
+                    activate=activate,
+                    restore_focus=False,
+                    restore_clipboard=True,
                 )
-                ocr_res['fallback_from'] = 'clipboard'
-                ocr_res['fallback_reason'] = 'wrapper_size_limit'
-                return ocr_res
-            return {
-                'ok': False,
-                'stage': 'clipboard_exec',
-                'transport_used': 'clipboard',
-                'error': redact_text(f'{type(exc).__name__}: {exc}', secrets_to_scrub),
-            }
-        except Exception as exc:
-            return {
-                'ok': False,
-                'stage': 'clipboard_exec',
-                'transport_used': 'clipboard',
-                'error': redact_text(f'{type(exc).__name__}: {exc}', secrets_to_scrub),
-            }
+            except ValueError as exc:
+                if '7900' in str(exc):
+                    wrapper_size_limit = True
+                else:
+                    return _decorate_foreground_result(
+                        {
+                            'ok': False,
+                            'stage': 'clipboard_exec',
+                            'transport_used': 'clipboard',
+                            'error': redact_text(f'{type(exc).__name__}: {exc}', secrets_to_scrub),
+                        },
+                        window_id,
+                        backend_reason,
+                        fallback_from,
+                        fallback_reason,
+                    )
+            except Exception as exc:
+                return _decorate_foreground_result(
+                    {
+                        'ok': False,
+                        'stage': 'clipboard_exec',
+                        'transport_used': 'clipboard',
+                        'error': redact_text(f'{type(exc).__name__}: {exc}', secrets_to_scrub),
+                    },
+                    window_id,
+                    backend_reason,
+                    fallback_from,
+                    fallback_reason,
+                )
+        finally:
+            if prev_app:
+                todesk_exec.restore_frontmost_app(prev_app)
 
-        if clip_res.get('ok'):
-            safe_text = redact_text(clip_res.get('output', ''), secrets_to_scrub)
-            _, has_end = extract_clean_ocr_block(safe_text, run_tag=run_tag)
-            return {
+    if wrapper_size_limit:
+        ocr_res = _execute_ps_ocr_only(
+            ps1_content=ps1_content,
+            secret_value=secret_value,
+            window_title=window_title,
+            window_id=window_id,
+            wait_ms=wait_ms,
+            activate=activate,
+            secrets_to_scrub=secrets_to_scrub,
+            expect_end_marker=expect_end_marker,
+            run_tag=run_tag,
+            max_passive_polls=max_passive_polls,
+            utf8_native=utf8_native,
+        )
+        ocr_res['fallback_from'] = 'clipboard'
+        ocr_res['fallback_reason'] = 'wrapper_size_limit'
+        return _decorate_foreground_result(ocr_res, window_id, backend_reason)
+
+    if clip_res.get('ok'):
+        safe_text = redact_text(clip_res.get('output', ''), secrets_to_scrub)
+        _, has_end = extract_clean_ocr_block(safe_text, run_tag=run_tag)
+        return _decorate_foreground_result(
+            {
                 'ok': True,
                 'transport_used': 'clipboard',
                 'exitCode': int(clip_res.get('exitCode', 0)),
                 'endMarkerSeen': has_end if expect_end_marker else True,
                 'terminalText': safe_text,
-            }
+            },
+            window_id,
+            backend_reason,
+            fallback_from,
+            fallback_reason,
+        )
 
-        if clip_res.get('stage') == 'clipboard_timeout':
-            ocr_res = _passive_capture_and_ocr(
-                window_title=window_title,
-                secrets_to_scrub=secrets_to_scrub,
-                expect_end_marker=expect_end_marker,
-                run_tag=run_tag,
-                max_passive_polls=max_passive_polls,
-                initial_wait_ms=0,
-                lock_held_by_parent=True,
-            )
-            ocr_res['fallback_from'] = 'clipboard'
-            ocr_res['fallback_reason'] = 'clipboard_timeout'
-            return ocr_res
+    if clip_res.get('stage') == 'clipboard_timeout':
+        ocr_res = _passive_capture_and_ocr(
+            window_title=window_title,
+            window_id=window_id,
+            secrets_to_scrub=secrets_to_scrub,
+            expect_end_marker=expect_end_marker,
+            run_tag=run_tag,
+            max_passive_polls=max_passive_polls,
+            initial_wait_ms=0,
+        )
+        ocr_res['fallback_from'] = 'clipboard'
+        ocr_res['fallback_reason'] = 'clipboard_timeout'
+        return _decorate_foreground_result(ocr_res, window_id, backend_reason)
 
-        return {
+    return _decorate_foreground_result(
+        {
             'ok': False,
             'stage': clip_res.get('stage', 'clipboard_exec'),
             'transport_used': 'clipboard',
             'error': redact_text(clip_res.get('error', 'Auto transport failed'), secrets_to_scrub),
-        }
-    finally:
-        if prev_app:
-            todesk_exec.restore_frontmost_app(prev_app)
+        },
+        window_id,
+        backend_reason,
+        fallback_from,
+        fallback_reason,
+    )
 
 
 # ---------------- Probe Builders ----------------
@@ -1242,13 +1622,32 @@ NON_QRUN_TRANSPORT_PROP = {
     ),
 }
 
+WINDOW_ID_PROP = {
+    'type': 'integer',
+    'description': (
+        'Optional exact ToDesk terminal window ID (from `todesk_status.terminalWindows`). '
+        'Enforces Fail-Closed matching against legal active terminal windows.'
+    ),
+}
+
+BACKEND_PROP = {
+    'type': 'string',
+    'enum': ['auto', 'cua_background', 'foreground'],
+    'default': 'auto',
+    'description': (
+        'Delivery backend: `auto` (default: macOS uses zero-focus/zero-mouse cua-driver background '
+        'mode for non-clipboard queries when ready, automatically routing lossless clipboard/fetch/Windows '
+        'to `foreground`), `cua_background` (force macOS background delivery), or `foreground` (legacy activation).'
+    ),
+}
+
 TOOLS = [
     {
         'name': 'todesk_status',
         'description': (
             'Read-only preflight check of local ToDesk Remote Terminal window readiness '
-            '(macOS with AXActivationPoint discrimination / Windows) and optional redacted inspection '
-            'of a hospital environment Markdown file (`<医院环境信息>.md`). Never clicks or types.'
+            '(macOS with AXActivationPoint discrimination & cua-driver background capability / Windows) '
+            'and optional redacted inspection of a hospital environment Markdown file (`<医院环境信息>.md`). Never clicks or types.'
         ),
         'inputSchema': {
             'type': 'object',
@@ -1261,6 +1660,8 @@ TOOLS = [
                     'type': 'string',
                     'description': 'Optional substring filter when multiple ToDesk terminal windows are open.',
                 },
+                'window_id': WINDOW_ID_PROP,
+                'backend': BACKEND_PROP,
             },
         },
     },
@@ -1311,6 +1712,8 @@ TOOLS = [
                     'type': 'string',
                     'description': 'Optional ToDesk terminal window title filter.',
                 },
+                'window_id': WINDOW_ID_PROP,
+                'backend': BACKEND_PROP,
                 'wait_ms': {
                     'type': 'integer',
                     'default': 5000,
@@ -1357,6 +1760,8 @@ TOOLS = [
                 'window_title': {
                     'type': 'string',
                 },
+                'window_id': WINDOW_ID_PROP,
+                'backend': BACKEND_PROP,
                 'wait_ms': {
                     'type': 'integer',
                     'default': 5500,
@@ -1398,6 +1803,8 @@ TOOLS = [
                 'window_title': {
                     'type': 'string',
                 },
+                'window_id': WINDOW_ID_PROP,
+                'backend': BACKEND_PROP,
                 'wait_ms': {
                     'type': 'integer',
                     'default': 4800,
@@ -1464,6 +1871,8 @@ TOOLS = [
                 'window_title': {
                     'type': 'string',
                 },
+                'window_id': WINDOW_ID_PROP,
+                'backend': BACKEND_PROP,
                 'wait_ms': {
                     'type': 'integer',
                     'default': 5500,
@@ -1514,6 +1923,8 @@ TOOLS = [
                 'window_title': {
                     'type': 'string',
                 },
+                'window_id': WINDOW_ID_PROP,
+                'backend': BACKEND_PROP,
                 'timeout_sec': {
                     'type': 'integer',
                     'default': 30,
@@ -1525,9 +1936,9 @@ TOOLS = [
         'name': 'todesk_exec_powershell',
         'description': (
             'Universal escape hatch: execute a pure-ASCII Windows PowerShell 5.1 script over ToDesk '
-            '(validated by `pscheck.py`, Base64+Deflate wrapped, dual-channel clipboard/QRUN/OCR with '
-            'optional `utf8_native`) OR passively capture & OCR the current terminal screen '
-            '(`passive_capture_only=true` with zero clicks/keystrokes).'
+            '(validated by `pscheck.py`, Base64+Deflate wrapped, dual-backend cua_background/foreground '
+            'and dual-channel clipboard/QRUN/OCR with optional `utf8_native`) OR passively capture & OCR '
+            'the current terminal screen (`passive_capture_only=true` with zero clicks/keystrokes).'
         ),
         'inputSchema': {
             'type': 'object',
@@ -1548,6 +1959,8 @@ TOOLS = [
                 'window_title': {
                     'type': 'string',
                 },
+                'window_id': WINDOW_ID_PROP,
+                'backend': BACKEND_PROP,
                 'wait_ms': {
                     'type': 'integer',
                     'default': 4500,
@@ -1587,6 +2000,8 @@ TOOLS = [
                 'window_title': {
                     'type': 'string',
                 },
+                'window_id': WINDOW_ID_PROP,
+                'backend': BACKEND_PROP,
                 'transport': NON_QRUN_TRANSPORT_PROP,
             },
         },
@@ -1608,7 +2023,36 @@ def handle_todesk_status(args):
             'preflightNote': str(exc),
         }
     wins = data.get('windows', [])
-    best = todesk_exec.select_best_window(wins, args.get('window_title'))
+    legal_wins = todesk_exec.list_legal_terminal_windows(wins)
+    terminal_windows = [
+        {
+            'windowId': int(w.get('windowId', 0) or 0),
+            'pid': int(w.get('pid', 0) or 0),
+            'title': str(w.get('title', '')),
+            'axMain': bool(w.get('axMain', False)),
+            'width': int(w.get('width', 0) or 0),
+            'height': int(w.get('height', 0) or 0),
+        }
+        for w in legal_wins
+    ]
+
+    want_wid = args.get('window_id')
+    want_title = args.get('window_title')
+    target_err = None
+    best = None
+    if want_wid is not None or (want_title is not None and str(want_title).strip()):
+        try:
+            best = todesk_exec.resolve_target_window_from_list(
+                wins,
+                window_title=want_title,
+                window_id=want_wid,
+            )
+        except Exception as exc:
+            target_err = str(exc)
+    else:
+        best = todesk_exec.select_best_window(wins, None)
+
+    cua_bg = todesk_exec.probe_cua_background_status(check_recording=True)
     result = {
         'hostOs': 'windows' if os.name == 'nt' else sys.platform,
         'screenCaptureAccess': data.get('screenCaptureAccess'),
@@ -1616,10 +2060,16 @@ def handle_todesk_status(args):
         'screenLocked': data.get('screenLocked'),
         'frontmostApp': data.get('frontmostApp'),
         'todeskWindows': wins,
+        'terminalWindows': terminal_windows,
+        'cuaBackground': cua_bg,
         'selectedTerminalWindow': best,
+        'window_id': int(best['windowId']) if best else None,
         'supportedTransports': ['auto', 'clipboard', 'qrun', 'ocr'] if sys.platform == 'darwin' else ['auto', 'clipboard', 'ocr'],
+        'supportedBackends': ['auto', 'cua_background', 'foreground'] if sys.platform == 'darwin' else ['auto', 'foreground'],
         'ready': bool(data.get('screenCaptureAccess') and not data.get('screenLocked') and best),
     }
+    if target_err:
+        result['targetWindowError'] = target_err
     if best:
         result['safeGeometry'] = todesk_exec.compute_safe_geometry(best)
 
@@ -1650,7 +2100,17 @@ def handle_todesk_loki_query(args):
         return {'ok': False, 'error': 'No Loki/Grafana row found in env_md_path'}, True
 
     transport = str(args.get('transport', 'auto') or 'auto')
-    run_tag = time.strftime('%H%M%S') + f'{random.randint(10, 99)}'
+    backend = str(args.get('backend', 'auto') or 'auto')
+    route = todesk_exec.resolve_backend_route(
+        transport=transport,
+        backend=backend,
+        is_fetch_file=False,
+        has_secret=bool(lk.get('secret')),
+    )
+    if not route.get('ok'):
+        return route['error'], True
+
+    run_tag = _make_run_tag()
     ps1 = build_loki_query_ps1(
         loki_url=lk['url'],
         loki_user=lk['user'],
@@ -1661,18 +2121,21 @@ def handle_todesk_loki_query(args):
         limit=args.get('limit', 30),
         direction=args.get('direction', 'BACKWARD'),
         run_tag=run_tag,
-        raw_output=(transport != 'ocr'),
+        raw_output=route['raw_output'],
     )
     res = execute_ps_and_ocr(
         ps1_content=ps1,
         secret_value=lk.get('secret', ''),
         window_title=args.get('window_title'),
+        window_id=args.get('window_id'),
+        backend=backend,
         wait_ms=args.get('wait_ms', 5000),
         extra_secrets=collect_secrets_from_md(md_path),
         expect_end_marker=True,
         run_tag=run_tag,
         transport=transport,
         utf8_native=True,
+        _precomputed_route=route,
     )
     return res, not res.get('ok', False)
 
@@ -1695,6 +2158,16 @@ def handle_todesk_pg_readonly(args):
         return {'ok': False, 'error': 'At least one read-only SQL query is required'}, True
 
     transport = str(args.get('transport', 'auto') or 'auto')
+    backend = str(args.get('backend', 'auto') or 'auto')
+    route = todesk_exec.resolve_backend_route(
+        transport=transport,
+        backend=backend,
+        is_fetch_file=False,
+        has_secret=bool(pg.get('secret')),
+    )
+    if not route.get('ok'):
+        return route['error'], True
+
     with tempfile.TemporaryDirectory() as td:
         ps1_out = os.path.join(td, 'pg_ro.ps1')
         cmd = [
@@ -1706,7 +2179,7 @@ def handle_todesk_pg_readonly(args):
             '--max-rows', str(min(max(1, int(args.get('max_rows', 12))), 50)),
             '--out', ps1_out,
         ]
-        if transport != 'ocr':
+        if route['raw_output']:
             cmd.append('--raw-output')
         for q in queries:
             cmd.extend(['--sql', str(q)])
@@ -1720,11 +2193,14 @@ def handle_todesk_pg_readonly(args):
         ps1_content=ps1_content,
         secret_value=pg.get('secret', ''),
         window_title=args.get('window_title'),
+        window_id=args.get('window_id'),
+        backend=backend,
         wait_ms=args.get('wait_ms', 5500),
         extra_secrets=collect_secrets_from_md(md_path),
         expect_end_marker=True,
         transport=transport,
         utf8_native=True,
+        _precomputed_route=route,
     )
     return res, not res.get('ok', False)
 
@@ -1739,7 +2215,17 @@ def handle_todesk_nacos_get(args):
         return {'ok': False, 'error': 'No Nacos row found in env_md_path'}, True
 
     transport = str(args.get('transport', 'auto') or 'auto')
-    run_tag = time.strftime('%H%M%S') + f'{random.randint(10, 99)}'
+    backend = str(args.get('backend', 'auto') or 'auto')
+    route = todesk_exec.resolve_backend_route(
+        transport=transport,
+        backend=backend,
+        is_fetch_file=False,
+        has_secret=bool(nc.get('secret')),
+    )
+    if not route.get('ok'):
+        return route['error'], True
+
+    run_tag = _make_run_tag()
     ps1 = build_nacos_query_ps1(
         nacos_url=nc['url'],
         nacos_user=nc['user'],
@@ -1748,18 +2234,21 @@ def handle_todesk_nacos_get(args):
         group=args.get('group', 'DEFAULT_GROUP'),
         grep_pattern=args.get('grep_pattern', ''),
         run_tag=run_tag,
-        raw_output=(transport != 'ocr'),
+        raw_output=route['raw_output'],
     )
     res = execute_ps_and_ocr(
         ps1_content=ps1,
         secret_value=nc.get('secret', ''),
         window_title=args.get('window_title'),
+        window_id=args.get('window_id'),
+        backend=backend,
         wait_ms=args.get('wait_ms', 4800),
         extra_secrets=collect_secrets_from_md(md_path),
         expect_end_marker=True,
         run_tag=run_tag,
         transport=transport,
         utf8_native=True,
+        _precomputed_route=route,
     )
     return res, not res.get('ok', False)
 
@@ -1779,7 +2268,7 @@ def handle_todesk_skywalking_query(args):
     if not sw_url:
         return {'ok': False, 'error': 'Provide `skywalking_url` or an `env_md_path` containing a SkyWalking row'}, True
 
-    run_tag = time.strftime('%H%M%S') + f'{random.randint(10, 99)}'
+    run_tag = _make_run_tag()
     ps1 = build_skywalking_query_ps1(
         skywalking_url=sw_url,
         action=args['action'],
@@ -1796,6 +2285,8 @@ def handle_todesk_skywalking_query(args):
         ps1_content=ps1,
         secret_value=None,
         window_title=args.get('window_title'),
+        window_id=args.get('window_id'),
+        backend=args.get('backend', 'auto'),
         wait_ms=args.get('wait_ms', 5500),
         extra_secrets=secrets_list,
         expect_end_marker=True,
@@ -1820,6 +2311,15 @@ def handle_todesk_fetch_file(args):
             'error': 'FETCH_REQUIRES_LOSSLESS_TRANSPORT: `todesk_fetch_file` requires lossless clipboard (`clipboard` or `qrun`), not `ocr`.',
         }, True
     mode = 'qrun' if raw_transport == 'qrun' else 'clipboard'
+    backend = str(args.get('backend', 'auto') or 'auto').strip().lower()
+    route = todesk_exec.resolve_backend_route(
+        transport=mode,
+        backend=backend,
+        is_fetch_file=True,
+        has_secret=False,
+    )
+    if not route.get('ok'):
+        return route['error'], True
 
     max_bytes = int(args.get('max_bytes', DEFAULT_FETCH_MAX_BYTES))
     if max_bytes < 1 or max_bytes > HARD_FETCH_MAX_BYTES:
@@ -1829,7 +2329,7 @@ def handle_todesk_fetch_file(args):
         }, True
 
     try:
-        run_tag = time.strftime('%H%M%S') + f'{random.randint(10, 99)}'
+        run_tag = _make_run_tag()
         ps1 = build_fetch_file_ps1(remote_path=remote_path, max_bytes=max_bytes, run_tag=run_tag)
     except Exception as exc:
         return {'ok': False, 'error': redact_text_lines(f'{type(exc).__name__}: {exc}', secrets_list)}, True
@@ -1839,6 +2339,8 @@ def handle_todesk_fetch_file(args):
         ps1_content=ps1,
         secret_value=None,
         window_title=args.get('window_title'),
+        window_id=args.get('window_id'),
+        backend=backend,
         wait_ms=5000,
         extra_secrets=[],
         expect_end_marker=True,
@@ -1847,6 +2349,7 @@ def handle_todesk_fetch_file(args):
         utf8_native=True,
         max_chars=needed_chars,
         timeout_sec=int(args.get('timeout_sec', 30)),
+        _precomputed_route=route,
     )
     if not res.get('ok'):
         err_res = dict(res)
@@ -1860,6 +2363,8 @@ def handle_todesk_fetch_file(args):
         return {
             'ok': False,
             'transport_used': res.get('transport_used', mode),
+            'backend_used': res.get('backend_used', 'foreground'),
+            **(({'window_id': res['window_id']}) if res.get('window_id') is not None else {}),
             'error': redact_text_lines(f'{type(exc).__name__}: {exc}', secrets_list),
         }, True
 
@@ -1875,7 +2380,7 @@ def handle_todesk_fetch_file(args):
     parent = os.path.dirname(os.path.abspath(local_path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    tmp_path = f'{local_path}.tmp.{os.getpid()}'
+    tmp_path = f'{local_path}.tmp.{os.getpid()}.{threading.get_ident()}.{secrets.token_hex(4)}'
     try:
         with open(tmp_path, 'wb') as f:
             f.write(write_bytes)
@@ -1887,28 +2392,70 @@ def handle_todesk_fetch_file(args):
             except OSError:
                 pass
 
-    return {
+    out_payload = {
         'ok': True,
         'transport_used': res.get('transport_used', mode),
+        'backend_used': res.get('backend_used', 'foreground'),
+        'backend_reason': res.get('backend_reason', route.get('backend_reason')),
         'remotePath': remote_path,
         'localPath': local_path,
         'bytes': len(write_bytes),
         'sha256': written_sha,
         'remoteSha256': remote_sha,
         'redacted': text_redact,
-    }, False
+    }
+    if res.get('window_id') is not None:
+        out_payload['window_id'] = res['window_id']
+    return out_payload, False
 
 
 def handle_todesk_exec_powershell(args):
     secrets_list = collect_secrets_from_md(args.get('env_md_path'))
+    backend = str(args.get('backend', 'auto') or 'auto').strip().lower()
     if args.get('passive_capture_only'):
-        res = _passive_capture_and_ocr(
-            window_title=args.get('window_title'),
-            secrets_to_scrub=secrets_list,
-            expect_end_marker=False,
-            max_passive_polls=0,
-            initial_wait_ms=max(0, int(args.get('wait_ms', 0))),
+        route = todesk_exec.resolve_backend_route(
+            transport='ocr',
+            backend=backend,
+            is_fetch_file=False,
+            has_secret=False,
         )
+        if not route.get('ok'):
+            return route['error'], True
+        try:
+            pre_best, _, _ = todesk_exec.resolve_target_window(
+                window_title=args.get('window_title'),
+                window_id=args.get('window_id'),
+            )
+            target_wid = int(pre_best['windowId'])
+            target_pid = int(pre_best.get('pid', 0) or 0)
+        except Exception as exc:
+            return {'ok': False, 'stage': 'resolve_target_window', 'error': redact_text(str(exc), secrets_list)}, True
+
+        if route['effective_backend'] == 'cua_background' and target_pid > 0:
+            session_id = f'his_td_passive_w{target_wid}_{os.getpid()}_{threading.get_ident()}_{secrets.token_hex(2)}'
+            try:
+                res = _background_capture_and_ocr(
+                    pid=target_pid,
+                    window_id=target_wid,
+                    session_id=session_id,
+                    secrets_to_scrub=secrets_list,
+                    expect_end_marker=False,
+                    max_passive_polls=0,
+                    initial_wait_ms=max(0, int(args.get('wait_ms', 0))),
+                )
+            finally:
+                todesk_exec.cua_end_session(session_id, timeout_sec=3.0)
+        else:
+            res = _passive_capture_and_ocr(
+                window_title=args.get('window_title'),
+                window_id=target_wid,
+                secrets_to_scrub=secrets_list,
+                expect_end_marker=False,
+                max_passive_polls=0,
+                initial_wait_ms=max(0, int(args.get('wait_ms', 0))),
+            )
+            res['backend_used'] = 'foreground'
+            res['window_id'] = target_wid
         if res.get('ok'):
             res['passiveCaptureOnly'] = True
         return res, not res.get('ok', False)
@@ -1924,6 +2471,8 @@ def handle_todesk_exec_powershell(args):
         ps1_content=script,
         secret_value=None,
         window_title=args.get('window_title'),
+        window_id=args.get('window_id'),
+        backend=backend,
         wait_ms=args.get('wait_ms', 4500),
         extra_secrets=secrets_list,
         expect_end_marker=expect_end,
@@ -1954,6 +2503,8 @@ def handle_todesk_cleanup(args):
         ps1_content=ps1,
         secret_value=None,
         window_title=args.get('window_title'),
+        window_id=args.get('window_id'),
+        backend=args.get('backend', 'auto'),
         wait_ms=2200,
         expect_end_marker=True,
         max_passive_polls=1,
@@ -2044,76 +2595,128 @@ def handle_jsonrpc_message(msg):
     }
 
 
-def _write_stdio_reply(stdout, reply_obj, use_content_length):
+def _write_stdio_reply(stdout, reply_obj, use_content_length, write_lock=None):
     payload = json.dumps(reply_obj, ensure_ascii=False).encode('utf-8')
-    if use_content_length:
-        stdout.write(f'Content-Length: {len(payload)}\r\n\r\n'.encode('ascii') + payload)
+    frame = (
+        f'Content-Length: {len(payload)}\r\n\r\n'.encode('ascii') + payload
+        if use_content_length
+        else payload + b'\n'
+    )
+    if write_lock is not None:
+        with write_lock:
+            stdout.write(frame)
+            stdout.flush()
     else:
-        stdout.write(payload + b'\n')
-    stdout.flush()
+        stdout.write(frame)
+        stdout.flush()
 
 
-def serve_stdio():
-    """Resilient dual-framing MCP stdio loop: supports newline-delimited JSON AND Content-Length headers."""
-    stdin = sys.stdin.buffer
-    stdout = sys.stdout.buffer
+def serve_stdio(stdin=None, stdout=None, max_workers=4):
+    """Controlled multi-threaded dual-framing MCP stdio loop.
 
-    while True:
-        first_line = stdin.readline()
-        if not first_line:
-            break
-        stripped = first_line.strip()
-        if not stripped:
-            continue
+    - Preserves per-request framing (newline-delimited JSON OR `Content-Length` headers).
+    - Handles `initialize`, notifications, `ping`, `tools/list`, `resources/list`, `prompts/list`
+      synchronously in arrival order.
+    - Dispatches `tools/call` concurrently via `ThreadPoolExecutor(max_workers=4)` with an atomic
+      single-frame stdout lock.
+    - On stdin EOF, gracefully drains all in-flight tool calls (`executor.shutdown(wait=True)`)
+      so `finally` clipboard restoration and lock releases always finish cleanly.
+    """
+    in_buf = stdin if stdin is not None else sys.stdin.buffer
+    out_buf = stdout if stdout is not None else sys.stdout.buffer
+    stdout_lock = threading.Lock()
+    executor = concurrent.futures.ThreadPoolExecutor(
+        max_workers=max(1, int(max_workers)),
+        thread_name_prefix='his-remote-ops',
+    )
 
-        use_content_length = False
-        if not stripped.startswith((b'{', b'[')) and b':' in stripped:
-            use_content_length = True
-            headers = {}
-            cur = stripped
-            while cur:
-                if b':' in cur:
-                    hk, hv = cur.split(b':', 1)
-                    headers[hk.strip().lower()] = hv.strip()
-                nxt = stdin.readline()
-                if not nxt or nxt in (b'\r\n', b'\n'):
-                    break
-                cur = nxt.strip()
-            try:
-                length = int(headers.get(b'content-length', b'-1'))
-            except ValueError:
-                length = -1
-            if length < 0 or length > 16 * 1024 * 1024:
+    def _dispatch_tool_call(req_msg, use_cl):
+        try:
+            reply = handle_jsonrpc_message(req_msg)
+            if reply is not None:
+                _write_stdio_reply(out_buf, reply, use_cl, write_lock=stdout_lock)
+        except Exception as exc:
+            params = req_msg.get('params') if isinstance(req_msg.get('params'), dict) else {}
+            tool_args = params.get('arguments') if isinstance(params.get('arguments'), dict) else {}
+            err_secrets = collect_secrets_from_md(tool_args.get('env_md_path'))
+            safe_err = redact_text_lines(f'{type(exc).__name__}: {exc}', err_secrets)
+            if 'id' in req_msg:
                 _write_stdio_reply(
-                    stdout,
-                    {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32700, 'message': 'Invalid Content-Length'}},
-                    True,
+                    out_buf,
+                    {
+                        'jsonrpc': '2.0',
+                        'id': req_msg.get('id'),
+                        'result': format_tool_result({'ok': False, 'error': safe_err}, True),
+                    },
+                    use_cl,
+                    write_lock=stdout_lock,
+                )
+
+    try:
+        while True:
+            first_line = in_buf.readline()
+            if not first_line:
+                break
+            stripped = first_line.strip()
+            if not stripped:
+                continue
+
+            use_content_length = False
+            if not stripped.startswith((b'{', b'[')) and b':' in stripped:
+                use_content_length = True
+                headers = {}
+                cur = stripped
+                while cur:
+                    if b':' in cur:
+                        hk, hv = cur.split(b':', 1)
+                        headers[hk.strip().lower()] = hv.strip()
+                    nxt = in_buf.readline()
+                    if not nxt or nxt in (b'\r\n', b'\n'):
+                        break
+                    cur = nxt.strip()
+                try:
+                    length = int(headers.get(b'content-length', b'-1'))
+                except ValueError:
+                    length = -1
+                if length < 0 or length > 16 * 1024 * 1024:
+                    _write_stdio_reply(
+                        out_buf,
+                        {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32700, 'message': 'Invalid Content-Length'}},
+                        True,
+                        write_lock=stdout_lock,
+                    )
+                    continue
+                raw_body = b''
+                while len(raw_body) < length:
+                    chunk = in_buf.read(length - len(raw_body))
+                    if not chunk:
+                        break
+                    raw_body += chunk
+                if len(raw_body) < length:
+                    break
+            else:
+                raw_body = stripped
+
+            try:
+                msg = json.loads(raw_body.decode('utf-8'))
+            except Exception as exc:
+                _write_stdio_reply(
+                    out_buf,
+                    {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32700, 'message': f'Parse error: {exc}'}},
+                    use_content_length,
+                    write_lock=stdout_lock,
                 )
                 continue
-            raw_body = b''
-            while len(raw_body) < length:
-                chunk = stdin.read(length - len(raw_body))
-                if not chunk:
-                    break
-                raw_body += chunk
-            if len(raw_body) < length:
-                break
-        else:
-            raw_body = stripped
 
-        try:
-            msg = json.loads(raw_body.decode('utf-8'))
-        except Exception as exc:
-            _write_stdio_reply(
-                stdout,
-                {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32700, 'message': f'Parse error: {exc}'}},
-                use_content_length,
-            )
-            continue
+            if isinstance(msg, dict) and msg.get('method') == 'tools/call' and 'id' in msg:
+                executor.submit(_dispatch_tool_call, msg, use_content_length)
+                continue
 
-        reply = handle_jsonrpc_message(msg)
-        if reply is not None:
-            _write_stdio_reply(stdout, reply, use_content_length)
+            reply = handle_jsonrpc_message(msg)
+            if reply is not None:
+                _write_stdio_reply(out_buf, reply, use_content_length, write_lock=stdout_lock)
+    finally:
+        executor.shutdown(wait=True)
 
 
 def run_selftest():
@@ -2171,9 +2774,12 @@ def run_selftest():
             rejected = True
         assert rejected, f'Expected blocked path to fail: {blocked}'
 
-    # 4. Verify strict schema rules (no top-level `oneOf` without `type` in any tool property)
+    # 4. Verify strict schema rules (no top-level `oneOf` without `type`, and all 8 tools expose `window_id` + `backend`)
+    assert len(TOOLS) == 8, f'Expected 8 MCP tools, got {len(TOOLS)}'
     for tool in TOOLS:
-        for prop_name, prop_schema in tool['inputSchema'].get('properties', {}).items():
+        props = tool['inputSchema'].get('properties', {})
+        assert 'window_id' in props and 'backend' in props, f'Missing window_id/backend in {tool["name"]}'
+        for prop_name, prop_schema in props.items():
             assert 'type' in prop_schema and 'oneOf' not in prop_schema, f'Non-strict property {tool["name"]}.{prop_name}'
 
     # 5. Verify secret redaction & utf8_native auto-detection
@@ -2236,6 +2842,11 @@ def run_selftest():
         status_obj = json.loads(status_text)
         assert status_obj['hospitalServices']['loki']['hasSecret'] is True
         assert status_obj['hospitalServices']['skywalking']['url'] == 'http://10.0.0.15:28080'
+        assert isinstance(status_obj.get('terminalWindows'), list)
+        assert isinstance(status_obj.get('cuaBackground'), dict)
+        assert set(('available', 'version', 'permissionsOk', 'recordingActive', 'reason')).issubset(
+            status_obj['cuaBackground'].keys()
+        )
 
     print('MCP_SERVER_SELFTEST_OK', json.dumps({'server': SERVER_NAME, 'version': SERVER_VERSION, 'tools': len(TOOLS)}))
     return 0

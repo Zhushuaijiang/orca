@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import hmac
+import io
 import json
 import os
 import socket
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -256,7 +258,9 @@ class TestQrunAndClipboardChannel(unittest.TestCase):
     def test_clipboard_channel_restores_cursor_focus_and_clipboard_in_finally(self):
         best_win = {'windowId': 101, 'x': 100, 'y': 100, 'width': 800, 'height': 600, 'title': '医院A'}
         geom = todesk_exec.compute_safe_geometry(best_win)
-        with mock.patch.object(todesk_exec, 'resolve_target_window', return_value=(best_win, geom, {})), \
+        with tempfile.TemporaryDirectory() as lock_td, \
+             mock.patch.dict(os.environ, {'HIS_TODESK_WIN_LOCK_DIR': lock_td, 'HIS_DESKTOP_OPS_LOCK_PATH': os.path.join(lock_td, 'd.lock')}), \
+             mock.patch.object(todesk_exec, 'resolve_target_window', return_value=(best_win, geom, {})), \
              mock.patch.object(todesk_exec, 'get_frontmost_app', return_value='Terminal'), \
              mock.patch.object(todesk_exec, 'get_mouse_position', return_value=(42.0, 88.0)), \
              mock.patch.object(todesk_exec, 'get_clipboard_bytes', return_value=b'original-clip'), \
@@ -370,15 +374,20 @@ class TestWindowRankingAndAxActivationPoint(unittest.TestCase):
         only_rdp = [merged[0], merged[3]]
         self.assertIsNone(todesk_exec.select_best_window(only_rdp))
 
-        # Minimized terminal must be rejected
+        # Minimized terminal must be rejected (alongside RDP GUI and companion `[name]的终端`)
         minimized_term = dict(merged[1], minimized=True)
-        self.assertNotEqual(todesk_exec.select_best_window([merged[0], minimized_term, merged[2]])['windowId'], 2)
+        self.assertIsNone(todesk_exec.select_best_window([merged[0], minimized_term, merged[2]]))
 
 
 class TestAutoTransportFallbackAndRedaction(unittest.TestCase):
     def test_auto_transport_falls_back_to_ocr_on_clipboard_timeout_and_redacts(self):
         secret = 'TopSecret#Hospital99'
-        with mock.patch.object(todesk_exec, 'get_frontmost_app', return_value='Code'), \
+        best_win = {'windowId': 201, 'pid': 7001, 'x': 100, 'y': 100, 'width': 800, 'height': 600, 'title': '医院A'}
+        geom = todesk_exec.compute_safe_geometry(best_win)
+        with tempfile.TemporaryDirectory() as lock_td, \
+             mock.patch.dict(os.environ, {'HIS_TODESK_WIN_LOCK_DIR': lock_td, 'HIS_DESKTOP_OPS_LOCK_PATH': os.path.join(lock_td, 'd.lock')}), \
+             mock.patch.object(todesk_exec, 'resolve_target_window', return_value=(best_win, geom, {})), \
+             mock.patch.object(todesk_exec, 'get_frontmost_app', return_value='Code'), \
              mock.patch.object(todesk_exec, 'restore_frontmost_app') as mock_restore, \
              mock.patch.object(
                  todesk_exec,
@@ -402,21 +411,30 @@ class TestAutoTransportFallbackAndRedaction(unittest.TestCase):
                 ps1_content="Write-Output 'BEGIN 123456'\nWrite-Output 'END 123456'\n",
                 extra_secrets=[secret],
                 transport='auto',
+                backend='foreground',
                 run_tag='123456',
             )
             self.assertTrue(res['ok'])
             self.assertEqual(res['transport_used'], 'ocr')
+            self.assertEqual(res['backend_used'], 'foreground')
+            self.assertEqual(res['window_id'], 201)
             self.assertEqual(res['fallback_from'], 'clipboard')
             self.assertEqual(res['fallback_reason'], 'clipboard_timeout')
             mock_clip.assert_called_once()
             self.assertTrue(mock_clip.call_args.kwargs['also_print'])
+            self.assertEqual(mock_clip.call_args.kwargs['window_id'], 201)
             mock_ocr.assert_called_once()
             mock_restore.assert_called_once_with('Code')
 
     def test_clipboard_output_is_strictly_redacted(self):
         secret = 'HospitalPass!2026'
         leaked_output = f'BEGIN 111111\npass={secret} Authorization: Bearer eyJhbGciOiJIUzI1NiJ9\nEND 111111'
-        with mock.patch.object(todesk_exec, 'get_frontmost_app', return_value='Code'), \
+        best_win = {'windowId': 202, 'pid': 7002, 'x': 100, 'y': 100, 'width': 800, 'height': 600, 'title': '医院B'}
+        geom = todesk_exec.compute_safe_geometry(best_win)
+        with tempfile.TemporaryDirectory() as lock_td, \
+             mock.patch.dict(os.environ, {'HIS_TODESK_WIN_LOCK_DIR': lock_td, 'HIS_DESKTOP_OPS_LOCK_PATH': os.path.join(lock_td, 'd.lock')}), \
+             mock.patch.object(todesk_exec, 'resolve_target_window', return_value=(best_win, geom, {})), \
+             mock.patch.object(todesk_exec, 'get_frontmost_app', return_value='Code'), \
              mock.patch.object(todesk_exec, 'restore_frontmost_app'), \
              mock.patch.object(
                  todesk_exec,
@@ -427,10 +445,12 @@ class TestAutoTransportFallbackAndRedaction(unittest.TestCase):
                 ps1_content="Write-Output 'OK'\n",
                 extra_secrets=[secret],
                 transport='auto',
+                backend='foreground',
                 run_tag='111111',
             )
             self.assertTrue(res['ok'])
             self.assertEqual(res['transport_used'], 'clipboard')
+            self.assertEqual(res['backend_used'], 'foreground')
             self.assertNotIn(secret, res['terminalText'])
             self.assertNotIn('eyJhbGciOiJIUzI1NiJ9', res['terminalText'])
             self.assertIn('***REDACTED***', res['terminalText'])
@@ -485,7 +505,9 @@ class TestAutoTransportFallbackAndRedaction(unittest.TestCase):
         pg_ps1 = build_pg_probe.build_ps1('10.0.0.11', 5000, 'df_zhushuju', 'df_his', many_sqls, 5, 'sec', raw_output=True)
         best_win = {'windowId': 301, 'x': 100, 'y': 100, 'width': 800, 'height': 600, 'title': '医院C'}
         geom = todesk_exec.compute_safe_geometry(best_win)
-        with mock.patch.object(todesk_exec, 'resolve_target_window', return_value=(best_win, geom, {})), \
+        with tempfile.TemporaryDirectory() as lock_td, \
+             mock.patch.dict(os.environ, {'HIS_TODESK_WIN_LOCK_DIR': lock_td, 'HIS_DESKTOP_OPS_LOCK_PATH': os.path.join(lock_td, 'd.lock')}), \
+             mock.patch.object(todesk_exec, 'resolve_target_window', return_value=(best_win, geom, {})), \
              mock.patch.object(todesk_exec, 'get_frontmost_app', return_value='Code'), \
              mock.patch.object(todesk_exec, 'get_mouse_position', return_value=(10.0, 20.0)), \
              mock.patch.object(todesk_exec, 'get_clipboard_bytes', return_value=b'orig'), \
@@ -509,6 +531,7 @@ class TestAutoTransportFallbackAndRedaction(unittest.TestCase):
                 ps1_content=pg_ps1,
                 secret_value='pw_test',
                 transport='auto',
+                backend='foreground',
             )
             self.assertTrue(res['ok'], res)
             self.assertEqual(res['transport_used'], 'ocr')
@@ -836,6 +859,494 @@ class TestUtf8NativeAndDocs(unittest.TestCase):
             self.assertNotIn('/Users/cty', text)
             self.assertNotIn('东方医疗', text)
             self.assertIn('东昉医疗', text)
+
+
+class TestTwoLevelLocksAndConcurrency(unittest.TestCase):
+    def test_window_lock_cross_thread_exclusion_reentrancy_no_unlink_and_parallel_wids(self):
+        with tempfile.TemporaryDirectory() as td:
+            lock_path_1 = todesk_exec.get_window_lock_path(1771, lock_dir=td)
+            # 1) Same-thread reentrancy & never unlinking lock file (inode stability)
+            with todesk_exec.window_lock(1771, lock_dir=td):
+                ino_before = os.stat(lock_path_1).st_ino
+                with todesk_exec.window_lock(1771, lock_dir=td):
+                    self.assertTrue(todesk_exec.is_window_lock_held_by_current_thread(1771, lock_dir=td))
+            self.assertTrue(os.path.exists(lock_path_1))
+            self.assertEqual(os.stat(lock_path_1).st_ino, ino_before)
+
+            # 2) Same-process cross-thread mutual exclusion (prevents POSIX flock penetration)
+            entered_second = threading.Event()
+            second_timed_out = threading.Event()
+
+            def _try_same_wid():
+                try:
+                    with todesk_exec.window_lock(1771, timeout_sec=0.18, lock_dir=td):
+                        entered_second.set()
+                except todesk_exec.WindowLockTimeoutError:
+                    second_timed_out.set()
+
+            with todesk_exec.window_lock(1771, lock_dir=td):
+                t = threading.Thread(target=_try_same_wid)
+                t.start()
+                t.join(timeout=2.0)
+            self.assertFalse(entered_second.is_set(), 'Another thread penetrated same-wid window_lock!')
+            self.assertTrue(second_timed_out.is_set())
+
+            # 3) Different window_ids execute in true parallel without blocking each other
+            barrier = threading.Barrier(2, timeout=2.0)
+            both_inside = []
+
+            def _hold_wid(wid):
+                with todesk_exec.window_lock(wid, lock_dir=td):
+                    barrier.wait()
+                    both_inside.append(wid)
+
+            t1 = threading.Thread(target=_hold_wid, args=(1771,))
+            t2 = threading.Thread(target=_hold_wid, args=(1766,))
+            t1.start()
+            t2.start()
+            t1.join(timeout=3.0)
+            t2.join(timeout=3.0)
+            self.assertEqual(sorted(both_inside), [1766, 1771])
+
+    def test_lock_order_violation_and_subprocess_env_lock_propagation(self):
+        with tempfile.TemporaryDirectory() as td:
+            d_lock = os.path.join(td, 'desktop.lock')
+            with mock.patch.dict(os.environ, {'HIS_DESKTOP_OPS_LOCK_PATH': d_lock, 'HIS_TODESK_WIN_LOCK_DIR': td}):
+                # Inverted order (desktop_ops_lock -> window_lock) MUST raise LOCK_ORDER_VIOLATION
+                with todesk_exec.desktop_ops_lock(lock_path=d_lock):
+                    with self.assertRaises(RuntimeError) as ctx:
+                        with todesk_exec.window_lock(1771, lock_dir=td):
+                            pass
+                    self.assertIn('LOCK_ORDER_VIOLATION', str(ctx.exception))
+
+                # Valid order (window_lock -> desktop_ops_lock): HIS_DESKTOP_OPS_LOCK_HELD only set when held
+                env_outside = todesk_exec.build_subprocess_env(
+                    base_env={'HIS_DESKTOP_OPS_LOCK_HELD': '999999'},
+                    window_id=1771,
+                    lock_path=d_lock,
+                    lock_dir=td,
+                )
+                self.assertNotIn('HIS_DESKTOP_OPS_LOCK_HELD', env_outside)
+                self.assertNotIn('HIS_TODESK_WIN_LOCK_HELD', env_outside)
+
+                with todesk_exec.window_lock(1771, lock_dir=td):
+                    env_win_only = todesk_exec.build_subprocess_env(window_id=1771, lock_path=d_lock, lock_dir=td)
+                    self.assertNotIn('HIS_DESKTOP_OPS_LOCK_HELD', env_win_only)
+                    self.assertEqual(env_win_only.get('HIS_TODESK_WIN_LOCK_HELD'), f'{os.getpid()}:1771')
+
+                    with todesk_exec.desktop_ops_lock(lock_path=d_lock):
+                        env_both = todesk_exec.build_subprocess_env(window_id=1771, lock_path=d_lock, lock_dir=td)
+                        self.assertEqual(env_both.get('HIS_DESKTOP_OPS_LOCK_HELD'), str(os.getpid()))
+                        self.assertEqual(env_both.get('HIS_TODESK_WIN_LOCK_HELD'), f'{os.getpid()}:1771')
+
+                    # Released desktop_ops_lock -> env must NOT carry HIS_DESKTOP_OPS_LOCK_HELD during waits/OCR
+                    env_after_rel = todesk_exec.build_subprocess_env(window_id=1771, lock_path=d_lock, lock_dir=td)
+                    self.assertNotIn('HIS_DESKTOP_OPS_LOCK_HELD', env_after_rel)
+
+
+class TestWindowFailClosedAndStatus(unittest.TestCase):
+    SAMPLE_WINDOWS = [
+        {'windowId': 122, 'pid': 7306, 'owner': 'ToDesk', 'isOnScreen': True, 'layer': 0, 'x': 510, 'y': 133, 'width': 900, 'height': 568, 'title': 'ToDesk', 'apInside': True, 'minimized': False},
+        {'windowId': 1769, 'pid': 7306, 'owner': 'ToDesk', 'isOnScreen': True, 'layer': 0, 'x': 640, 'y': 289, 'width': 640, 'height': 522, 'title': '[新疆霍城]的终端', 'apInside': True, 'minimized': False},
+        {'windowId': 1771, 'pid': 7306, 'owner': 'ToDesk', 'isOnScreen': True, 'layer': 0, 'x': 520, 'y': 203, 'width': 880, 'height': 630, 'title': '新疆霍城', 'apInside': True, 'minimized': False, 'axMain': True},
+        {'windowId': 1766, 'pid': 7306, 'owner': 'ToDesk', 'isOnScreen': True, 'layer': 0, 'x': 868, 'y': 323, 'width': 880, 'height': 630, 'title': '新安无纸化', 'apInside': True, 'minimized': False, 'axMain': False},
+        {'windowId': 355, 'pid': 7306, 'owner': 'ToDesk', 'isOnScreen': False, 'layer': 0, 'x': 500, 'y': 157, 'width': 919, 'height': 724, 'title': '新安无纸化', 'apInside': True, 'minimized': False},
+        {'windowId': 901, 'pid': 7306, 'owner': 'ToDesk', 'isOnScreen': True, 'layer': 0, 'x': 0, 'y': 25, 'width': 1440, 'height': 900, 'title': '新疆霍城', 'apInside': False, 'minimized': False},
+        {'windowId': 902, 'pid': 7306, 'owner': 'ToDesk', 'isOnScreen': True, 'layer': 0, 'x': 100, 'y': 100, 'width': 800, 'height': 600, 'title': '最小化窗', 'apInside': True, 'minimized': True},
+        {'windowId': 903, 'pid': 8888, 'owner': 'Safari', 'isOnScreen': True, 'layer': 0, 'x': 100, 'y': 100, 'width': 800, 'height': 600, 'title': '浏览器', 'apInside': True, 'minimized': False},
+    ]
+
+    def test_fail_closed_in_resolve_target_window_and_geometry(self):
+        state = {'screenCaptureAccess': True, 'screenLocked': False, 'frontmostApp': 'Code', 'windows': self.SAMPLE_WINDOWS}
+        with mock.patch.object(todesk_exec, 'query_preflight_state', return_value=state):
+            # Explicit valid window_id works
+            w, _, _ = todesk_exec.resolve_target_window(window_id=1766)
+            self.assertEqual(w['windowId'], 1766)
+            self.assertEqual(w['title'], '新安无纸化')
+
+            # Explicit illegal/non-existent window_id MUST fail-closed (never silently fall back to 1771)
+            for bad_wid in (122, 1769, 355, 901, 902, 903, 999999, 0):
+                with self.assertRaises(RuntimeError, msg=f'resolve_target_window must fail-closed on wid={bad_wid}'):
+                    todesk_exec.resolve_target_window(window_id=bad_wid)
+                ns = todesk_exec.argparse.Namespace(
+                    auto_window=True, click_x=None, click_y=None, rect=None, window_id=bad_wid, window_title=None
+                )
+                with self.assertRaises(RuntimeError, msg=f'resolve_target_geometry must fail-closed on wid={bad_wid}'):
+                    todesk_exec.resolve_target_geometry(ns)
+
+            # Explicit non-matching window_title MUST fail-closed
+            with self.assertRaises(RuntimeError):
+                todesk_exec.resolve_target_window(window_title='不存在医院')
+            ns_title = todesk_exec.argparse.Namespace(
+                auto_window=True, click_x=None, click_y=None, rect=None, window_id=None, window_title='不存在医院'
+            )
+            with self.assertRaises(RuntimeError):
+                todesk_exec.resolve_target_geometry(ns_title)
+
+    def test_todesk_status_exposes_legal_terminal_windows_and_cua_background(self):
+        state = {'screenCaptureAccess': True, 'accessibilityAccess': True, 'screenLocked': False, 'frontmostApp': 'Code', 'windows': self.SAMPLE_WINDOWS}
+        cua_info = {'available': True, 'version': 'cua-driver 0.73.1', 'permissionsOk': True, 'recordingActive': False, 'reason': 'ok'}
+        with mock.patch.object(todesk_exec, 'query_preflight_state', return_value=state), \
+             mock.patch.object(todesk_exec, 'probe_cua_background_status', return_value=cua_info):
+            res, is_err = mcp_server.handle_todesk_status({})
+            self.assertFalse(is_err)
+            self.assertTrue(res['ready'])
+            self.assertEqual([w['windowId'] for w in res['terminalWindows']], [1771, 1766])
+            self.assertEqual(set(res['terminalWindows'][0].keys()), {'windowId', 'pid', 'title', 'axMain', 'width', 'height'})
+            self.assertEqual(res['cuaBackground'], cua_info)
+
+
+class TestCuaBackgroundDriverAndSecurity(unittest.TestCase):
+    def test_scale_window_point_to_screenshot_px_and_stdin_zero_argv(self):
+        # 1x, 2x Retina, and non-uniform aspect ratio
+        self.assertEqual(todesk_exec.scale_window_point_to_screenshot_px(440, 315, 880, 630, 880, 630), (440, 315))
+        self.assertEqual(todesk_exec.scale_window_point_to_screenshot_px(440, 315, 880, 630, 1760, 1260), (880, 630))
+        self.assertEqual(todesk_exec.scale_window_point_to_screenshot_px(62, 614, 880, 630, 1760, 1260), (124, 1228))
+        self.assertEqual(todesk_exec.scale_window_point_to_screenshot_px(9999, -5, 880, 630, 880, 630), (879, 0))
+
+        # run_cua_driver_call: JSON passed strictly via stdin, ZERO payload/secret in argv, errors redacted
+        captured = {}
+
+        def _fake_run(cmd, input=None, capture_output=True, timeout=None):
+            captured['argv'] = list(cmd)
+            captured['stdin'] = input
+            return subprocess.CompletedProcess(cmd, 1, stdout=b'{"code":"refused","error":"boom TopSecretPw!"}', stderr=b'')
+
+        with mock.patch.object(todesk_exec, 'find_cua_driver_binary', return_value='/usr/local/bin/cua-driver'), \
+             mock.patch.object(todesk_exec.subprocess, 'run', side_effect=_fake_run):
+            ok, data, code, msg = todesk_exec.run_cua_driver_call(
+                'run_steps',
+                {'pid': 7306, 'window_id': 1771, 'steps': [{'tool': 'type_text', 'args': {'text': 'Write-Output 1', 'literal': True}}]},
+                secrets_to_scrub=['TopSecretPw!'],
+            )
+            self.assertFalse(ok)
+            self.assertEqual(code, 'refused')
+            self.assertEqual(captured['argv'], ['/usr/local/bin/cua-driver', 'call', 'run_steps'])
+            self.assertNotIn('Write-Output', ' '.join(captured['argv']))
+            self.assertIn(b'"literal": true', captured['stdin'])
+            self.assertNotIn('TopSecretPw!', msg)
+            self.assertIn('***REDACTED***', msg)
+
+    def test_secret_three_step_atomic_critical_section_never_enters_cua_rpc_or_type_text(self):
+        secret = 'Hospital#Secret!2026'
+        rpc_calls = []
+        clip_history = []
+        lock_states_during_steps = []
+
+        def _fake_cua_call(tool_name, payload_dict=None, timeout_sec=15.0, secrets_to_scrub=None):
+            rpc_calls.append((tool_name, json.dumps(payload_dict or {}, ensure_ascii=False)))
+            if tool_name == 'get_window_state':
+                return True, {
+                    'capture_id': 'cap_1',
+                    'window_bounds': {'x': 520.0, 'y': 203.0, 'width': 880.0, 'height': 630.0},
+                    'screenshot_width': 1760,
+                    'screenshot_height': 1260,
+                    'background_input': {
+                        'exact_window': {'pid': 7306, 'window_id': 1771, 'status': 'matched'},
+                        'routes': [
+                            {'route': 'window_pointer', 'status': 'available'},
+                            {'route': 'pid_keyboard', 'status': 'available'},
+                        ],
+                    },
+                }, '', ''
+            if tool_name == 'run_steps':
+                lock_states_during_steps.append(todesk_exec.is_desktop_ops_lock_held_by_current_thread())
+                return True, {'ok': True, 'steps': [{'ok': True} for _ in payload_dict['steps']]}, '', ''
+            return True, {}, '', ''
+
+        with tempfile.TemporaryDirectory() as lock_td:
+            d_lock = os.path.join(lock_td, 'd.lock')
+            with mock.patch.dict(os.environ, {'HIS_DESKTOP_OPS_LOCK_PATH': d_lock, 'HIS_TODESK_WIN_LOCK_DIR': lock_td}), \
+                 mock.patch.object(todesk_exec, 'run_cua_driver_call', side_effect=_fake_cua_call), \
+                 mock.patch.object(todesk_exec, 'get_clipboard_bytes', return_value=b'USER_ORIGINAL_CLIP'), \
+                 mock.patch.object(todesk_exec, 'set_clipboard_bytes', side_effect=lambda b: clip_history.append(b)), \
+                 mock.patch.object(todesk_exec, 'BG_SECRET_PROMPT_WAIT_SEC', 0.0), \
+                 mock.patch.object(todesk_exec, 'BG_SECRET_AFTER_WAIT_SEC', 0.0):
+                with todesk_exec.window_lock(1771, lock_dir=lock_td):
+                    with todesk_exec.desktop_ops_lock(lock_path=d_lock):
+                        deliv = todesk_exec.cua_background_deliver(
+                            pid=7306,
+                            window_id=1771,
+                            ps1_content="Write-Output 'QUERY_OK'\n",
+                            session_id='sess_sec_1',
+                            secret_value=secret,
+                            secret_var='sec',
+                            utf8_native=True,
+                        )
+            self.assertTrue(deliv['ok'])
+            self.assertEqual(deliv['delivery_method'], 'bg_secret_3step')
+            # All 3 run_steps executed continuously inside the SAME held desktop_ops_lock
+            self.assertEqual(lock_states_during_steps, [True, True, True])
+            # Secret NEVER appeared in ANY cua-driver RPC call and type_text was NEVER used
+            for tool_name, payload_json in rpc_calls:
+                self.assertNotIn(secret, payload_json)
+                self.assertNotIn('type_text', payload_json)
+                if tool_name == 'run_steps':
+                    step_obj = json.loads(payload_json)
+                    for st in step_obj['steps']:
+                        if st['tool'] == 'hotkey':
+                            self.assertIn('x', st['args'])
+                            self.assertIn('y', st['args'])
+            # Step 2 scrubbed secret immediately with b' ' and finally restored USER_ORIGINAL_CLIP
+            self.assertIn(secret.encode('utf-8'), clip_history)
+            sec_idx = clip_history.index(secret.encode('utf-8'))
+            self.assertEqual(clip_history[sec_idx + 1], b' ')
+            self.assertEqual(clip_history[-1], b'USER_ORIGINAL_CLIP')
+
+    def test_recording_state_fail_closed_gate(self):
+        # 1) Recording active -> HARD BLOCK for secret-bearing commands (both auto & cua_background)
+        probe_active = {'available': True, 'version': '0.73.1', 'permissionsOk': True, 'recordingActive': True, 'reason': 'ok'}
+        for bk in ('auto', 'cua_background'):
+            r = todesk_exec.resolve_backend_route(transport='auto', backend=bk, has_secret=True, cua_probe=probe_active)
+            self.assertFalse(r['ok'])
+            self.assertIn('RECORDING_ACTIVE_SECRET_BLOCKED', r['error']['error'])
+            self.assertIn('cua-driver recording stop', r['error']['error'])
+
+        # 2) Recording unverifiable (None) + secret: auto -> fail-closed fallback to foreground; explicit cua_background -> error
+        probe_unknown = {'available': True, 'version': '0.73.1', 'permissionsOk': True, 'recordingActive': None, 'reason': 'ok'}
+        r_auto = todesk_exec.resolve_backend_route(transport='auto', backend='auto', has_secret=True, cua_probe=probe_unknown)
+        self.assertTrue(r_auto['ok'])
+        self.assertEqual(r_auto['effective_backend'], 'foreground')
+        self.assertEqual(r_auto['fallback_reason'], 'recording_state_unverifiable_fail_closed')
+
+        r_forced = todesk_exec.resolve_backend_route(transport='auto', backend='cua_background', has_secret=True, cua_probe=probe_unknown)
+        self.assertFalse(r_forced['ok'])
+        self.assertIn('RECORDING_STATE_UNVERIFIABLE_SECRET_BLOCKED', r_forced['error']['error'])
+
+        # 3) Non-secret ignores unknown recording state and proceeds in cua_background
+        r_nonsec = todesk_exec.resolve_backend_route(transport='auto', backend='auto', has_secret=False, cua_probe=probe_unknown)
+        self.assertTrue(r_nonsec['ok'])
+        self.assertEqual(r_nonsec['effective_backend'], 'cua_background')
+
+    def test_pre_return_refusal_falls_back_and_post_return_never_replays(self):
+        best_win = {'windowId': 1771, 'pid': 7306, 'x': 520, 'y': 203, 'width': 880, 'height': 630, 'title': '新疆霍城', 'apInside': True}
+        geom = todesk_exec.compute_safe_geometry(best_win)
+        ready_probe = {'available': True, 'version': '0.73.1', 'permissionsOk': True, 'recordingActive': False, 'reason': 'ok'}
+
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.dict(os.environ, {'HIS_TODESK_WIN_LOCK_DIR': td, 'HIS_DESKTOP_OPS_LOCK_PATH': os.path.join(td, 'd.lock')}), \
+             mock.patch.object(todesk_exec, 'probe_cua_background_status', return_value=ready_probe), \
+             mock.patch.object(todesk_exec, 'resolve_target_window', return_value=(best_win, geom, {})), \
+             mock.patch.object(todesk_exec, 'cua_end_session'):
+            # Case A: Pre-Return refusal -> safely falls back to foreground with fallback_reason
+            with mock.patch.object(
+                todesk_exec,
+                'cua_background_deliver',
+                return_value={'ok': False, 'return_dispatched': False, 'pre_return_refusal': True, 'refusal_reason': 'ax_window_unresolved', 'error': 'ax unresolved'},
+            ), mock.patch.object(
+                mcp_server,
+                '_execute_foreground_under_window_lock',
+                return_value={'ok': True, 'transport_used': 'clipboard', 'backend_used': 'foreground', 'window_id': 1771, 'fallback_from': 'cua_background', 'fallback_reason': 'ax_window_unresolved', 'terminalText': 'FG_OK'},
+            ) as mock_fg:
+                res = mcp_server.execute_ps_and_ocr(ps1_content="Write-Output 'HI'", transport='auto', backend='auto', wait_ms=0)
+                self.assertTrue(res['ok'])
+                self.assertEqual(res['backend_used'], 'foreground')
+                self.assertEqual(res['fallback_reason'], 'ax_window_unresolved')
+                mock_fg.assert_called_once()
+
+            # Case B: Post-Return unverifiable -> MUST NOT replay in foreground; reads via background OCR only
+            with mock.patch.object(
+                todesk_exec,
+                'cua_background_deliver',
+                return_value={'ok': False, 'return_dispatched': True, 'pre_return_refusal': False, 'refusal_reason': 'unverifiable_after_return', 'error': 'timeout after return'},
+            ), mock.patch.object(
+                mcp_server,
+                '_execute_foreground_under_window_lock',
+            ) as mock_fg_never, mock.patch.object(
+                mcp_server,
+                '_background_capture_and_ocr',
+                return_value={'ok': True, 'transport_used': 'ocr', 'backend_used': 'cua_background', 'window_id': 1771, 'ocrOk': True, 'terminalText': 'OBSERVED_ONCE'},
+            ) as mock_bg_ocr:
+                res2 = mcp_server.execute_ps_and_ocr(ps1_content="Write-Output 'HI'", transport='auto', backend='auto', wait_ms=0)
+                self.assertTrue(res2['ok'])
+                self.assertEqual(res2['backend_used'], 'cua_background')
+                self.assertIn('deliveryWarning', res2)
+                mock_fg_never.assert_not_called()
+                mock_bg_ocr.assert_called_once()
+
+    def test_cua_background_capture_uses_native_res_no_screenshot_format_and_cleans_raw_png(self):
+        captured_payloads = []
+        fake_png = b'\x89PNG\r\n\x1a\nfake_png_bytes'
+
+        def _fake_call(tool_name, payload_dict=None, timeout_sec=15.0, secrets_to_scrub=None):
+            captured_payloads.append((tool_name, dict(payload_dict or {})))
+            return True, {'screenshot_png_b64': base64.b64encode(fake_png).decode('ascii')}, '', ''
+
+        raw_seen = []
+
+        def _fake_crop(raw_png, term_png, big_png):
+            raw_seen.append(raw_png)
+            self.assertTrue(os.path.isfile(raw_png))
+            with open(term_png, 'wb') as f:
+                f.write(fake_png)
+            with open(big_png, 'wb') as f:
+                f.write(fake_png)
+
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(todesk_exec, 'run_cua_driver_call', side_effect=_fake_call), \
+             mock.patch.object(todesk_exec, 'crop_and_upscale_window_png_mac', side_effect=_fake_crop):
+            term_png = os.path.join(td, 'out_term.png')
+            big_png = os.path.join(td, 'out_term_big.png')
+            todesk_exec.cua_background_capture_png(7306, 1771, 'sess_cap_1', term_png, big_png)
+            self.assertEqual(len(captured_payloads), 1)
+            tname, req = captured_payloads[0]
+            self.assertEqual(tname, 'get_window_state')
+            self.assertEqual(req['max_image_dimension'], 0)
+            self.assertIs(req['include_accessibility_tree'], False)
+            self.assertIs(req['include_screenshot'], True)
+            self.assertNotIn('screenshot_format', req)
+            # Raw decoded PNG MUST be deleted in finally
+            self.assertEqual(len(raw_seen), 1)
+            self.assertFalse(os.path.exists(raw_seen[0]))
+
+
+class TestRoutingContractAndRawOutputGuard(unittest.TestCase):
+    def test_fetch_file_clipboard_and_qrun_routing_contract(self):
+        ready_probe = {'available': True, 'version': '0.73.1', 'permissionsOk': True, 'recordingActive': False, 'reason': 'ok'}
+        # 1) fetch_file + auto -> foreground; fetch_file + cua_background -> fail-fast error
+        r_fa = todesk_exec.resolve_backend_route(transport='clipboard', backend='auto', is_fetch_file=True, cua_probe=ready_probe)
+        self.assertTrue(r_fa['ok'])
+        self.assertEqual(r_fa['effective_backend'], 'foreground')
+        self.assertEqual(r_fa['backend_reason'], 'clipboard_return_requires_foreground')
+
+        with tempfile.TemporaryDirectory() as td:
+            res_fb, is_err = mcp_server.handle_todesk_fetch_file({
+                'remote_path': r'C:\logs\a.log',
+                'local_path': os.path.join(td, 'a.log'),
+                'backend': 'cua_background',
+            })
+            self.assertTrue(is_err)
+            self.assertIn('BACKEND_TRANSPORT_INCOMPATIBLE', res_fb['error'])
+
+        # 2) transport=clipboard + auto -> foreground; + cua_background -> fail-fast error
+        r_ca = todesk_exec.resolve_backend_route(transport='clipboard', backend='auto', cua_probe=ready_probe)
+        self.assertTrue(r_ca['ok'])
+        self.assertEqual(r_ca['effective_backend'], 'foreground')
+        self.assertEqual(r_ca['backend_reason'], 'clipboard_return_requires_foreground')
+
+        r_cb = todesk_exec.resolve_backend_route(transport='clipboard', backend='cua_background', cua_probe=ready_probe)
+        self.assertFalse(r_cb['ok'])
+        self.assertIn('BACKEND_TRANSPORT_INCOMPATIBLE', r_cb['error']['error'])
+
+        # 3) transport=qrun + auto -> foreground (终审细则 #5); + explicit cua_background -> bg qrun
+        r_qa = todesk_exec.resolve_backend_route(transport='qrun', backend='auto', cua_probe=ready_probe)
+        self.assertTrue(r_qa['ok'])
+        self.assertEqual(r_qa['effective_backend'], 'foreground')
+        self.assertEqual(r_qa['backend_reason'], 'qrun_clipboard_return_requires_foreground')
+
+        r_qb = todesk_exec.resolve_backend_route(transport='qrun', backend='cua_background', cua_probe=ready_probe)
+        self.assertTrue(r_qb['ok'])
+        self.assertEqual(r_qb['effective_backend'], 'cua_background')
+        self.assertFalse(r_qb['raw_output'])
+
+    def test_loki_pg_nacos_force_raw_output_false_when_routed_to_background_ocr(self):
+        ready_probe = {'available': True, 'version': '0.73.1', 'permissionsOk': True, 'recordingActive': False, 'reason': 'ok'}
+        with tempfile.TemporaryDirectory() as td:
+            md_path = os.path.join(td, 'hosp.md')
+            with open(md_path, 'w', encoding='utf-8') as f:
+                f.write(
+                    '| grafana地址 | http://10.0.0.10:3000 | admin | lk_pw |\n'
+                    '| postgresql地址 | 10.0.0.11:5000 | ro_user | pg_pw |\n'
+                    '| nacos地址 | http://10.0.0.12:8848 | nacos | nc_pw |\n'
+                )
+            captured_ps = {}
+
+            def _capture_exec(name):
+                def _fn(**kwargs):
+                    captured_ps[name] = kwargs['ps1_content']
+                    return {'ok': True, 'transport_used': 'ocr', 'backend_used': 'cua_background', 'terminalText': 'OK'}
+                return _fn
+
+            with mock.patch.object(todesk_exec, 'probe_cua_background_status', return_value=ready_probe):
+                with mock.patch.object(mcp_server, 'execute_ps_and_ocr', side_effect=_capture_exec('loki')):
+                    res_l, err_l = mcp_server.handle_todesk_loki_query({'env_md_path': md_path, 'logql': '{app="df-sapi"}'})
+                    self.assertFalse(err_l, res_l)
+                    # raw_output=False -> max_line_len=108, max_shown=28 (NOT 4000)
+                    self.assertIn('$clean.Length -gt 108', captured_ps['loki'])
+                    self.assertNotIn('$clean.Length -gt 4000', captured_ps['loki'])
+
+                with mock.patch.object(mcp_server, 'execute_ps_and_ocr', side_effect=_capture_exec('nacos')):
+                    res_n, err_n = mcp_server.handle_todesk_nacos_get({'env_md_path': md_path, 'data_id': 'df-sapi.yml'})
+                    self.assertFalse(err_n, res_n)
+                    # raw_output=False -> max_line_len=105, max_shown=28 (NOT 4000/300)
+                    self.assertIn('$clean.Length -gt 105', captured_ps['nacos'])
+                    self.assertNotIn('$clean.Length -gt 4000', captured_ps['nacos'])
+
+                with mock.patch.object(mcp_server, 'execute_ps_and_ocr', side_effect=_capture_exec('pg')):
+                    res_p, err_p = mcp_server.handle_todesk_pg_readonly({'env_md_path': md_path, 'sql': 'SELECT 1'})
+                    self.assertFalse(err_p, res_p)
+                    # raw_output=False -> terminal-width truncation (NOT 4000)
+                    self.assertNotIn('-gt 4000', captured_ps['pg'])
+
+
+class TestServeStdioMultithreadedParallelAndGracefulShutdown(unittest.TestCase):
+    def test_serve_stdio_concurrent_two_windows_mixed_framing_and_graceful_eof_drain(self):
+        cleanup_done = []
+        active_now = []
+        peak_concurrency = [0]
+        state_lock = threading.Lock()
+
+        def _fake_exec_tool(args):
+            wid = args.get('window_id')
+            with state_lock:
+                active_now.append(wid)
+                peak_concurrency[0] = max(peak_concurrency[0], len(active_now))
+            try:
+                time.sleep(0.35)
+                return {'ok': True, 'window_id': wid, 'backend_used': 'cua_background', 'terminalText': f'WIN_{wid}_OK'}, False
+            finally:
+                with state_lock:
+                    active_now.remove(wid)
+                    cleanup_done.append(wid)
+
+        req_init = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2024-11-05'}}).encode('utf-8') + b'\n'
+        req_w1 = json.dumps({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'todesk_exec_powershell', 'arguments': {'script': "Write-Output '1'", 'window_id': 1771}}}).encode('utf-8') + b'\n'
+        body_w2 = json.dumps({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'todesk_exec_powershell', 'arguments': {'script': "Write-Output '2'", 'window_id': 1766}}}).encode('utf-8')
+        req_w2 = f'Content-Length: {len(body_w2)}\r\n\r\n'.encode('ascii') + body_w2
+
+        in_stream = io.BytesIO(req_init + req_w1 + req_w2)
+        out_stream = io.BytesIO()
+
+        t0 = time.monotonic()
+        with mock.patch.dict(mcp_server.TOOL_DISPATCH, {'todesk_exec_powershell': _fake_exec_tool}):
+            mcp_server.serve_stdio(stdin=in_stream, stdout=out_stream, max_workers=4)
+        elapsed = time.monotonic() - t0
+
+        # 1) Graceful EOF shutdown waited for BOTH in-flight finally blocks to finish
+        self.assertEqual(sorted(cleanup_done), [1766, 1771])
+        # 2) True parallel execution: peak concurrency == 2 and elapsed < sequential (0.70s)
+        self.assertEqual(peak_concurrency[0], 2)
+        self.assertLess(elapsed, 0.65, f'Expected parallel execution < 0.65s, got {elapsed:.3f}s')
+
+        # 3) Parse mixed newline + Content-Length frames cleanly (atomic writes, per-request framing preserved)
+        raw = out_stream.getvalue()
+        replies = {}
+        pos = 0
+        cl_count = 0
+        nl_count = 0
+        while pos < len(raw):
+            if raw[pos:].startswith(b'Content-Length:'):
+                hdr_end = raw.index(b'\r\n\r\n', pos)
+                cl_len = int(raw[pos:hdr_end].split(b':', 1)[1].strip())
+                body_start = hdr_end + 4
+                obj = json.loads(raw[body_start:body_start + cl_len].decode('utf-8'))
+                replies[obj['id']] = obj
+                pos = body_start + cl_len
+                cl_count += 1
+            else:
+                nl_end = raw.index(b'\n', pos)
+                obj = json.loads(raw[pos:nl_end].decode('utf-8'))
+                replies[obj['id']] = obj
+                pos = nl_end + 1
+                nl_count += 1
+
+        self.assertEqual(set(replies.keys()), {1, 2, 3})
+        self.assertEqual(nl_count, 2)
+        self.assertEqual(cl_count, 1)
+        p2 = json.loads(replies[2]['result']['content'][0]['text'])
+        p3 = json.loads(replies[3]['result']['content'][0]['text'])
+        self.assertEqual(p2['terminalText'], 'WIN_1771_OK')
+        self.assertEqual(p3['terminalText'], 'WIN_1766_OK')
 
 
 if __name__ == '__main__':

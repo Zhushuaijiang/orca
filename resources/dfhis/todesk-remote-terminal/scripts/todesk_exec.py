@@ -37,6 +37,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -56,10 +57,16 @@ DESKTOP_OPS_LOCK_META_OFFSET = 16
 DESKTOP_OPS_LOCK_META_SLOT_LEN = 240
 _DESKTOP_LOCK_GUARD = threading.Lock()
 _DESKTOP_LOCK_STATE = {}  # norm_path -> {'depth': int, 'fd': int, 'tid': int}
+_WINDOW_LOCK_GUARD = threading.Lock()
+_WINDOW_LOCK_STATE = {}   # norm_path -> {'depth': int, 'fd': int, 'tid': int, 'wid': int}
 
 
 class DesktopOpsLockTimeoutError(TimeoutError):
     """Raised when the shared `~/.cache/his-desktop-ops.lock` mutex cannot be acquired in time."""
+
+
+class WindowLockTimeoutError(TimeoutError):
+    """Raised when a per-window `~/.cache/his-todesk-win-<wid>.lock` mutex cannot be acquired in time."""
 
 
 def get_desktop_ops_lock_path():
@@ -67,6 +74,21 @@ def get_desktop_ops_lock_path():
     if override:
         return os.path.abspath(os.path.expanduser(override))
     return os.path.join(os.path.expanduser('~'), '.cache', 'his-desktop-ops.lock')
+
+
+def get_window_lock_dir():
+    override = os.environ.get('HIS_TODESK_WIN_LOCK_DIR', '').strip()
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+    return os.path.join(os.path.expanduser('~'), '.cache')
+
+
+def get_window_lock_path(window_id, lock_dir=None):
+    wid = int(window_id)
+    if wid <= 0:
+        raise ValueError(f'Invalid ToDesk window_id for window_lock: {window_id!r}')
+    base_dir = os.path.abspath(os.path.expanduser(lock_dir)) if lock_dir else get_window_lock_dir()
+    return os.path.join(base_dir, f'his-todesk-win-{wid}.lock')
 
 
 def _get_desktop_ops_lock_timeout_sec():
@@ -81,6 +103,18 @@ def _get_desktop_ops_lock_timeout_sec():
     return 30.0
 
 
+def _get_window_lock_timeout_sec():
+    raw = os.environ.get('HIS_TODESK_WIN_LOCK_TIMEOUT_SEC', '').strip()
+    if raw:
+        try:
+            val = float(raw)
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return 60.0
+
+
 def _is_desktop_lock_inherited_from_parent():
     raw = os.environ.get('HIS_DESKTOP_OPS_LOCK_HELD', '').strip()
     if not raw:
@@ -89,6 +123,63 @@ def _is_desktop_lock_inherited_from_parent():
         return int(raw) == os.getppid()
     except (ValueError, TypeError):
         return False
+
+
+def _is_window_lock_inherited_from_parent(window_id):
+    raw = os.environ.get('HIS_TODESK_WIN_LOCK_HELD', '').strip()
+    if not raw or ':' not in raw:
+        return False
+    try:
+        pid_s, wid_s = raw.split(':', 1)
+        return int(pid_s) == os.getppid() and int(wid_s) == int(window_id)
+    except (ValueError, TypeError):
+        return False
+
+
+def is_desktop_ops_lock_held_by_current_thread(lock_path=None):
+    if _is_desktop_lock_inherited_from_parent():
+        return True
+    path = os.path.abspath(os.path.expanduser(lock_path or get_desktop_ops_lock_path()))
+    norm_path = os.path.normcase(path)
+    tid = threading.get_ident()
+    with _DESKTOP_LOCK_GUARD:
+        entry = _DESKTOP_LOCK_STATE.get(norm_path)
+        return entry is not None and entry['tid'] == tid and entry['depth'] > 0
+
+
+def is_window_lock_held_by_current_thread(window_id, lock_dir=None):
+    try:
+        wid = int(window_id)
+    except (ValueError, TypeError):
+        return False
+    if wid <= 0:
+        return False
+    if _is_window_lock_inherited_from_parent(wid):
+        return True
+    path = get_window_lock_path(wid, lock_dir=lock_dir)
+    norm_path = os.path.normcase(path)
+    tid = threading.get_ident()
+    with _WINDOW_LOCK_GUARD:
+        entry = _WINDOW_LOCK_STATE.get(norm_path)
+        return entry is not None and entry['tid'] == tid and entry['depth'] > 0
+
+
+def build_subprocess_env(base_env=None, window_id=None, lock_path=None, lock_dir=None):
+    """Build an isolated subprocess env dict without mutating global os.environ.
+
+    Passes `HIS_DESKTOP_OPS_LOCK_HELD` ONLY when the current thread genuinely holds
+    `desktop_ops_lock`, and `HIS_TODESK_WIN_LOCK_HELD` ONLY when holding `window_lock(window_id)`.
+    """
+    env = dict(os.environ if base_env is None else base_env)
+    if is_desktop_ops_lock_held_by_current_thread(lock_path=lock_path):
+        env['HIS_DESKTOP_OPS_LOCK_HELD'] = str(os.getpid())
+    else:
+        env.pop('HIS_DESKTOP_OPS_LOCK_HELD', None)
+    if window_id is not None and is_window_lock_held_by_current_thread(window_id, lock_dir=lock_dir):
+        env['HIS_TODESK_WIN_LOCK_HELD'] = f'{os.getpid()}:{int(window_id)}'
+    else:
+        env.pop('HIS_TODESK_WIN_LOCK_HELD', None)
+    return env
 
 
 def _ensure_lock_header_bytes(fd):
@@ -173,26 +264,30 @@ def _release_os_desktop_lock(fd):
 
 
 @contextlib.contextmanager
-def desktop_ops_lock(owner='his-remote-ops', timeout_sec=None, lock_path=None):
-    """Cross-platform, thread-safe, in-process reentrant mutex shared with `desktop-cua`.
+def _advisory_file_lock(
+    path,
+    owner,
+    timeout,
+    state_dict,
+    state_guard,
+    timeout_exc_cls,
+    error_code,
+    label,
+    extra_state=None,
+):
+    """Shared thread-safe, in-process reentrant, cross-process advisory file mutex.
 
     Invariants:
       1. Never unlinks the lock file on release (prevents POSIX inode drift).
       2. Opens with O_CREAT | O_RDWR (never truncates).
-      3. Windows locks byte 0 only after lseek(0); holder JSON is padded at offset 16 (no ftruncate).
-      4. Skips OS lock only when inherited from direct parent (`HIS_DESKTOP_OPS_LOCK_HELD == ppid`).
+      3. Guards against cross-thread penetration in the same process.
+      4. Windows locks byte 0 only after lseek(0); holder JSON is padded at offset 16.
     """
-    if _is_desktop_lock_inherited_from_parent():
-        yield
-        return
-
-    path = os.path.abspath(os.path.expanduser(lock_path or get_desktop_ops_lock_path()))
     norm_path = os.path.normcase(path)
-    timeout = _get_desktop_ops_lock_timeout_sec() if timeout_sec is None else max(0.05, float(timeout_sec))
     tid = threading.get_ident()
 
-    with _DESKTOP_LOCK_GUARD:
-        entry = _DESKTOP_LOCK_STATE.get(norm_path)
+    with state_guard:
+        entry = state_dict.get(norm_path)
         if entry is not None and entry['tid'] == tid:
             entry['depth'] += 1
             reentered = True
@@ -203,13 +298,13 @@ def desktop_ops_lock(owner='his-remote-ops', timeout_sec=None, lock_path=None):
         try:
             yield
         finally:
-            with _DESKTOP_LOCK_GUARD:
-                entry = _DESKTOP_LOCK_STATE.get(norm_path)
+            with state_guard:
+                entry = state_dict.get(norm_path)
                 if entry is not None and entry['tid'] == tid:
                     entry['depth'] -= 1
                     if entry['depth'] <= 0:
                         fd_to_close = entry['fd']
-                        del _DESKTOP_LOCK_STATE[norm_path]
+                        del state_dict[norm_path]
                         _release_os_desktop_lock(fd_to_close)
                         try:
                             os.close(fd_to_close)
@@ -234,38 +329,41 @@ def desktop_ops_lock(owner='his-remote-ops', timeout_sec=None, lock_path=None):
             pass
 
     acquired = False
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + max(0.05, float(timeout))
     try:
         while True:
-            with _DESKTOP_LOCK_GUARD:
-                existing = _DESKTOP_LOCK_STATE.get(norm_path)
+            with state_guard:
+                existing = state_dict.get(norm_path)
                 if existing is not None:
                     # Held by another thread in this process — must wait (no cross-thread penetration)
                     pass
                 elif _try_os_desktop_lock(fd):
                     _ensure_lock_header_bytes(fd)
                     _write_desktop_lock_holder_meta(fd, owner)
-                    _DESKTOP_LOCK_STATE[norm_path] = {'depth': 1, 'fd': fd, 'tid': tid}
+                    rec = {'depth': 1, 'fd': fd, 'tid': tid}
+                    if extra_state:
+                        rec.update(extra_state)
+                    state_dict[norm_path] = rec
                     acquired = True
                     break
             if time.monotonic() >= deadline:
                 holder = _read_desktop_lock_holder_meta(path)
                 holder_desc = json.dumps(holder, ensure_ascii=True) if holder else 'unknown'
-                raise DesktopOpsLockTimeoutError(
-                    f'DESKTOP_OPS_LOCK_TIMEOUT: Timed out after {timeout:.1f}s waiting for '
-                    f'shared desktop mutex ({path}); current holder={holder_desc}'
+                raise timeout_exc_cls(
+                    f'{error_code}: Timed out after {timeout:.1f}s waiting for '
+                    f'{label} ({path}); current holder={holder_desc}'
                 )
             time.sleep(0.05)
         yield
     finally:
         if acquired:
-            with _DESKTOP_LOCK_GUARD:
-                entry = _DESKTOP_LOCK_STATE.get(norm_path)
+            with state_guard:
+                entry = state_dict.get(norm_path)
                 if entry is not None and entry['tid'] == tid:
                     entry['depth'] -= 1
                     if entry['depth'] <= 0:
                         fd_to_close = entry['fd']
-                        del _DESKTOP_LOCK_STATE[norm_path]
+                        del state_dict[norm_path]
                         _release_os_desktop_lock(fd_to_close)
                         try:
                             os.close(fd_to_close)
@@ -276,6 +374,74 @@ def desktop_ops_lock(owner='his-remote-ops', timeout_sec=None, lock_path=None):
                 os.close(fd)
             except OSError:
                 pass
+
+
+@contextlib.contextmanager
+def window_lock(window_id, owner='his-remote-ops', timeout_sec=None, lock_dir=None):
+    """Outer per-window task mutex (`~/.cache/his-todesk-win-<wid>.lock`).
+
+    Enforces strict two-level lock ordering: `window_lock(wid)` MUST be acquired
+    BEFORE `desktop_ops_lock`. Different `window_id`s never block each other.
+    """
+    wid = int(window_id)
+    if wid <= 0:
+        raise ValueError(f'Invalid ToDesk window_id for window_lock: {window_id!r}')
+    if _is_window_lock_inherited_from_parent(wid):
+        yield
+        return
+
+    path = get_window_lock_path(wid, lock_dir=lock_dir)
+    norm_path = os.path.normcase(path)
+    tid = threading.get_ident()
+    with _WINDOW_LOCK_GUARD:
+        already_held_here = (
+            norm_path in _WINDOW_LOCK_STATE and _WINDOW_LOCK_STATE[norm_path]['tid'] == tid
+        )
+    if not already_held_here and is_desktop_ops_lock_held_by_current_thread():
+        raise RuntimeError(
+            f'LOCK_ORDER_VIOLATION: cannot acquire window_lock({wid}) while holding desktop_ops_lock; '
+            'always acquire window_lock(wid) before desktop_ops_lock.'
+        )
+
+    timeout = _get_window_lock_timeout_sec() if timeout_sec is None else max(0.05, float(timeout_sec))
+    with _advisory_file_lock(
+        path=path,
+        owner=owner,
+        timeout=timeout,
+        state_dict=_WINDOW_LOCK_STATE,
+        state_guard=_WINDOW_LOCK_GUARD,
+        timeout_exc_cls=WindowLockTimeoutError,
+        error_code='WINDOW_LOCK_TIMEOUT',
+        label=f'ToDesk window mutex (wid={wid})',
+        extra_state={'wid': wid},
+    ):
+        yield
+
+
+@contextlib.contextmanager
+def desktop_ops_lock(owner='his-remote-ops', timeout_sec=None, lock_path=None):
+    """Cross-platform, thread-safe, in-process reentrant mutex shared with `desktop-cua`.
+
+    Always acquired INSIDE `window_lock(wid)` for ToDesk operations, and released immediately
+    after input delivery + clipboard restore so remote waits and background OCR run in parallel.
+    """
+    if _is_desktop_lock_inherited_from_parent():
+        yield
+        return
+
+    path = os.path.abspath(os.path.expanduser(lock_path or get_desktop_ops_lock_path()))
+    timeout = _get_desktop_ops_lock_timeout_sec() if timeout_sec is None else max(0.05, float(timeout_sec))
+    with _advisory_file_lock(
+        path=path,
+        owner=owner,
+        timeout=timeout,
+        state_dict=_DESKTOP_LOCK_STATE,
+        state_guard=_DESKTOP_LOCK_GUARD,
+        timeout_exc_cls=DesktopOpsLockTimeoutError,
+        error_code='DESKTOP_OPS_LOCK_TIMEOUT',
+        label='shared desktop mutex',
+    ):
+        yield
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PSCHECK_PATH = os.path.join(SCRIPT_DIR, 'pscheck.py')
@@ -332,6 +498,8 @@ if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: An
         let owner = w[kCGWindowOwnerName as String] as? String ?? ""
         if owner.lowercased().contains("todesk") {
             let wid = w[kCGWindowNumber as String] as? Int ?? 0
+            let ownerPid = w[kCGWindowOwnerPID as String] as? Int ?? 0
+            let isOnScreen = w[kCGWindowIsOnscreen as String] as? Bool ?? true
             let name = w[kCGWindowName as String] as? String ?? ""
             let layer = w[kCGWindowLayer as String] as? Int ?? 0
             let bounds = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
@@ -341,6 +509,9 @@ if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: An
             let height = Int((bounds["Height"] as? NSNumber)?.doubleValue ?? 0)
             windows.append([
                 "windowId": wid,
+                "pid": ownerPid,
+                "owner": owner,
+                "isOnScreen": isOnScreen,
                 "zIndex": zIdx,
                 "layer": layer,
                 "x": x,
@@ -574,10 +745,17 @@ def _redact_cli_text(text, secret_value=None):
     if not text:
         return ''
     out = str(text)
-    if secret_value and len(secret_value) >= 2:
-        out = out.replace(secret_value, '***REDACTED***')
+    if secret_value:
+        if isinstance(secret_value, (str, bytes)):
+            items = [secret_value.decode('utf-8', errors='replace') if isinstance(secret_value, bytes) else secret_value]
+        else:
+            items = [str(s) for s in secret_value if s]
+        for sec in items:
+            if sec and len(sec) >= 2:
+                out = out.replace(sec, '***REDACTED***')
     out = re.sub(r'(?i)(Authorization\s*[:=]\s*(?:Basic|Bearer)\s+)[A-Za-z0-9._+/=-]{6,}', r'\1***REDACTED***', out)
     out = re.sub(r'(?i)(accessToken=)[^&\s\'"]+', r'\1***REDACTED***', out)
+    out = re.sub(r"(?m)^[^\r\n]*is not recognized as the name of a cmdlet[^\r\n]*$", '[REDACTED_CMD_NOT_FOUND_LINE]', out)
     return out
 
 
@@ -691,30 +869,93 @@ def merge_ax_metadata(cg_windows, ax_windows):
     return merged
 
 
+def is_legal_terminal_window(w):
+    """Strict eligibility filter for real ToDesk Remote Terminal windows (Fail-Closed).
+
+    Legal conditions:
+      - Belongs to ToDesk process (when owner/app_name metadata is present)
+      - On screen (`is_on_screen` / `isOnScreen` is True when present)
+      - Not minimized (`minimized` is not True)
+      - Normal window layer (`layer == 0`) and usable dimensions (>= 360x240)
+      - Not main ToDesk launcher window (`title != "ToDesk"`)
+      - Not companion manager dialog (does not match `^\\[.*\\]的终端$`)
+      - Not Remote Desktop GUI window (`apInside is not False`)
+    """
+    if not isinstance(w, dict):
+        return False
+    owner = w.get('owner') if 'owner' in w else w.get('app_name')
+    if owner is not None and 'todesk' not in str(owner).lower():
+        return False
+    if 'is_on_screen' in w and w.get('is_on_screen') is not True:
+        return False
+    if 'isOnScreen' in w and w.get('isOnScreen') is not True:
+        return False
+    if w.get('minimized') is True:
+        return False
+    if int(w.get('layer', 0) or 0) != 0:
+        return False
+    width = int(w.get('width', 0) or 0)
+    height = int(w.get('height', 0) or 0)
+    if width < 360 or height < 240:
+        return False
+    title = str(w.get('title', '')).strip()
+    if not title or title.lower() == 'todesk':
+        return False
+    if MANAGER_TITLE_RE.match(title):
+        return False
+    if w.get('apInside') is False:
+        return False
+    return True
+
+
+def list_legal_terminal_windows(windows):
+    """Return only legal, active, on-screen ToDesk Remote Terminal windows."""
+    return [w for w in (windows or []) if is_legal_terminal_window(w)]
+
+
+def _window_rejection_reason(w):
+    if not isinstance(w, dict):
+        return 'invalid_window_record'
+    owner = w.get('owner') if 'owner' in w else w.get('app_name')
+    if owner is not None and 'todesk' not in str(owner).lower():
+        return f'non_todesk_owner:{owner}'
+    if ('is_on_screen' in w and w.get('is_on_screen') is not True) or (
+        'isOnScreen' in w and w.get('isOnScreen') is not True
+    ):
+        return 'not_on_screen'
+    if w.get('minimized') is True:
+        return 'minimized'
+    if int(w.get('layer', 0) or 0) != 0:
+        return f"invalid_layer:{w.get('layer')}"
+    if int(w.get('width', 0) or 0) < 360 or int(w.get('height', 0) or 0) < 240:
+        return 'window_too_small'
+    title = str(w.get('title', '')).strip()
+    if not title or title.lower() == 'todesk':
+        return 'main_launcher_window'
+    if MANAGER_TITLE_RE.match(title):
+        return 'companion_manager_window'
+    if w.get('apInside') is False:
+        return 'remote_desktop_gui_window'
+    return 'ineligible'
+
+
 def score_todesk_window(w, title_substr=None, paired_aliases=None):
-    """Rank candidate ToDesk windows across macOS and Windows.
+    """Rank candidate legal ToDesk terminal windows across macOS and Windows.
 
     On macOS when AX metadata is present, `apInside` (`AXActivationPoint` inside the window bounds)
     strictly distinguishes real Remote Terminal windows from Remote Desktop GUI windows sharing
     the exact same device title.
     """
-    if w.get('layer', 0) != 0:
-        return -1
-    if w.get('minimized') is True:
+    if not is_legal_terminal_window(w):
         return -1
     width = int(w.get('width', 0))
     height = int(w.get('height', 0))
-    if width < 360 or height < 240:
-        return -1
     title = str(w.get('title', '')).strip()
     low = title.lower()
     if title_substr:
-        needle = title_substr.lower()
-        companion_alias = f'[{title}]的终端'.lower()
-        if needle not in low and needle not in companion_alias:
+        needle = str(title_substr).strip().lower()
+        if needle and needle not in low:
             return -1
-    if low == 'todesk':
-        return 10
 
     paired = paired_aliases or set()
     area_bonus = min(width * height // 10000, 200)
@@ -722,14 +963,7 @@ def score_todesk_window(w, title_substr=None, paired_aliases=None):
     ap_inside = w.get('apInside')  # None when AX metadata unavailable (e.g., Windows)
     subrole = str(w.get('subrole', ''))
 
-    m = MANAGER_TITLE_RE.match(title)
-    if m and m.group(1).strip() in paired:
-        return 200 + z_bonus
-
     if title in paired:
-        if ap_inside is False:
-            # Same-name Remote Desktop GUI window whose AXActivationPoint falls outside its frame
-            return -1
         if ap_inside is True:
             std_bonus = 100 if subrole == 'AXStandardWindow' else 0
             return 1600 + std_bonus + area_bonus + z_bonus
@@ -739,8 +973,6 @@ def score_todesk_window(w, title_substr=None, paired_aliases=None):
         ax_bonus = 200 if ap_inside is True else 0
         return 1000 + ax_bonus + area_bonus + z_bonus
 
-    if ap_inside is False:
-        return -1
     return 500 + area_bonus + z_bonus
 
 
@@ -806,7 +1038,7 @@ def build_ps_wrapper(payload_bytes, force_deflate=False):
 def select_best_window(windows, title_substr=None):
     paired = find_paired_terminal_aliases(windows)
     scored = []
-    for idx, w in enumerate(windows):
+    for idx, w in enumerate(windows or []):
         if 'zIndex' not in w:
             w = dict(w, zIndex=idx)
         sc = score_todesk_window(w, title_substr=title_substr, paired_aliases=paired)
@@ -816,6 +1048,61 @@ def select_best_window(windows, title_substr=None):
         return None
     scored.sort(key=lambda item: item[0], reverse=True)
     return scored[0][1]
+
+
+def resolve_target_window_from_list(windows, window_title=None, window_id=None):
+    """Fail-Closed target window resolution against legal ToDesk terminal windows.
+
+    When `window_id` or `window_title` is explicitly specified and matches no legal terminal
+    window, raises RuntimeError immediately and NEVER silently falls back to `select_best_window()`.
+    """
+    all_wins = list(windows or [])
+    title_filter = str(window_title).strip() if window_title is not None else ''
+
+    if window_id is not None:
+        try:
+            want_wid = int(window_id)
+        except (ValueError, TypeError):
+            raise RuntimeError(f'TARGET_WINDOW_INVALID: invalid window_id={window_id!r}')
+        if want_wid <= 0:
+            raise RuntimeError(f'TARGET_WINDOW_INVALID: explicit window_id must be > 0, got {window_id!r}')
+
+        raw_match = None
+        for w in all_wins:
+            if int(w.get('windowId', 0) or 0) == want_wid:
+                raw_match = w
+                break
+        if raw_match is None:
+            raise RuntimeError(
+                f'TARGET_WINDOW_NOT_FOUND: explicit window_id={want_wid} was not found among active ToDesk windows.'
+            )
+        if not is_legal_terminal_window(raw_match):
+            reason = _window_rejection_reason(raw_match)
+            raise RuntimeError(
+                f'TARGET_WINDOW_ILLEGAL: explicit window_id={want_wid} (title={raw_match.get("title", "")!r}) '
+                f'is not a legal active ToDesk terminal window (reason={reason}).'
+            )
+        if title_filter and title_filter.lower() not in str(raw_match.get('title', '')).lower():
+            raise RuntimeError(
+                f'TARGET_WINDOW_MISMATCH: window_id={want_wid} has title={raw_match.get("title", "")!r}, '
+                f'which does not match explicit window_title={title_filter!r}.'
+            )
+        return raw_match
+
+    if title_filter:
+        best = select_best_window(all_wins, title_substr=title_filter)
+        if best is None:
+            raise RuntimeError(
+                f'TARGET_WINDOW_NOT_FOUND: explicit window_title={title_filter!r} matched no legal active '
+                'ToDesk terminal window (main launcher, companion `[name]的终端`, minimized, off-screen, '
+                'and Remote Desktop GUI windows are excluded).'
+            )
+        return best
+
+    best = select_best_window(all_wins, title_substr=None)
+    if best is None:
+        raise RuntimeError('No active ToDesk terminal/session window found (is only the ToDesk device list open?)')
+    return best
 
 
 # ---------------- macOS CoreGraphics & Accessibility Helpers ----------------
@@ -1247,8 +1534,13 @@ def _win_query_preflight_state():
         w = rect.right - rect.left
         h = rect.bottom - rect.top
         if w > 0 and h > 0:
+            pid_val = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid_val))
             windows.append({
                 'windowId': int(hwnd),
+                'pid': int(pid_val.value),
+                'owner': proc_name,
+                'isOnScreen': True,
                 'zIndex': z_idx[0],
                 'layer': 0,
                 'x': int(rect.left),
@@ -1458,16 +1750,7 @@ def resolve_target_window(window_title=None, window_id=None):
     if state.get('screenLocked'):
         raise RuntimeError('SCREEN_IS_LOCKED')
     windows = state.get('windows', [])
-    best = None
-    if window_id:
-        for w in windows:
-            if int(w.get('windowId', 0)) == int(window_id):
-                best = w
-                break
-    if best is None:
-        best = select_best_window(windows, title_substr=window_title)
-    if not best:
-        raise RuntimeError('No active ToDesk terminal/session window found (is only the ToDesk device list open?)')
+    best = resolve_target_window_from_list(windows, window_title=window_title, window_id=window_id)
     return best, compute_safe_geometry(best), state
 
 
@@ -1480,21 +1763,21 @@ def resolve_target_geometry(args, need_click=True, need_rect=True):
     title_match = getattr(args, 'window_title', None)
 
     explicit_rect = bool(rect_str)
-    if use_auto or (need_click and (click_x is None or click_y is None)) or (need_rect and not rect_str and not window_id):
-        if not use_auto and not window_id:
+    need_window_lookup = (
+        use_auto
+        or window_id is not None
+        or bool(title_match)
+        or (need_click and (click_x is None or click_y is None))
+        or (need_rect and not rect_str and window_id is None)
+    )
+    if need_window_lookup:
+        if not use_auto and window_id is None and not title_match:
             raise ValueError('Provide explicit --click-x/--click-y/--rect (or --window-id) or pass --auto-window')
         state = query_preflight_state()
+        if state.get('screenLocked'):
+            raise RuntimeError('SCREEN_IS_LOCKED')
         windows = state.get('windows', [])
-        best = None
-        if window_id:
-            for w in windows:
-                if int(w.get('windowId', 0)) == int(window_id):
-                    best = w
-                    break
-        if best is None:
-            best = select_best_window(windows, title_substr=title_match)
-        if not best:
-            raise RuntimeError('No active ToDesk terminal/session window found (is only the ToDesk device list open?)')
+        best = resolve_target_window_from_list(windows, window_title=title_match, window_id=window_id)
         geom = compute_safe_geometry(best)
         if click_x is None:
             click_x = geom['click_x']
@@ -1502,7 +1785,7 @@ def resolve_target_geometry(args, need_click=True, need_rect=True):
             click_y = geom['click_y']
         if not rect_str:
             rect_str = geom['rect_str']
-        if not window_id and not explicit_rect and geom['window_id'] > 0:
+        if window_id is None and not explicit_rect and geom['window_id'] > 0:
             window_id = geom['window_id']
         print(
             f"AUTO_WINDOW_SELECTED wid={geom['window_id']} title={best.get('title','')!r} "
@@ -1511,6 +1794,1062 @@ def resolve_target_geometry(args, need_click=True, need_rect=True):
 
     rect_tuple = parse_rect(rect_str) if (need_rect and rect_str) else None
     return click_x, click_y, rect_tuple, int(window_id or 0)
+
+
+# ---------------- macOS cua-driver Zero-Focus Background Backend ----------------
+
+DEFAULT_BG_DIRECT_TYPE_MAX_CHARS = 320
+BG_DIRECT_TYPE_DELAY_MS = 120
+BG_PASTE_DELAY_MS = 550
+BG_SECRET_PROMPT_WAIT_SEC = 1.35
+BG_SECRET_AFTER_WAIT_SEC = 0.70
+
+_PRE_RETURN_REFUSAL_CODES = frozenset({
+    'ax_window_unresolved',
+    'ax_app_launching',
+    'window_id_not_found',
+    'window_owner_pid_mismatch',
+    'background_unavailable',
+    'window_scope_unproven',
+    'permission_required',
+    'stale_capture',
+    'capture_id_mismatch',
+    'target_focus_unconfirmed',
+    'no_focused_text_input',
+    'cua_driver_not_found',
+    'daemon_unavailable',
+    'refused',
+})
+
+
+def find_cua_driver_binary():
+    """Locate local `cua-driver` executable without external dependencies."""
+    override = os.environ.get('CUA_DRIVER_PATH', '').strip()
+    if override:
+        cand = os.path.expanduser(override)
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    found = shutil.which('cua-driver')
+    if found:
+        return found
+    for cand in (
+        os.path.expanduser('~/.local/bin/cua-driver'),
+        '/usr/local/bin/cua-driver',
+        '/opt/homebrew/bin/cua-driver',
+        '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+    ):
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def _restore_clipboard_safely(prev_clip):
+    if prev_clip is None:
+        return
+    try:
+        set_clipboard_bytes(prev_clip)
+    except Exception:
+        try:
+            set_clipboard_bytes(b'')
+        except Exception:
+            pass
+
+
+def run_cua_driver_call(tool_name, payload_dict=None, timeout_sec=15.0, secrets_to_scrub=None):
+    """Invoke `cua-driver call <tool_name>` with JSON strictly on stdin (0 argv payload/secrets).
+
+    All stdout/stderr error text is redacted via `_redact_cli_text`.
+    Returns `(ok: bool, data: dict, error_code: str, error_msg: str)`.
+    """
+    binary = find_cua_driver_binary()
+    if not binary:
+        return False, {}, 'cua_driver_not_found', 'cua-driver binary not found on host'
+
+    body_bytes = json.dumps(payload_dict or {}, ensure_ascii=False).encode('utf-8')
+    try:
+        proc = subprocess.run(
+            [binary, 'call', str(tool_name)],
+            input=body_bytes,
+            capture_output=True,
+            timeout=max(1.0, float(timeout_sec)),
+        )
+    except subprocess.TimeoutExpired:
+        return False, {}, 'cua_timeout', f'cua-driver call {tool_name} timed out after {timeout_sec}s'
+    except OSError as exc:
+        return False, {}, 'cua_exec_error', _redact_cli_text(str(exc), secrets_to_scrub)
+
+    stdout_txt = proc.stdout.decode('utf-8', errors='replace').strip()
+    stderr_txt = proc.stderr.decode('utf-8', errors='replace').strip()
+    parsed = {}
+    if stdout_txt:
+        try:
+            obj = json.loads(stdout_txt)
+            if isinstance(obj, dict):
+                parsed = obj
+        except ValueError:
+            pass
+
+    if proc.returncode == 0:
+        if parsed.get('effect') == 'refused':
+            code = str(parsed.get('code') or parsed.get('reason') or 'refused')
+            msg = _redact_cli_text(parsed.get('error') or parsed.get('hint') or code, secrets_to_scrub)
+            return False, parsed, code, msg
+        return True, parsed, '', ''
+
+    err_code = str(parsed.get('code') or '')
+    raw_err = parsed.get('error') or parsed.get('message') or parsed.get('hint') or stderr_txt or stdout_txt
+    safe_err = _redact_cli_text(raw_err or f'cua-driver call {tool_name} exited with rc={proc.returncode}', secrets_to_scrub)
+    if not err_code:
+        low_err = safe_err.lower()
+        if 'daemon' in low_err or 'socket' in low_err or 'connect' in low_err:
+            err_code = 'daemon_unavailable'
+        elif 'permission' in low_err or 'policy' in low_err or 'denied' in low_err:
+            err_code = 'permission_required'
+        else:
+            err_code = f'rc_{proc.returncode}'
+    return False, parsed, err_code, safe_err
+
+
+def cua_end_session(session_id, timeout_sec=3.0):
+    """Best-effort `end_session` cleanup for a per-window `cua-driver` session."""
+    if not session_id:
+        return False
+    try:
+        ok, _, _, _ = run_cua_driver_call('end_session', {'session': str(session_id)}, timeout_sec=min(3.0, float(timeout_sec)))
+        return ok
+    except Exception:
+        return False
+
+
+def cua_get_recording_state(timeout_sec=3.0):
+    """Query global `cua-driver` trajectory recorder state (3s timeout, read-only).
+
+    Returns `{'ok': bool, 'recordingActive': True | False | None, 'raw': dict | None, 'error': str}`.
+    """
+    ok, data, err_code, err_msg = run_cua_driver_call('get_recording_state', {}, timeout_sec=min(3.0, float(timeout_sec)))
+    if not ok or not isinstance(data, dict):
+        return {
+            'ok': False,
+            'recordingActive': None,
+            'raw': data if isinstance(data, dict) else None,
+            'error': err_msg or err_code or 'get_recording_state_failed',
+        }
+    active = bool(data.get('recording') or data.get('enabled') or data.get('video_active'))
+    return {
+        'ok': True,
+        'recordingActive': active,
+        'raw': data,
+        'error': '',
+    }
+
+
+def probe_cua_background_status(check_recording=True):
+    """Read-only probe of macOS `cua-driver` background capability, permissions, and recorder state."""
+    if not IS_MAC:
+        return {
+            'available': False,
+            'version': None,
+            'permissionsOk': False,
+            'recordingActive': None,
+            'reason': 'non_macos_platform',
+        }
+
+    binary = find_cua_driver_binary()
+    if not binary:
+        return {
+            'available': False,
+            'version': None,
+            'permissionsOk': False,
+            'recordingActive': None,
+            'reason': 'cua_driver_not_found',
+        }
+
+    version_str = None
+    try:
+        v_proc = subprocess.run([binary, '--version'], capture_output=True, text=True, timeout=3.0)
+        if v_proc.returncode == 0 and v_proc.stdout.strip():
+            version_str = v_proc.stdout.strip().splitlines()[0].strip()
+    except Exception:
+        pass
+
+    daemon_running = False
+    perms_ok = False
+    perm_reason = ''
+    try:
+        p_proc = subprocess.run([binary, 'permissions', 'status', '--json'], capture_output=True, text=True, timeout=3.0)
+        if p_proc.returncode == 0 and p_proc.stdout.strip():
+            p_obj = json.loads(p_proc.stdout.strip())
+            daemon_running = bool(p_obj.get('daemon_running'))
+            acc = bool(p_obj.get('accessibility'))
+            scr = bool(p_obj.get('screen_recording'))
+            perms_ok = acc and scr
+            if not daemon_running:
+                perm_reason = 'cua_daemon_not_running'
+            elif not perms_ok:
+                perm_reason = 'cua_permissions_missing'
+        else:
+            perm_reason = 'cua_permissions_probe_failed'
+    except Exception:
+        perm_reason = 'cua_permissions_probe_error'
+
+    recording_active = None
+    if check_recording and daemon_running:
+        rec = cua_get_recording_state(timeout_sec=3.0)
+        recording_active = rec.get('recordingActive')
+
+    available = bool(daemon_running and perms_ok)
+    reason = 'ok' if available else (perm_reason or 'cua_background_unavailable')
+    return {
+        'available': available,
+        'version': version_str,
+        'permissionsOk': perms_ok,
+        'recordingActive': recording_active,
+        'reason': reason,
+    }
+
+
+def resolve_backend_route(
+    transport='auto',
+    backend='auto',
+    is_fetch_file=False,
+    has_secret=False,
+    cua_probe=None,
+):
+    """Deterministic routing matrix decoupling input delivery backend from readback transport.
+
+    Returns:
+      {
+        'ok': bool,
+        'effective_backend': 'cua_background' | 'foreground',
+        'readback_channel': 'ocr' | 'clipboard' | 'auto_clipboard_then_ocr',
+        'raw_output': bool,
+        'backend_reason': str,
+        'fallback_reason': str | None,
+        'error': dict | None,
+      }
+    """
+    req_backend = str(backend or 'auto').strip().lower()
+    if req_backend not in ('auto', 'cua_background', 'foreground'):
+        return {
+            'ok': False,
+            'effective_backend': 'foreground',
+            'readback_channel': 'ocr',
+            'raw_output': False,
+            'backend_reason': 'invalid_backend',
+            'fallback_reason': None,
+            'error': {
+                'ok': False,
+                'stage': 'invalid_backend',
+                'error': f'Unsupported backend {backend!r}; expected one of auto, cua_background, foreground',
+            },
+        }
+
+    req_transport = str(transport or 'auto').strip().lower()
+    if req_transport not in ('auto', 'clipboard', 'qrun', 'ocr'):
+        return {
+            'ok': False,
+            'effective_backend': 'foreground',
+            'readback_channel': 'ocr',
+            'raw_output': False,
+            'backend_reason': 'invalid_transport',
+            'fallback_reason': None,
+            'error': {
+                'ok': False,
+                'stage': 'invalid_transport',
+                'error': f'Unsupported transport {transport!r}; expected one of auto, clipboard, qrun, ocr',
+            },
+        }
+
+    # 1. File fetch or explicit lossless clipboard transport
+    if is_fetch_file or req_transport == 'clipboard':
+        if req_backend == 'cua_background':
+            target_desc = '`todesk_fetch_file`' if is_fetch_file else 'transport="clipboard"'
+            return {
+                'ok': False,
+                'effective_backend': 'cua_background',
+                'readback_channel': 'clipboard',
+                'raw_output': True,
+                'backend_reason': 'clipboard_return_requires_foreground',
+                'fallback_reason': None,
+                'error': {
+                    'ok': False,
+                    'stage': 'backend_transport_incompatible',
+                    'backend_used': 'cua_background',
+                    'transport_used': req_transport,
+                    'error': (
+                        f'BACKEND_TRANSPORT_INCOMPATIBLE: {target_desc} requires lossless clipboard return '
+                        'and cannot downgrade to background OCR; use backend="auto" or backend="foreground".'
+                    ),
+                },
+            }
+        reason = (
+            'qrun_clipboard_return_requires_foreground'
+            if (is_fetch_file and req_transport == 'qrun')
+            else ('clipboard_return_requires_foreground' if req_backend == 'auto' else 'explicit_foreground')
+        )
+        return {
+            'ok': True,
+            'effective_backend': 'foreground',
+            'readback_channel': 'clipboard',
+            'raw_output': True,
+            'backend_reason': reason,
+            'fallback_reason': None,
+            'error': None,
+        }
+
+    # 2. Explicit QRUN transport (not fetch_file)
+    if req_transport == 'qrun':
+        if req_backend == 'auto':
+            return {
+                'ok': True,
+                'effective_backend': 'foreground',
+                'readback_channel': 'clipboard',
+                'raw_output': True,
+                'backend_reason': 'qrun_clipboard_return_requires_foreground',
+                'fallback_reason': None,
+                'error': None,
+            }
+        if req_backend == 'foreground':
+            return {
+                'ok': True,
+                'effective_backend': 'foreground',
+                'readback_channel': 'clipboard',
+                'raw_output': True,
+                'backend_reason': 'explicit_foreground',
+                'fallback_reason': None,
+                'error': None,
+            }
+        # Explicit backend="cua_background" + transport="qrun"
+        probe = cua_probe if cua_probe is not None else probe_cua_background_status(check_recording=False)
+        if not probe.get('available'):
+            return {
+                'ok': False,
+                'effective_backend': 'cua_background',
+                'readback_channel': 'ocr',
+                'raw_output': False,
+                'backend_reason': str(probe.get('reason') or 'cua_background_unavailable'),
+                'fallback_reason': None,
+                'error': {
+                    'ok': False,
+                    'stage': 'cua_background_unavailable',
+                    'backend_used': 'cua_background',
+                    'transport_used': 'qrun',
+                    'error': f"CUA_BACKGROUND_UNAVAILABLE: {probe.get('reason', 'unavailable')}",
+                },
+            }
+        return {
+            'ok': True,
+            'effective_backend': 'cua_background',
+            'readback_channel': 'ocr',
+            'raw_output': False,
+            'backend_reason': 'explicit_cua_background_qrun',
+            'fallback_reason': None,
+            'error': None,
+        }
+
+    # 3. Regular execution (`transport` in `auto` / `ocr`)
+    if req_backend == 'foreground':
+        readback = 'ocr' if req_transport == 'ocr' else 'auto_clipboard_then_ocr'
+        return {
+            'ok': True,
+            'effective_backend': 'foreground',
+            'readback_channel': readback,
+            'raw_output': (req_transport != 'ocr'),
+            'backend_reason': 'explicit_foreground',
+            'fallback_reason': None,
+            'error': None,
+        }
+
+    probe = cua_probe if cua_probe is not None else probe_cua_background_status(check_recording=bool(has_secret))
+    if not probe.get('available'):
+        reason = str(probe.get('reason') or 'cua_background_unavailable')
+        if req_backend == 'cua_background':
+            return {
+                'ok': False,
+                'effective_backend': 'cua_background',
+                'readback_channel': 'ocr',
+                'raw_output': False,
+                'backend_reason': reason,
+                'fallback_reason': None,
+                'error': {
+                    'ok': False,
+                    'stage': 'cua_background_unavailable',
+                    'backend_used': 'cua_background',
+                    'transport_used': req_transport,
+                    'error': f'CUA_BACKGROUND_UNAVAILABLE: {reason}',
+                },
+            }
+        readback = 'ocr' if req_transport == 'ocr' else 'auto_clipboard_then_ocr'
+        return {
+            'ok': True,
+            'effective_backend': 'foreground',
+            'readback_channel': readback,
+            'raw_output': (req_transport != 'ocr'),
+            'backend_reason': reason,
+            'fallback_reason': reason,
+            'error': None,
+        }
+
+    # Secret recording Fail-Closed gate before entering cua_background
+    if has_secret:
+        rec_active = probe.get('recordingActive')
+        if rec_active is True:
+            return {
+                'ok': False,
+                'effective_backend': 'cua_background',
+                'readback_channel': 'ocr',
+                'raw_output': False,
+                'backend_reason': 'recording_active_secret_blocked',
+                'fallback_reason': None,
+                'error': {
+                    'ok': False,
+                    'stage': 'recording_active_secret_blocked',
+                    'backend_used': 'cua_background',
+                    'transport_used': req_transport,
+                    'error': (
+                        'RECORDING_ACTIVE_SECRET_BLOCKED: Global cua-driver recording is active; '
+                        'credential-bearing commands are blocked in background mode. '
+                        'Run `cua-driver recording stop` first and retry.'
+                    ),
+                },
+            }
+        if rec_active is None:
+            if req_backend == 'auto':
+                readback = 'ocr' if req_transport == 'ocr' else 'auto_clipboard_then_ocr'
+                return {
+                    'ok': True,
+                    'effective_backend': 'foreground',
+                    'readback_channel': readback,
+                    'raw_output': (req_transport != 'ocr'),
+                    'backend_reason': 'recording_state_unverifiable_fail_closed',
+                    'fallback_reason': 'recording_state_unverifiable_fail_closed',
+                    'error': None,
+                }
+            return {
+                'ok': False,
+                'effective_backend': 'cua_background',
+                'readback_channel': 'ocr',
+                'raw_output': False,
+                'backend_reason': 'recording_state_unverifiable_fail_closed',
+                'fallback_reason': None,
+                'error': {
+                    'ok': False,
+                    'stage': 'recording_state_unverifiable',
+                    'backend_used': 'cua_background',
+                    'transport_used': req_transport,
+                    'error': (
+                        'RECORDING_STATE_UNVERIFIABLE_SECRET_BLOCKED: Could not verify cua-driver '
+                        'recording state (fail-closed for secret-bearing commands); use backend="auto" or "foreground".'
+                    ),
+                },
+            }
+
+    return {
+        'ok': True,
+        'effective_backend': 'cua_background',
+        'readback_channel': 'ocr',
+        'raw_output': False,
+        'backend_reason': 'cua_background_ready',
+        'fallback_reason': None,
+        'error': None,
+    }
+
+
+def scale_window_point_to_screenshot_px(logical_x, logical_y, win_w, win_h, img_w, img_h):
+    """Scale window-local logical coordinates `(logical_x, logical_y)` to screenshot pixel coords."""
+    win_w_f = float(win_w)
+    win_h_f = float(win_h)
+    img_w_i = int(img_w)
+    img_h_i = int(img_h)
+    if win_w_f <= 0 or win_h_f <= 0 or img_w_i <= 0 or img_h_i <= 0:
+        raise ValueError(
+            f'Invalid window/screenshot dimensions for scaling: win=({win_w},{win_h}) img=({img_w},{img_h})'
+        )
+    px_x = int(round(float(logical_x) * img_w_i / win_w_f))
+    px_y = int(round(float(logical_y) * img_h_i / win_h_f))
+    px_x = max(0, min(img_w_i - 1, px_x))
+    px_y = max(0, min(img_h_i - 1, px_y))
+    return px_x, px_y
+
+
+def should_use_bg_direct_type(command_text, secret_value=None, utf8_native=False):
+    """Return True iff command qualifies for zero-clipboard background `type_text(literal=True)`.
+
+    Requires: no secret, `utf8_native=False`, non-empty, length <= 320, no CR/LF, printable ASCII only.
+    """
+    if secret_value or utf8_native:
+        return False
+    if not isinstance(command_text, str) or not command_text.strip():
+        return False
+    if '\r' in command_text or '\n' in command_text:
+        return False
+    if len(command_text) > DEFAULT_BG_DIRECT_TYPE_MAX_CHARS:
+        return False
+    return all(32 <= ord(ch) <= 126 for ch in command_text)
+
+
+def is_cua_background_input_available(window_state):
+    """Inspect `get_window_state` response for screen lock, AX degradation, or disabled bg routes."""
+    if not isinstance(window_state, dict):
+        return False, 'empty_window_state'
+    degraded = str(window_state.get('degraded_reason') or '').strip()
+    if degraded == 'screen_locked':
+        return False, 'screen_locked'
+    if degraded in ('ax_window_unresolved', 'ax_app_launching'):
+        return False, degraded
+    bg = window_state.get('background_input')
+    if isinstance(bg, dict):
+        exact = bg.get('exact_window')
+        if isinstance(exact, dict) and exact.get('status') not in (None, 'matched'):
+            return False, f"exact_window_{exact.get('status')}"
+        routes = bg.get('routes')
+        if isinstance(routes, list):
+            route_map = {
+                str(r.get('route', '')): str(r.get('status', ''))
+                for r in routes
+                if isinstance(r, dict)
+            }
+            for needed in ('window_pointer', 'pid_keyboard'):
+                if needed in route_map and route_map[needed] not in ('available', 'ok'):
+                    return False, f'{needed}_{route_map[needed]}'
+    return True, 'ok'
+
+
+def _analyze_run_steps_outcome(ok, data, err_code, err_msg, return_step_idx):
+    """Distinguish explicit pre-Return refusals (safe to fallback) from post-Return/unverifiable outcomes."""
+    steps_out = data.get('steps') if isinstance(data, dict) else None
+    fail_idx = None
+    fail_code = err_code
+    fail_msg = err_msg
+    fail_effect = ''
+
+    if isinstance(steps_out, list):
+        for idx, st in enumerate(steps_out):
+            if not isinstance(st, dict):
+                continue
+            st_ok = st.get('ok')
+            st_eff = str(st.get('effect') or '')
+            if st_ok is False or st_eff == 'refused':
+                fail_idx = idx
+                fail_effect = st_eff
+                fail_code = str(st.get('code') or st.get('reason') or fail_code or 'step_failed')
+                fail_msg = str(st.get('error') or st.get('hint') or fail_msg or fail_code)
+                break
+
+    if fail_idx is None and isinstance(data, dict) and isinstance(data.get('failed_step'), int):
+        raw_fs = int(data['failed_step'])
+        if 0 <= raw_fs <= return_step_idx:
+            fail_idx = raw_fs
+
+    if ok and fail_idx is None:
+        return True, True, False, '', ''
+
+    # Failed strictly BEFORE the Return step -> Return was never sent
+    if fail_idx is not None and fail_idx < return_step_idx:
+        return False, False, True, fail_code or 'pre_return_refusal', fail_msg
+
+    # Failed AT Return step with explicit driver refusal -> driver deliberately did not dispatch Return
+    if fail_idx == return_step_idx and (fail_effect == 'refused' or fail_code in _PRE_RETURN_REFUSAL_CODES):
+        return False, False, True, fail_code or 'return_refused', fail_msg
+
+    # Top-level refusal before any step ran
+    if fail_idx is None and fail_code in _PRE_RETURN_REFUSAL_CODES:
+        return False, False, True, fail_code, fail_msg
+
+    # Unknown / timeout / unverifiable at or after Return -> NEVER replay
+    return False, True, False, fail_code or 'unverifiable_after_return', fail_msg
+
+
+def _cua_prepare_target_pixels(pid, window_id, session_id, secrets_to_scrub=None, logical_point_fn=None):
+    """Fetch fresh `get_window_state` and compute scaled screenshot pixel coords & `capture_id`."""
+    ok, ws, err_code, err_msg = run_cua_driver_call(
+        'get_window_state',
+        {
+            'pid': int(pid),
+            'window_id': int(window_id),
+            'include_accessibility_tree': True,
+            'include_screenshot': True,
+            'max_image_dimension': 0,
+            'verbose': True,
+            'session': str(session_id),
+        },
+        timeout_sec=12.0,
+        secrets_to_scrub=secrets_to_scrub,
+    )
+    if not ok:
+        if err_code == 'screen_locked':
+            return {
+                'ok': False,
+                'pre_return_refusal': False,
+                'screen_locked': True,
+                'refusal_reason': 'screen_locked',
+                'error': 'SCREEN_IS_LOCKED',
+            }
+        return {
+            'ok': False,
+            'pre_return_refusal': True,
+            'refusal_reason': err_code or 'get_window_state_failed',
+            'error': err_msg or 'get_window_state failed',
+        }
+
+    bg_ok, bg_reason = is_cua_background_input_available(ws)
+    if not bg_ok:
+        if bg_reason == 'screen_locked':
+            return {
+                'ok': False,
+                'pre_return_refusal': False,
+                'screen_locked': True,
+                'refusal_reason': 'screen_locked',
+                'error': 'SCREEN_IS_LOCKED',
+            }
+        return {
+            'ok': False,
+            'pre_return_refusal': True,
+            'refusal_reason': bg_reason,
+            'error': f'Background input unavailable ({bg_reason})',
+        }
+
+    wb = ws.get('window_bounds') if isinstance(ws.get('window_bounds'), dict) else {}
+    win_x = float(wb.get('x', 0.0))
+    win_y = float(wb.get('y', 0.0))
+    win_w = float(wb.get('width', 0.0))
+    win_h = float(wb.get('height', 0.0))
+    img_w = int(ws.get('screenshot_width') or round(win_w))
+    img_h = int(ws.get('screenshot_height') or round(win_h))
+    if win_w <= 0 or win_h <= 0 or img_w <= 0 or img_h <= 0:
+        return {
+            'ok': False,
+            'pre_return_refusal': True,
+            'refusal_reason': 'invalid_window_bounds',
+            'error': f'Invalid get_window_state bounds/screenshot size: win=({win_w},{win_h}) img=({img_w},{img_h})',
+        }
+
+    if logical_point_fn is not None:
+        logical_x, logical_y = logical_point_fn(win_x, win_y, win_w, win_h)
+    else:
+        geom = compute_safe_geometry({
+            'windowId': int(window_id),
+            'x': int(round(win_x)),
+            'y': int(round(win_y)),
+            'width': int(round(win_w)),
+            'height': int(round(win_h)),
+        })
+        logical_x = float(geom['click_x']) - win_x
+        logical_y = float(geom['click_y']) - win_y
+
+    px_x, px_y = scale_window_point_to_screenshot_px(logical_x, logical_y, win_w, win_h, img_w, img_h)
+    return {
+        'ok': True,
+        'px_x': px_x,
+        'px_y': px_y,
+        'capture_id': ws.get('capture_id'),
+        'window_state': ws,
+    }
+
+
+def cua_background_deliver(
+    pid,
+    window_id,
+    ps1_content,
+    session_id,
+    secret_value=None,
+    secret_var='sec',
+    utf8_native=False,
+    secrets_to_scrub=None,
+):
+    """Deliver a PowerShell command to a backgrounded macOS ToDesk terminal via `cua-driver`.
+
+    MUST be called while holding `window_lock(window_id)` -> `desktop_ops_lock`.
+    - Direct short ASCII (<=320 chars, single-line, no secret, no utf8_native): single `run_steps`
+      with `click + type_text(literal=True) + press_key("return")` (zero clipboard usage).
+    - Longer/multi-line/utf8_native non-secret: Base64+SHA-256 wrapper via `pbcopy` + single
+      `run_steps` with `click + hotkey(["cmd","v"]) + press_key("return")` + `finally` restore.
+    - Secret-bearing: atomic 3-step injection inside the SAME `desktop_ops_lock` critical section:
+      (1) `Read-Host -AsSecureString` + Return -> (2) `pbcopy(secret)` + `hotkey(["cmd","v"])` +
+      Return + immediate scrub -> (3) query wrapper + Return -> `finally` restore original clipboard.
+      Secrets NEVER enter any `cua-driver` RPC argument or `type_text`.
+    """
+    scrub_list = list(secrets_to_scrub or [])
+    if secret_value and len(secret_value) >= 2:
+        scrub_list.append(secret_value)
+
+    prep = _cua_prepare_target_pixels(pid, window_id, session_id, secrets_to_scrub=scrub_list)
+    if not prep.get('ok'):
+        return {
+            'ok': False,
+            'return_dispatched': False,
+            'pre_return_refusal': bool(prep.get('pre_return_refusal', False)),
+            'screen_locked': bool(prep.get('screen_locked', False)),
+            'refusal_reason': prep.get('refusal_reason', 'prepare_failed'),
+            'delivery_method': 'none',
+            'error': _redact_cli_text(prep.get('error', 'prepare failed'), scrub_list),
+        }
+
+    px_x = prep['px_x']
+    px_y = prep['px_y']
+    capture_id = prep.get('capture_id')
+    click_args = {'x': px_x, 'y': px_y, 'delivery_mode': 'background'}
+    if capture_id:
+        click_args['capture_id'] = capture_id
+
+    # Path 1: Secret-bearing atomic 3-step critical section (NEVER passes secret to cua-driver RPC!)
+    if secret_value:
+        open_cmd_bytes, sec_bytes = load_secret_from_value(secret_value, secret_var)
+        payload_text = prepend_utf8_native(ps1_content) if utf8_native else ps1_content
+        wrapper_cmd, digest = build_ps_wrapper(payload_text.encode('utf-8'))
+        wrapper_bytes = wrapper_cmd.encode('utf-8')
+
+        prev_clip = get_clipboard_bytes()
+        try:
+            # Step 1: Open Read-Host -AsSecureString prompt
+            set_clipboard_bytes(open_cmd_bytes)
+            step1_steps = [
+                {'tool': 'click', 'args': click_args},
+                {'tool': 'hotkey', 'args': {'x': px_x, 'y': px_y, 'keys': ['cmd', 'v'], 'delivery_mode': 'background'}},
+                {'tool': 'press_key', 'args': {'key': 'return', 'delivery_mode': 'background'}},
+            ]
+            ok1, d1, ec1, em1 = run_cua_driver_call(
+                'run_steps',
+                {
+                    'pid': int(pid),
+                    'window_id': int(window_id),
+                    'delivery_mode': 'background',
+                    'foreground_fallback': False,
+                    'delay_ms': BG_PASTE_DELAY_MS,
+                    'session': str(session_id),
+                    'steps': step1_steps,
+                },
+                timeout_sec=15.0,
+                secrets_to_scrub=scrub_list,
+            )
+            s1_ok, s1_ret, s1_pre, s1_code, s1_msg = _analyze_run_steps_outcome(ok1, d1, ec1, em1, len(step1_steps) - 1)
+            if not s1_ok:
+                return {
+                    'ok': False,
+                    'return_dispatched': s1_ret,
+                    'pre_return_refusal': s1_pre,
+                    'refusal_reason': s1_code,
+                    'delivery_method': 'bg_secret_3step',
+                    'error': _redact_cli_text(s1_msg, scrub_list),
+                }
+
+            time.sleep(BG_SECRET_PROMPT_WAIT_SEC)
+
+            # Step 2: pbcopy(secret) -> bg Cmd+V -> bg Return -> immediate clipboard scrub
+            set_clipboard_bytes(sec_bytes)
+            try:
+                step2_steps = [
+                    {'tool': 'hotkey', 'args': {'x': px_x, 'y': px_y, 'keys': ['cmd', 'v'], 'delivery_mode': 'background'}},
+                    {'tool': 'press_key', 'args': {'key': 'return', 'delivery_mode': 'background'}},
+                ]
+                ok2, d2, ec2, em2 = run_cua_driver_call(
+                    'run_steps',
+                    {
+                        'pid': int(pid),
+                        'window_id': int(window_id),
+                        'delivery_mode': 'background',
+                        'foreground_fallback': False,
+                        'delay_ms': 250,
+                        'session': str(session_id),
+                        'steps': step2_steps,
+                    },
+                    timeout_sec=12.0,
+                    secrets_to_scrub=scrub_list,
+                )
+            finally:
+                try:
+                    set_clipboard_bytes(b' ')
+                except Exception:
+                    pass
+
+            s2_ok, _s2_ret, _s2_pre, s2_code, s2_msg = _analyze_run_steps_outcome(ok2, d2, ec2, em2, len(step2_steps) - 1)
+            if not s2_ok:
+                # Step 1 already sent Return -> NEVER replay!
+                return {
+                    'ok': False,
+                    'return_dispatched': True,
+                    'pre_return_refusal': False,
+                    'refusal_reason': s2_code,
+                    'delivery_method': 'bg_secret_3step',
+                    'error': _redact_cli_text(s2_msg, scrub_list),
+                }
+
+            time.sleep(BG_SECRET_AFTER_WAIT_SEC)
+
+            # Step 3: Paste actual query wrapper + Return
+            set_clipboard_bytes(wrapper_bytes)
+            step3_steps = [
+                {'tool': 'hotkey', 'args': {'x': px_x, 'y': px_y, 'keys': ['cmd', 'v'], 'delivery_mode': 'background'}},
+                {'tool': 'press_key', 'args': {'key': 'return', 'delivery_mode': 'background'}},
+            ]
+            ok3, d3, ec3, em3 = run_cua_driver_call(
+                'run_steps',
+                {
+                    'pid': int(pid),
+                    'window_id': int(window_id),
+                    'delivery_mode': 'background',
+                    'foreground_fallback': False,
+                    'delay_ms': BG_PASTE_DELAY_MS,
+                    'session': str(session_id),
+                    'steps': step3_steps,
+                },
+                timeout_sec=15.0,
+                secrets_to_scrub=scrub_list,
+            )
+            s3_ok, _s3_ret, _s3_pre, s3_code, s3_msg = _analyze_run_steps_outcome(ok3, d3, ec3, em3, len(step3_steps) - 1)
+            if not s3_ok:
+                return {
+                    'ok': False,
+                    'return_dispatched': True,
+                    'pre_return_refusal': False,
+                    'refusal_reason': s3_code,
+                    'delivery_method': 'bg_secret_3step',
+                    'error': _redact_cli_text(s3_msg, scrub_list),
+                }
+
+            return {
+                'ok': True,
+                'return_dispatched': True,
+                'pre_return_refusal': False,
+                'refusal_reason': '',
+                'delivery_method': 'bg_secret_3step',
+                'script_sha256': digest,
+                'wrapper_chars': len(wrapper_cmd),
+                'error': '',
+            }
+        finally:
+            _restore_clipboard_safely(prev_clip)
+
+    # Path 2: Short single-line printable ASCII (zero clipboard)
+    if should_use_bg_direct_type(ps1_content, secret_value=None, utf8_native=utf8_native):
+        steps = [
+            {'tool': 'click', 'args': click_args},
+            {'tool': 'type_text', 'args': {'x': px_x, 'y': px_y, 'text': ps1_content, 'literal': True, 'delivery_mode': 'background'}},
+            {'tool': 'press_key', 'args': {'key': 'return', 'delivery_mode': 'background'}},
+        ]
+        ok, data, err_code, err_msg = run_cua_driver_call(
+            'run_steps',
+            {
+                'pid': int(pid),
+                'window_id': int(window_id),
+                'delivery_mode': 'background',
+                'foreground_fallback': False,
+                'delay_ms': BG_DIRECT_TYPE_DELAY_MS,
+                'session': str(session_id),
+                'steps': steps,
+            },
+            timeout_sec=15.0,
+            secrets_to_scrub=scrub_list,
+        )
+        s_ok, s_ret, s_pre, s_code, s_msg = _analyze_run_steps_outcome(ok, data, err_code, err_msg, len(steps) - 1)
+        return {
+            'ok': s_ok,
+            'return_dispatched': s_ret,
+            'pre_return_refusal': s_pre,
+            'refusal_reason': s_code,
+            'delivery_method': 'direct_type',
+            'error': _redact_cli_text(s_msg, scrub_list),
+        }
+
+    # Path 3: Non-secret Base64+SHA-256 wrapper via background Cmd+V
+    payload_text = prepend_utf8_native(ps1_content) if utf8_native else ps1_content
+    wrapper_cmd, digest = build_ps_wrapper(payload_text.encode('utf-8'))
+    prev_clip = get_clipboard_bytes()
+    try:
+        set_clipboard_bytes(wrapper_cmd.encode('utf-8'))
+        steps = [
+            {'tool': 'click', 'args': click_args},
+            {'tool': 'hotkey', 'args': {'x': px_x, 'y': px_y, 'keys': ['cmd', 'v'], 'delivery_mode': 'background'}},
+            {'tool': 'press_key', 'args': {'key': 'return', 'delivery_mode': 'background'}},
+        ]
+        ok, data, err_code, err_msg = run_cua_driver_call(
+            'run_steps',
+            {
+                'pid': int(pid),
+                'window_id': int(window_id),
+                'delivery_mode': 'background',
+                'foreground_fallback': False,
+                'delay_ms': BG_PASTE_DELAY_MS,
+                'session': str(session_id),
+                'steps': steps,
+            },
+            timeout_sec=15.0,
+            secrets_to_scrub=scrub_list,
+        )
+        s_ok, s_ret, s_pre, s_code, s_msg = _analyze_run_steps_outcome(ok, data, err_code, err_msg, len(steps) - 1)
+        return {
+            'ok': s_ok,
+            'return_dispatched': s_ret,
+            'pre_return_refusal': s_pre,
+            'refusal_reason': s_code,
+            'delivery_method': 'bg_paste',
+            'script_sha256': digest,
+            'wrapper_chars': len(wrapper_cmd),
+            'error': _redact_cli_text(s_msg, scrub_list),
+        }
+    finally:
+        _restore_clipboard_safely(prev_clip)
+
+
+def cua_background_deliver_qrun(
+    pid,
+    window_id,
+    command,
+    token,
+    session_id,
+    shell='pwsh',
+    max_chars=DEFAULT_MAX_CHARS,
+    utf8_native=False,
+    also_print=True,
+    btn_x=DEFAULT_QRUN_BTN_X,
+    btn_y=DEFAULT_QRUN_BTN_Y,
+    sync_delay=DEFAULT_QRUN_SYNC_DELAY,
+    secrets_to_scrub=None,
+):
+    """Explicit `backend="cua_background"` + `transport="qrun"` delivery via scaled background click."""
+    prep = _cua_prepare_target_pixels(
+        pid,
+        window_id,
+        session_id,
+        secrets_to_scrub=secrets_to_scrub,
+        logical_point_fn=lambda _wx, _wy, _ww, wh: (float(btn_x), float(wh) - float(btn_y)),
+    )
+    if not prep.get('ok'):
+        return {
+            'ok': False,
+            'return_dispatched': False,
+            'pre_return_refusal': bool(prep.get('pre_return_refusal', False)),
+            'screen_locked': bool(prep.get('screen_locked', False)),
+            'refusal_reason': prep.get('refusal_reason', 'prepare_failed'),
+            'delivery_method': 'bg_qrun',
+            'error': _redact_cli_text(prep.get('error', 'prepare failed'), secrets_to_scrub),
+        }
+
+    clip_payload = build_tdexec_clipboard_payload(
+        command=command,
+        token=token,
+        shell=shell,
+        max_chars=max_chars,
+        utf8_native=utf8_native,
+        also_print=also_print,
+    )
+    click_args = {'x': prep['px_x'], 'y': prep['px_y'], 'delivery_mode': 'background'}
+    if prep.get('capture_id'):
+        click_args['capture_id'] = prep['capture_id']
+
+    prev_clip = get_clipboard_bytes()
+    try:
+        set_clipboard_bytes(clip_payload.encode('utf-8'))
+        time.sleep(max(0.05, float(sync_delay)))
+        steps = [{'tool': 'click', 'args': click_args}]
+        ok, data, err_code, err_msg = run_cua_driver_call(
+            'run_steps',
+            {
+                'pid': int(pid),
+                'window_id': int(window_id),
+                'delivery_mode': 'background',
+                'foreground_fallback': False,
+                'delay_ms': 0,
+                'session': str(session_id),
+                'steps': steps,
+            },
+            timeout_sec=12.0,
+            secrets_to_scrub=secrets_to_scrub,
+        )
+        s_ok, s_ret, s_pre, s_code, s_msg = _analyze_run_steps_outcome(ok, data, err_code, err_msg, 0)
+        if s_ok:
+            # Give remote QRUN bootstrap ~0.5s to consume clipboard before local restore
+            time.sleep(0.5)
+        return {
+            'ok': s_ok,
+            'return_dispatched': s_ret,
+            'pre_return_refusal': s_pre,
+            'refusal_reason': s_code,
+            'delivery_method': 'bg_qrun',
+            'error': _redact_cli_text(s_msg, secrets_to_scrub),
+        }
+    finally:
+        _restore_clipboard_safely(prev_clip)
+
+
+def crop_and_upscale_window_png_mac(raw_png, term_png, big_png):
+    """Crop ToDesk top/bottom chrome and upscale small captures for native Apple Vision OCR."""
+    iw, ih = get_image_size_mac(raw_png)
+    crop_h = max(160, int(ih * 0.89))
+    crop_w = max(200, int(iw * 0.99))
+    subprocess.run(
+        ['sips', '-c', str(crop_h), str(crop_w), raw_png, '--out', term_png],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=20,
+    )
+    tw, th = get_image_size_mac(term_png)
+    up_w = max(tw * 2, 1800) if tw < 1600 else tw
+    up_h = int(round(th * (up_w / float(tw))))
+    subprocess.run(
+        ['sips', '-z', str(up_h), str(up_w), term_png, '--out', big_png],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=20,
+    )
+
+
+def cua_background_capture_png(pid, window_id, session_id, term_png, big_png, secrets_to_scrub=None):
+    """Capture a single ToDesk terminal window in the background via `cua-driver` at native resolution.
+
+    Does NOT require `desktop_ops_lock`. Decodes `screenshot_png_b64` into a private `0o700`
+    temp PNG (named with pid + tid + random hex), crops top/bottom bars, upscales, and always
+    removes the temporary raw PNG in `finally`.
+    """
+    ok, ws, err_code, err_msg = run_cua_driver_call(
+        'get_window_state',
+        {
+            'pid': int(pid),
+            'window_id': int(window_id),
+            'include_accessibility_tree': False,
+            'include_screenshot': True,
+            'max_image_dimension': 0,
+            'session': str(session_id),
+        },
+        timeout_sec=15.0,
+        secrets_to_scrub=secrets_to_scrub,
+    )
+    if not ok:
+        raise RuntimeError(err_msg or f'cua-driver background capture failed ({err_code})')
+
+    b64_png = ws.get('screenshot_png_b64')
+    if not b64_png:
+        raise RuntimeError('cua-driver get_window_state returned no screenshot_png_b64')
+
+    png_bytes = base64.b64decode(b64_png)
+    out_dir = os.path.dirname(os.path.abspath(term_png))
+    os.makedirs(out_dir, mode=0o700, exist_ok=True)
+    if not IS_WINDOWS:
+        try:
+            os.chmod(out_dir, 0o700)
+        except OSError:
+            pass
+
+    raw_png = os.path.join(
+        out_dir,
+        f'cua_raw_{os.getpid()}_{threading.get_ident()}_{secrets.token_hex(4)}.png',
+    )
+    try:
+        fd = os.open(raw_png, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, png_bytes)
+        finally:
+            os.close(fd)
+        crop_and_upscale_window_png_mac(raw_png, term_png, big_png)
+    finally:
+        if os.path.exists(raw_png):
+            try:
+                os.remove(raw_png)
+            except OSError:
+                pass
+    return ws
 
 
 def paste_and_enter_sequence(
@@ -1620,26 +2959,37 @@ def execute_clipboard_channel(
             'error': 'QRUN mode requires macOS ToDesk; use transport="clipboard" or "auto" on Windows.',
         }
 
-    with desktop_ops_lock(owner='his-remote-ops'):
-        return _execute_clipboard_channel_locked(
-            command=command,
-            mode=mode,
-            shell=shell,
-            secret_value=secret_value,
-            secret_var=secret_var,
-            window_title=window_title,
-            window_id=window_id,
-            timeout_sec=timeout_sec,
-            max_chars=max_chars,
-            utf8_native=utf8_native,
-            also_print=also_print,
-            btn_x=btn_x,
-            btn_y=btn_y,
-            sync_delay=sync_delay,
-            activate=activate,
-            restore_focus=restore_focus,
-            restore_clipboard=restore_clipboard,
-        )
+    pre_best, _pre_geom, _pre_state = resolve_target_window(window_title=window_title, window_id=window_id)
+    target_wid = int(pre_best.get('windowId', 0) or 0)
+    if target_wid <= 0:
+        raise RuntimeError('Resolved ToDesk target window has invalid windowId')
+
+    with window_lock(target_wid, owner='his-remote-ops'):
+        best, geom, _state = resolve_target_window(window_title=window_title, window_id=target_wid)
+        with desktop_ops_lock(owner='his-remote-ops'):
+            res = _execute_clipboard_channel_locked(
+                command=command,
+                mode=mode,
+                shell=shell,
+                secret_value=secret_value,
+                secret_var=secret_var,
+                window_title=window_title,
+                window_id=target_wid,
+                timeout_sec=timeout_sec,
+                max_chars=max_chars,
+                utf8_native=utf8_native,
+                also_print=also_print,
+                btn_x=btn_x,
+                btn_y=btn_y,
+                sync_delay=sync_delay,
+                activate=activate,
+                restore_focus=restore_focus,
+                restore_clipboard=restore_clipboard,
+                resolved_target=(best, geom),
+            )
+            res.setdefault('window_id', target_wid)
+            res.setdefault('backend_used', 'foreground')
+            return res
 
 
 def _execute_clipboard_channel_locked(
@@ -1660,8 +3010,12 @@ def _execute_clipboard_channel_locked(
     activate=True,
     restore_focus=True,
     restore_clipboard=True,
+    resolved_target=None,
 ):
-    best, geom, _state = resolve_target_window(window_title=window_title, window_id=window_id)
+    if resolved_target is not None:
+        best, geom = resolved_target
+    else:
+        best, geom, _state = resolve_target_window(window_title=window_title, window_id=window_id)
     token = secrets.token_hex(6)
 
     prev_app = get_frontmost_app() if restore_focus else ''
@@ -1786,10 +3140,7 @@ def capture_terminal_output(rect_tuple, window_id, term_png, big_png):
         sc = subprocess.run(['screencapture', '-x', '-o', '-l', str(window_id), raw_win], stderr=subprocess.DEVNULL, timeout=20)
         if sc.returncode == 0 and os.path.exists(raw_win):
             try:
-                iw, ih = get_image_size_mac(raw_win)
-                crop_h = max(160, int(ih * 0.89))
-                crop_w = max(200, int(iw * 0.99))
-                subprocess.run(['sips', '-c', str(crop_h), str(crop_w), raw_win, '--out', term_png], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+                crop_and_upscale_window_png_mac(raw_win, term_png, big_png)
                 captured_by_wid = True
             finally:
                 if os.path.exists(raw_win):
@@ -1800,11 +3151,11 @@ def capture_terminal_output(rect_tuple, window_id, term_png, big_png):
             raise RuntimeError(f'Window capture wid={window_id} failed and no fallback --rect available')
         x, y, w, h = rect_tuple
         subprocess.run(['screencapture', '-x', '-R', f'{x},{y},{w},{h}', term_png], check=True, timeout=20)
+        tw, th = get_image_size_mac(term_png)
+        up_w = max(tw * 2, 1800) if tw < 1600 else tw
+        up_h = int(round(th * (up_w / float(tw))))
+        subprocess.run(['sips', '-z', str(up_h), str(up_w), term_png, '--out', big_png], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
 
-    tw, th = get_image_size_mac(term_png)
-    up_w = max(tw * 2, 1800) if tw < 1600 else tw
-    up_h = int(round(th * (up_w / float(tw))))
-    subprocess.run(['sips', '-z', str(up_h), str(up_w), term_png, '--out', big_png], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
     print(f'TERM_IMAGE={term_png}')
     print(f'TERM_UPSCALED={big_png}')
 
@@ -1931,21 +3282,84 @@ def cmd_run_ps(args):
         payload = prepend_utf8_native(payload.decode('utf-8')).encode('utf-8')
 
     transport = getattr(args, 'transport', 'ocr')
+    req_backend = str(getattr(args, 'backend', 'auto') or 'auto').strip().lower()
+    has_secret = bool(args.secret_env)
+
+    secret_val = None
+    if has_secret:
+        if transport == 'qrun':
+            sys.stderr.write(
+                'SECRET_QRUN_FORBIDDEN: --secret-env cannot be used with --transport qrun; '
+                'use --transport clipboard or ocr (console Read-Host -AsSecureString).\n'
+            )
+            return 2
+        try:
+            load_secret_from_env(args.secret_env, args.secret_var)
+        except ValueError as exc:
+            sys.stderr.write(f'{exc}\n')
+            return 2
+        secret_val = os.environ.get(args.secret_env, '')
+
+    route = resolve_backend_route(
+        transport=transport,
+        backend=req_backend,
+        is_fetch_file=False,
+        has_secret=has_secret,
+    )
+    if not route.get('ok'):
+        err_msg = (route.get('error') or {}).get('error', 'Unsupported backend/transport combination')
+        sys.stderr.write(_redact_cli_text(err_msg, secret_val) + '\n')
+        return 2
+
     if transport in ('clipboard', 'qrun'):
-        secret_val = None
-        if args.secret_env:
-            if transport == 'qrun':
-                sys.stderr.write(
-                    'SECRET_QRUN_FORBIDDEN: --secret-env cannot be used with --transport qrun; '
-                    'use --transport clipboard or ocr (console Read-Host -AsSecureString).\n'
-                )
-                return 2
+        if transport == 'qrun' and route['effective_backend'] == 'cua_background':
             try:
-                load_secret_from_env(args.secret_env, args.secret_var)
-            except ValueError as exc:
-                sys.stderr.write(f'{exc}\n')
+                pre_best, _pre_geom, _pre_state = resolve_target_window(
+                    window_title=args.window_title,
+                    window_id=args.window_id,
+                )
+                target_wid = int(pre_best['windowId'])
+                with window_lock(target_wid, owner='his-remote-ops'):
+                    verified_win, _v_geom, _v_state = resolve_target_window(
+                        window_title=args.window_title,
+                        window_id=target_wid,
+                    )
+                    target_pid = int(verified_win.get('pid', 0) or 0)
+                    session_id = f'his_td_w{target_wid}_{os.getpid()}_{threading.get_ident()}_{secrets.token_hex(2)}'
+                    try:
+                        with desktop_ops_lock(owner='his-remote-ops'):
+                            deliv = cua_background_deliver_qrun(
+                                pid=target_pid,
+                                window_id=target_wid,
+                                command=payload.decode('utf-8'),
+                                token=secrets.token_hex(6),
+                                session_id=session_id,
+                                shell='pwsh',
+                                max_chars=args.max_chars,
+                                utf8_native=getattr(args, 'utf8_native', False),
+                                also_print=True,
+                                btn_x=args.btn_x,
+                                btn_y=args.btn_y,
+                                sync_delay=args.sync_delay,
+                            )
+                        if not deliv.get('ok'):
+                            sys.stderr.write(_redact_cli_text(deliv.get('error', 'bg qrun failed'), secret_val) + '\n')
+                            return 2
+                        if args.wait_ms > 0:
+                            time.sleep(args.wait_ms / 1000.0)
+                        term_png = f'{args.output_prefix}_term.png'
+                        big_png = f'{args.output_prefix}_term_big.png'
+                        cua_background_capture_png(target_pid, target_wid, session_id, term_png, big_png)
+                        print(f'BACKEND_USED=cua_background WINDOW_ID={target_wid}')
+                        print(f'TERM_IMAGE={term_png}')
+                        print(f'TERM_UPSCALED={big_png}')
+                        return 0
+                    finally:
+                        cua_end_session(session_id, timeout_sec=3.0)
+            except (WindowLockTimeoutError, DesktopOpsLockTimeoutError, Exception) as exc:
+                sys.stderr.write(_redact_cli_text(f'{type(exc).__name__}: {exc}', secret_val) + '\n')
                 return 2
-            secret_val = os.environ.get(args.secret_env, '')
+
         try:
             res = execute_clipboard_channel(
                 command=payload.decode('utf-8'),
@@ -1973,23 +3387,43 @@ def cmd_run_ps(args):
             print(_redact_cli_text(res['output'], secret_val))
         return int(res.get('exitCode', 0))
 
-    steps = []
-    if args.secret_env:
+    # transport == 'ocr': resolve target window BEFORE acquiring window_lock(wid) -> desktop_ops_lock
+    manual_geom_only = (
+        not getattr(args, 'auto_window', False)
+        and getattr(args, 'window_id', None) is None
+        and not getattr(args, 'window_title', None)
+    )
+    pre_wid = None
+    if not manual_geom_only:
         try:
-            open_cmd, sec_bytes = load_secret_from_env(args.secret_env, args.secret_var)
-        except ValueError as exc:
-            sys.stderr.write(f'{exc}\n')
+            pre_best, _pre_geom, _pre_state = resolve_target_window(
+                window_title=args.window_title,
+                window_id=args.window_id,
+            )
+            pre_wid = int(pre_best.get('windowId', 0) or 0)
+        except Exception as exc:
+            sys.stderr.write(_redact_cli_text(f'{exc}\n', secret_val))
             return 2
-        steps.append((open_cmd, 1350))
-        steps.append((sec_bytes, 700))
 
-    try:
+    def _run_foreground_ocr(target_wid_override=None):
+        steps = []
+        if secret_val:
+            open_cmd, sec_bytes = load_secret_from_value(secret_val, args.secret_var)
+            steps.append((open_cmd, 1350))
+            steps.append((sec_bytes, 700))
         with desktop_ops_lock(owner='his-remote-ops'):
-            try:
+            if target_wid_override is not None:
+                v_win, v_geom, _ = resolve_target_window(window_title=args.window_title, window_id=target_wid_override)
+                click_x = args.click_x if args.click_x is not None else v_geom['click_x']
+                click_y = args.click_y if args.click_y is not None else v_geom['click_y']
+                rect_tuple = parse_rect(args.rect) if args.rect else v_geom['rect']
+                window_id = int(v_geom['window_id'])
+                print(
+                    f"AUTO_WINDOW_SELECTED wid={window_id} title={v_win.get('title','')!r} "
+                    f"click={click_x},{click_y} rect={v_geom['rect_str']}"
+                )
+            else:
                 click_x, click_y, rect_tuple, window_id = resolve_target_geometry(args, need_click=True, need_rect=True)
-            except Exception as exc:
-                sys.stderr.write(f'{exc}\n')
-                return 2
 
             wrapper_cmd, digest = build_ps_wrapper(payload)
             steps.append((wrapper_cmd.encode('utf-8'), args.wait_ms))
@@ -2011,7 +3445,7 @@ def cmd_run_ps(args):
 
                 if args.secret_env:
                     print(f'SECRET_INJECTED_FROM_ENV={args.secret_env} target_var=$global:{args.secret_var}')
-                print(f'SCRIPT_SHA256={digest} WRAPPER_CHARS={len(wrapper_cmd)}')
+                print(f'SCRIPT_SHA256={digest} WRAPPER_CHARS={len(wrapper_cmd)} BACKEND_USED=foreground')
                 if not still_front:
                     print(
                         'WARN_FOCUS_LOST_DURING_WAIT=true (User or another app took focus during wait! '
@@ -2026,8 +3460,74 @@ def cmd_run_ps(args):
             finally:
                 if prev_app:
                     restore_frontmost_app(prev_app)
-    except DesktopOpsLockTimeoutError as exc:
-        sys.stderr.write(f'{exc}\n')
+
+    if pre_wid is None:
+        try:
+            return _run_foreground_ocr(target_wid_override=None)
+        except (DesktopOpsLockTimeoutError, Exception) as exc:
+            sys.stderr.write(_redact_cli_text(f'{exc}\n', secret_val))
+            return 2
+
+    try:
+        with window_lock(pre_wid, owner='his-remote-ops'):
+            verified_win, _v_geom, _v_state = resolve_target_window(
+                window_title=args.window_title,
+                window_id=pre_wid,
+            )
+            target_pid = int(verified_win.get('pid', 0) or 0)
+
+            if route['effective_backend'] == 'cua_background' and target_pid > 0:
+                session_id = f'his_td_w{pre_wid}_{os.getpid()}_{threading.get_ident()}_{secrets.token_hex(2)}'
+                try:
+                    with desktop_ops_lock(owner='his-remote-ops'):
+                        deliv = cua_background_deliver(
+                            pid=target_pid,
+                            window_id=pre_wid,
+                            ps1_content=payload.decode('utf-8'),
+                            session_id=session_id,
+                            secret_value=secret_val,
+                            secret_var=args.secret_var,
+                            utf8_native=False,  # already prepended to payload if requested
+                            secrets_to_scrub=[secret_val] if secret_val else None,
+                        )
+                    if not deliv.get('ok'):
+                        if deliv.get('pre_return_refusal') and not deliv.get('return_dispatched') and req_backend == 'auto':
+                            return _run_foreground_ocr(target_wid_override=pre_wid)
+                        if not deliv.get('return_dispatched'):
+                            sys.stderr.write(_redact_cli_text(deliv.get('error', 'cua_background failed'), secret_val) + '\n')
+                            return 2
+                        sys.stderr.write(
+                            _redact_cli_text(
+                                f"WARN_BACKGROUND_UNVERIFIABLE={deliv.get('error', 'unverifiable')}\n",
+                                secret_val,
+                            )
+                        )
+
+                    # desktop_ops_lock released BEFORE waiting & background capture!
+                    if args.wait_ms > 0:
+                        time.sleep(args.wait_ms / 1000.0)
+                    if args.secret_env:
+                        print(f'SECRET_INJECTED_FROM_ENV={args.secret_env} target_var=$global:{args.secret_var}')
+                    print(f"BACKEND_USED=cua_background WINDOW_ID={pre_wid} DELIVERY={deliv.get('delivery_method')}")
+                    term_png = f'{args.output_prefix}_term.png'
+                    big_png = f'{args.output_prefix}_term_big.png'
+                    cua_background_capture_png(
+                        target_pid,
+                        pre_wid,
+                        session_id,
+                        term_png,
+                        big_png,
+                        secrets_to_scrub=[secret_val] if secret_val else None,
+                    )
+                    print(f'TERM_IMAGE={term_png}')
+                    print(f'TERM_UPSCALED={big_png}')
+                    return 0
+                finally:
+                    cua_end_session(session_id, timeout_sec=3.0)
+
+            return _run_foreground_ocr(target_wid_override=pre_wid)
+    except (WindowLockTimeoutError, DesktopOpsLockTimeoutError, Exception) as exc:
+        sys.stderr.write(_redact_cli_text(f'{exc}\n', secret_val))
         return 2
 
 
@@ -2036,6 +3536,49 @@ def cmd_run_clip(args):
     if not cmd_text.strip():
         sys.stderr.write('Provide a command argument or pass --stdin.\n')
         return 2
+    req_backend = str(getattr(args, 'backend', 'auto') or 'auto').strip().lower()
+    route = resolve_backend_route(transport=args.mode, backend=req_backend, is_fetch_file=False, has_secret=False)
+    if not route.get('ok'):
+        sys.stderr.write(f"[todesk_exec] ERROR: {(route.get('error') or {}).get('error')}\n")
+        return 2
+    if args.mode == 'qrun' and route['effective_backend'] == 'cua_background':
+        try:
+            pre_best, _pre_geom, _pre_state = resolve_target_window(
+                window_title=args.window_title,
+                window_id=args.window_id,
+            )
+            target_wid = int(pre_best['windowId'])
+            with window_lock(target_wid, owner='his-remote-ops'):
+                v_win, _, _ = resolve_target_window(window_title=args.window_title, window_id=target_wid)
+                target_pid = int(v_win.get('pid', 0) or 0)
+                session_id = f'his_td_w{target_wid}_{os.getpid()}_{threading.get_ident()}_{secrets.token_hex(2)}'
+                try:
+                    with desktop_ops_lock(owner='his-remote-ops'):
+                        deliv = cua_background_deliver_qrun(
+                            pid=target_pid,
+                            window_id=target_wid,
+                            command=cmd_text,
+                            token=secrets.token_hex(6),
+                            session_id=session_id,
+                            shell=args.shell,
+                            max_chars=args.max_chars,
+                            utf8_native=args.utf8_native,
+                            also_print=True,
+                            btn_x=args.btn_x,
+                            btn_y=args.btn_y,
+                            sync_delay=args.sync_delay,
+                        )
+                    if not deliv.get('ok'):
+                        sys.stderr.write(f"[todesk_exec] ERROR: {deliv.get('error')}\n")
+                        return 2
+                    print(f'BG_QRUN_DISPATCHED wid={target_wid}')
+                    return 0
+                finally:
+                    cua_end_session(session_id, timeout_sec=3.0)
+        except (WindowLockTimeoutError, DesktopOpsLockTimeoutError, Exception) as exc:
+            sys.stderr.write(f'[todesk_exec] ERROR: {exc}\n')
+            return 2
+
     try:
         res = execute_clipboard_channel(
             command=cmd_text,
@@ -2053,7 +3596,7 @@ def cmd_run_clip(args):
             restore_focus=not args.no_restore_focus,
             restore_clipboard=not args.keep_clipboard,
         )
-    except DesktopOpsLockTimeoutError as exc:
+    except (WindowLockTimeoutError, DesktopOpsLockTimeoutError, Exception) as exc:
         sys.stderr.write(f'[todesk_exec] ERROR: {exc}\n')
         return 2
     if not res.get('ok'):
@@ -2065,8 +3608,16 @@ def cmd_run_clip(args):
 
 
 def cmd_capture(args):
+    req_backend = str(getattr(args, 'backend', 'auto') or 'auto').strip().lower()
+    target_pid = 0
     try:
         _, _, rect_tuple, window_id = resolve_target_geometry(args, need_click=False, need_rect=True)
+        if window_id and IS_MAC and req_backend in ('auto', 'cua_background'):
+            try:
+                best_w, _, _ = resolve_target_window(window_title=args.window_title, window_id=window_id)
+                target_pid = int(best_w.get('pid', 0) or 0)
+            except Exception:
+                target_pid = 0
     except Exception as exc:
         sys.stderr.write(f'{exc}\n')
         return 2
@@ -2081,6 +3632,15 @@ def cmd_capture(args):
         pass
     term_png = f'{args.output_prefix}_term.png'
     big_png = f'{args.output_prefix}_term_big.png'
+    if req_backend == 'cua_background' and target_pid > 0 and window_id > 0:
+        session_id = f'his_td_cap_w{window_id}_{os.getpid()}_{threading.get_ident()}_{secrets.token_hex(2)}'
+        try:
+            cua_background_capture_png(target_pid, window_id, session_id, term_png, big_png)
+            print(f'TERM_IMAGE={term_png}')
+            print(f'TERM_UPSCALED={big_png}')
+            return 0
+        finally:
+            cua_end_session(session_id, timeout_sec=3.0)
     capture_terminal_output(rect_tuple, window_id, term_png, big_png)
     return 0
 
@@ -2092,25 +3652,48 @@ def cmd_paste_secret(args):
         sys.stderr.write(f'Missing or invalid single-line secret in env var {args.env_var}\n')
         return 2
 
-    try:
-        with desktop_ops_lock(owner='his-remote-ops'):
-            try:
-                click_x, click_y, _, window_id = resolve_target_geometry(args, need_click=True, need_rect=False)
-            except Exception as exc:
-                sys.stderr.write(f'{exc}\n')
-                return 2
+    manual_geom_only = (
+        not getattr(args, 'auto_window', False)
+        and getattr(args, 'window_id', None) is None
+        and not getattr(args, 'window_title', None)
+    )
+    pre_wid = None
+    if not manual_geom_only:
+        try:
+            pre_best, _, _ = resolve_target_window(window_title=args.window_title, window_id=args.window_id)
+            pre_wid = int(pre_best.get('windowId', 0) or 0)
+        except Exception as exc:
+            sys.stderr.write(f'{exc}\n')
+            return 2
 
-            rc, still_front = paste_and_enter_sequence(
+    def _do_paste():
+        with desktop_ops_lock(owner='his-remote-ops'):
+            if pre_wid is not None:
+                _v_win, v_geom, _ = resolve_target_window(window_title=args.window_title, window_id=pre_wid)
+                click_x = args.click_x if args.click_x is not None else v_geom['click_x']
+                click_y = args.click_y if args.click_y is not None else v_geom['click_y']
+                wid = int(v_geom['window_id'])
+            else:
+                click_x, click_y, _, wid = resolve_target_geometry(args, need_click=True, need_rect=False)
+
+            return paste_and_enter_sequence(
                 [(payload, args.wait_ms)],
                 click_x,
                 click_y,
-                window_id,
+                wid,
                 args.activate,
                 restore_clipboard=True,
                 restore_cursor=True,
                 restore_focus=args.activate,
             )
-    except DesktopOpsLockTimeoutError as exc:
+
+    try:
+        if pre_wid is not None:
+            with window_lock(pre_wid, owner='his-remote-ops'):
+                rc, still_front = _do_paste()
+        else:
+            rc, still_front = _do_paste()
+    except (WindowLockTimeoutError, DesktopOpsLockTimeoutError, Exception) as exc:
         sys.stderr.write(f'{exc}\n')
         return 2
     if rc != 0:
@@ -2132,30 +3715,67 @@ def cmd_selftest(args):
         raise AssertionError(f'pscheck templates failed: {r2.stdout} {r2.stderr}')
 
     mock_windows_standalone = [
-        {'windowId': 10, 'zIndex': 0, 'layer': 0, 'x': 1065, 'y': 225, 'width': 900, 'height': 568, 'title': 'ToDesk'},
-        {'windowId': 11, 'zIndex': 1, 'layer': 0, 'x': 1083, 'y': 60, 'width': 866, 'height': 832, 'title': 'Windows-R0X0W6'},
-        {'windowId': 12, 'zIndex': 2, 'layer': 0, 'x': 1190, 'y': 475, 'width': 640, 'height': 522, 'title': '[现场]的终端'},
+        {'windowId': 10, 'pid': 700, 'owner': 'ToDesk', 'isOnScreen': True, 'zIndex': 0, 'layer': 0, 'x': 1065, 'y': 225, 'width': 900, 'height': 568, 'title': 'ToDesk'},
+        {'windowId': 11, 'pid': 700, 'owner': 'ToDesk', 'isOnScreen': True, 'zIndex': 1, 'layer': 0, 'x': 1083, 'y': 60, 'width': 866, 'height': 832, 'title': 'Windows-R0X0W6'},
+        {'windowId': 12, 'pid': 700, 'owner': 'ToDesk', 'isOnScreen': True, 'zIndex': 2, 'layer': 0, 'x': 1190, 'y': 475, 'width': 640, 'height': 522, 'title': '[现场]的终端'},
     ]
     best1 = select_best_window(mock_windows_standalone)
-    assert best1 and best1['title'] == '[现场]的终端', f'Expected standalone terminal window, got {best1}'
-    assert select_best_window([mock_windows_standalone[0]]) is None, 'Launcher window must never be auto-clicked'
+    assert best1 and best1['windowId'] == 11 and best1['title'] == 'Windows-R0X0W6', f'Expected legal terminal window, got {best1}'
+    assert select_best_window([mock_windows_standalone[0], mock_windows_standalone[2]]) is None, 'Launcher & companion windows must never be selected'
 
     mock_windows_paired = [
-        {'windowId': 12997, 'zIndex': 0, 'layer': 0, 'x': 979, 'y': 66, 'width': 941, 'height': 894, 'title': '医院A'},
-        {'windowId': 12980, 'zIndex': 1, 'layer': 0, 'x': 1151, 'y': 758, 'width': 900, 'height': 568, 'title': 'ToDesk'},
-        {'windowId': 12994, 'zIndex': 2, 'layer': 0, 'x': 1242, 'y': 554, 'width': 640, 'height': 522, 'title': '[医院A]的终端'},
+        {'windowId': 12997, 'pid': 701, 'owner': 'ToDesk', 'isOnScreen': True, 'zIndex': 0, 'layer': 0, 'x': 979, 'y': 66, 'width': 941, 'height': 894, 'title': '医院A'},
+        {'windowId': 12980, 'pid': 701, 'owner': 'ToDesk', 'isOnScreen': True, 'zIndex': 1, 'layer': 0, 'x': 1151, 'y': 758, 'width': 900, 'height': 568, 'title': 'ToDesk'},
+        {'windowId': 12994, 'pid': 701, 'owner': 'ToDesk', 'isOnScreen': True, 'zIndex': 2, 'layer': 0, 'x': 1242, 'y': 554, 'width': 640, 'height': 522, 'title': '[医院A]的终端'},
     ]
     best2 = select_best_window(mock_windows_paired)
     assert best2 and best2['windowId'] == 12997 and best2['title'] == '医院A', f'Expected opened tab window 医院A, got {best2}'
 
+    # Fail-Closed verification on explicit window_id / window_title (no silent fallback)
+    for bad_kwargs in (
+        {'window_id': 12980},
+        {'window_id': 12994},
+        {'window_id': 999999},
+        {'window_title': '不存在医院'},
+    ):
+        failed = False
+        try:
+            resolve_target_window_from_list(mock_windows_paired, **bad_kwargs)
+        except RuntimeError:
+            failed = True
+        assert failed, f'Expected Fail-Closed rejection for {bad_kwargs}'
+
     # AXActivationPoint discrimination: Remote Desktop GUI (apInside=False) vs real Terminal (apInside=True)
     mock_windows_ax = [
-        {'windowId': 2001, 'zIndex': 0, 'layer': 0, 'x': 0, 'y': 25, 'width': 1440, 'height': 900, 'title': '医院B', 'subrole': 'AXStandardWindow', 'minimized': False, 'apInside': False},
-        {'windowId': 2002, 'zIndex': 1, 'layer': 0, 'x': 300, 'y': 120, 'width': 860, 'height': 620, 'title': '医院B', 'subrole': 'AXStandardWindow', 'minimized': False, 'apInside': True},
-        {'windowId': 2003, 'zIndex': 2, 'layer': 0, 'x': 500, 'y': 400, 'width': 640, 'height': 520, 'title': '[医院B]的终端', 'subrole': 'AXStandardWindow', 'minimized': False, 'apInside': True},
+        {'windowId': 2001, 'pid': 702, 'owner': 'ToDesk', 'isOnScreen': True, 'zIndex': 0, 'layer': 0, 'x': 0, 'y': 25, 'width': 1440, 'height': 900, 'title': '医院B', 'subrole': 'AXStandardWindow', 'minimized': False, 'apInside': False},
+        {'windowId': 2002, 'pid': 702, 'owner': 'ToDesk', 'isOnScreen': True, 'zIndex': 1, 'layer': 0, 'x': 300, 'y': 120, 'width': 860, 'height': 620, 'title': '医院B', 'subrole': 'AXStandardWindow', 'minimized': False, 'apInside': True},
+        {'windowId': 2003, 'pid': 702, 'owner': 'ToDesk', 'isOnScreen': True, 'zIndex': 2, 'layer': 0, 'x': 500, 'y': 400, 'width': 640, 'height': 520, 'title': '[医院B]的终端', 'subrole': 'AXStandardWindow', 'minimized': False, 'apInside': True},
     ]
     best_ax = select_best_window(mock_windows_ax)
     assert best_ax and best_ax['windowId'] == 2002, f'Expected AX-verified terminal 2002, got {best_ax}'
+    assert [w['windowId'] for w in list_legal_terminal_windows(mock_windows_ax)] == [2002]
+
+    # Coordinate scaling (1x and 2x Retina) & direct-type guard
+    assert scale_window_point_to_screenshot_px(440, 315, 880, 630, 1760, 1260) == (880, 630)
+    assert should_use_bg_direct_type("Write-Output 'OK'") is True
+    assert should_use_bg_direct_type("Write-Output 'OK'", secret_value='pw') is False
+    assert should_use_bg_direct_type("a\nb") is False
+    assert should_use_bg_direct_type('x' * 321) is False
+
+    # Routing contract checks
+    r_clip_auto = resolve_backend_route(transport='clipboard', backend='auto')
+    assert r_clip_auto['ok'] and r_clip_auto['effective_backend'] == 'foreground'
+    r_clip_bg = resolve_backend_route(transport='clipboard', backend='cua_background')
+    assert not r_clip_bg['ok'] and 'BACKEND_TRANSPORT_INCOMPATIBLE' in r_clip_bg['error']['error']
+    r_qrun_auto = resolve_backend_route(transport='qrun', backend='auto')
+    assert r_qrun_auto['ok'] and r_qrun_auto['effective_backend'] == 'foreground'
+
+    # Window lock reentrancy + strict total order check
+    with tempfile.TemporaryDirectory() as lock_td:
+        with window_lock(1771, lock_dir=lock_td):
+            with window_lock(1771, lock_dir=lock_td):
+                assert is_window_lock_held_by_current_thread(1771, lock_dir=lock_td)
+        assert os.path.exists(get_window_lock_path(1771, lock_dir=lock_td)), 'window_lock must never unlink lock file'
 
     geom = compute_safe_geometry(best2)
     rx, ry, rw, rh = parse_rect(geom['rect_str'])
@@ -2253,6 +3873,7 @@ def build_parser():
     rp.add_argument('--wait-ms', type=int, default=5000, help='Milliseconds to wait after pressing Return before capture')
     rp.add_argument('--activate', action='store_true', help='Activate ToDesk before clicking (ONLY when user is not using the computer)')
     rp.add_argument('--transport', choices=['ocr', 'clipboard', 'qrun'], default='ocr', help='Execution return channel (default: ocr for CLI compatibility)')
+    rp.add_argument('--backend', choices=['auto', 'cua_background', 'foreground'], default='auto', help='Delivery backend: auto, cua_background (macOS zero-focus), or foreground')
     rp.add_argument('--utf8-native', action='store_true', help='Force UTF-8 console/pipe encoding for native node/python/curl UTF-8 output')
     rp.add_argument('--timeout', type=float, default=30.0, help='Clipboard wait timeout seconds (for clipboard/qrun transport)')
     rp.add_argument('--max-chars', type=int, default=DEFAULT_MAX_CHARS, help='Max clipboard output chars (default: 200000)')
@@ -2268,6 +3889,7 @@ def build_parser():
     rc_cmd.add_argument('-s', '--shell', choices=['pwsh', 'cmd'], default='pwsh', help='Remote shell: pwsh (default) or cmd')
     rc_cmd.add_argument('-w', '--window-title', help='ToDesk terminal window title filter')
     rc_cmd.add_argument('--window-id', type=int, help='Explicit ToDesk window ID')
+    rc_cmd.add_argument('--backend', choices=['auto', 'cua_background', 'foreground'], default='auto', help='Delivery backend: auto, cua_background, or foreground')
     rc_cmd.add_argument('--utf8-native', action='store_true', help='Force UTF-8 native process encoding on remote PowerShell')
     rc_cmd.add_argument('-t', '--timeout', type=float, default=30.0, help='Clipboard wait timeout in seconds (default: 30)')
     rc_cmd.add_argument('--max-chars', type=int, default=DEFAULT_MAX_CHARS, help='Max output chars returned via clipboard (default: 200000)')
@@ -2284,6 +3906,7 @@ def build_parser():
     cp.add_argument('--rect', help='Fallback/explicit terminal crop rectangle x,y,w,h (no spaces)')
     cp.add_argument('--auto-window', action='store_true', help='Auto-select active ToDesk terminal window')
     cp.add_argument('--window-title', help='Optional substring to filter ToDesk window title with --auto-window')
+    cp.add_argument('--backend', choices=['auto', 'cua_background', 'foreground'], default='auto', help='Capture backend: auto, cua_background, or foreground')
     cp.add_argument('--wait-ms', type=int, default=0, help='Optional milliseconds to sleep before passive capture')
     cp.set_defaults(func=cmd_capture)
 

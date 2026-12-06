@@ -1,9 +1,9 @@
 ---
 name: todesk-remote-terminal
-description: 跨平台（macOS + Windows）通过已连接的 ToDesk 远程终端安全、极速操作任意医院现场 Windows PowerShell，支持无损双向剪贴板回传（含 macOS 可选 QRUN 快捷按钮绕过键盘拦截）与原生 OS OCR 自动降级兜底。内置零依赖本机 stdio MCP 服务 `his-remote-ops`（Orca 启动自动注册，提供 `todesk_status`、`todesk_loki_query`、`todesk_pg_readonly`、`todesk_nacos_get`、`todesk_skywalking_query`、`todesk_fetch_file`、`todesk_exec_powershell`、`todesk_cleanup` 8 个高层工具）与命令行兜底脚本。适用于东昉医疗医院现场无 SSH/k8s/VPN 直连、仅提供 ToDesk 远控终端与 `<医院环境信息>.md` 时拉取 Loki/Nacos/SkyWalking 8.x、无 psql 环境只读查 PostgreSQL（Python 3 → Node.js 双运行时兜底）、无损拉取小文件或安全执行自定义 PowerShell。触发词：ToDesk、todesk、操作 todesk、远程桌面终端、远控终端、现场终端取证、远程 PowerShell、his-remote-ops、QRUN、SkyWalking、todesk_fetch_file。
+description: 跨平台（macOS + Windows）通过已连接的 ToDesk 远程终端安全、极速操作任意医院现场 Windows PowerShell，支持 macOS `cua-driver` 后台零鼠标零焦点模式（支持 2~3 终端真并行，两级锁 `window_lock(wid)` → `desktop_ops_lock`）、无损双向剪贴板回传（含 macOS 可选 QRUN 快捷按钮绕过键盘拦截）与原生 OS OCR 自动降级兜底。内置零依赖本机 stdio MCP 服务 `his-remote-ops`（Orca 启动自动注册，多线程并发，提供 `todesk_status`、`todesk_loki_query`、`todesk_pg_readonly`、`todesk_nacos_get`、`todesk_skywalking_query`、`todesk_fetch_file`、`todesk_exec_powershell`、`todesk_cleanup` 8 个高层工具）与命令行兜底脚本。适用于东昉医疗医院现场无 SSH/k8s/VPN 直连、仅提供 ToDesk 远控终端与 `<医院环境信息>.md` 时拉取 Loki/Nacos/SkyWalking 8.x、无 psql 环境只读查 PostgreSQL（Python 3 → Node.js 双运行时兜底）、无损拉取小文件或安全执行自定义 PowerShell。触发词：ToDesk、todesk、操作 todesk、远程桌面终端、远控终端、现场终端取证、远程 PowerShell、his-remote-ops、QRUN、SkyWalking、todesk_fetch_file、cua_background。
 ---
 
-# ToDesk 远程终端通用操作指南（双通道无损回传 + 跨平台 MCP 首选）
+# ToDesk 远程终端通用操作指南（macOS 后台无感真并行 + 双通道无损回传 + 跨平台 MCP 首选）
 
 当东昉医疗医院现场无 SSH、kubectl 或数据库直连，仅提供本机桌面上已打开的 **ToDesk「远程终端」** 与一份 **`<医院环境信息>.md`** 时，**严禁在远程桌面里点图形界面或手敲长命令**。
 
@@ -11,31 +11,46 @@ description: 跨平台（macOS + Windows）通过已连接的 ToDesk 远程终�
 
 ## 1. 首选方式：直接调用本机 `his-remote-ops` MCP 工具（零脚本、文本直出）
 
-Orca 启动时已自动将 `his-remote-ops` MCP 注册到所有智能体（零第三方依赖；支持 **无损双向剪贴板回传** 与 **macOS Apple Vision / Windows WinRT 原生 OCR 自动降级兜底**；医院密码全程锁在本机内存且所有通道输出自动脱敏；执行后自动还原鼠标坐标、前台应用与原剪贴板）。
+Orca 启动时已自动将 `his-remote-ops` MCP 注册到所有智能体（零第三方依赖、单进程多线程并发；macOS 上在 `cua-driver` 就绪时默认走 **0 鼠标 / 0 焦点后台模式** 并支持 **2~3 个远程终端窗真并行**；同时支持 **200 KB 无损双向剪贴板回传** 与 **macOS Apple Vision / Windows WinRT 原生 OCR**；医院密码全程锁在本机内存、永不进入 `cua-driver` RPC 且所有输出自动脱敏；前台模式下自动还原鼠标坐标、前台应用与原剪贴板）。
+
+所有 8 个 MCP 工具均支持可选公共参数：
+- `window_id`（`integer`）：精确锁定单个合法远程终端窗（取自 `todesk_status.terminalWindows[].windowId`）。显式传入 `window_id` 或 `window_title` 未命中合法终端窗时**立即 Fail-Closed 拒执行**，绝不静默回退到其它窗口。
+- `backend`（`"auto" | "cua_background" | "foreground"`，默认 `"auto"`）：控制投递后端，返回体统一携带 `backend_used`、`window_id` 及 `backend_reason` / `fallback_reason`。
 
 | MCP 工具名 | 适用场景与核心参数 |
 | :--- | :--- |
-| `todesk_status` | **开工必调（零点击只读）**：检查屏幕录制/辅助功能权限、锁屏状态，在 macOS 上结合 `AXActivationPoint` 与 `AXMain` 精准区分真实远程终端窗、伴生管理窗 `[别名]的终端` 与远程桌面 GUI 窗口；可传 `env_md_path` 脱敏校验医院环境表（含 Loki/Nacos/PostgreSQL/SkyWalking）。 |
-| `todesk_loki_query` | **一键查 Loki 日志**：传 `env_md_path` + `logql`（如 `{app="df-sapi"} \|= "yiDongHl"`，原生支持中文关键字）+ `minutes_ago` 或 `start_time`/`end_time`，自动去 CRI 前缀并返回文本日志；可选 `transport`。 |
-| `todesk_pg_readonly` | **一键只读查 PostgreSQL（Python 3 → Node.js 双运行时兜底）**：无需 `psql`/`psycopg2`/`npm`，远端自动依次探测 `python` → `py -3` → `node`（含常见 Windows 安装目录）；均支持 Trust/Cleartext/MD5/SCRAM-SHA-256，强制单语句白名单 + `BEGIN TRANSACTION READ ONLY` + `statement_timeout=8s` + `ROLLBACK`。 |
-| `todesk_nacos_get` | **一键查 Nacos 配置**：传 `env_md_path`（可选 `data_id`、`namespace`、`grep_pattern`、`transport`），远端输出前自动将 `password/secret/token/key` 行掩码为 `***REDACTED***`。 |
-| `todesk_skywalking_query` | **一键查 SkyWalking 8.x 链路**：传 `action`（`list_services` / `error_traces` / `trace_detail`）+ `skywalking_url`（或从 `env_md_path` 自动解析），可选 `service_keyword`、`service_id`、`trace_id`、`minutes_ago`；严格用 `Invoke-WebRequest -UseBasicParsing` + UTF-8 `RawContentStream` 规避 PS 5.1 `Invoke-RestMethod` 解析 `__type` 抛 `MissingMethodException` 的坑。 |
-| `todesk_fetch_file` | **无损拉取远端小文件**：经剪贴板无损通道按多行 Base64 块（`B64_BEGIN`..`B64_END`）拉取 `remote_path` 并写入 `local_path`，远端对单次读入内存的 `$bytes` 直接算 SHA-256（无二次读盘 TOCTOU）并与本机严格比对；默认上限 `max_bytes=262144`（256 KB，硬上限 `524288` / 512 KB），拒绝私钥/凭据敏感路径、尾点（`.`）、NTFS ADS（`::$DATA`）、UNC/设备路径、`..` 与符号链接（ReparsePoint），可选 `text_redact=true` 文本脱敏落盘。 |
-| `todesk_exec_powershell` | **万能兜底逃生舱**：传纯 ASCII PowerShell 5.1 `script`（经 `pscheck.py` 门禁、Base64+Deflate 封装），支持 `transport`（`auto`/`clipboard`/`qrun`/`ocr`）、`utf8_native`（调用 `node`/`python`/`curl` 时自动开启 UTF-8 防 GBK 乱码）、`max_chars`（默认 `200000`）；或设 `passive_capture_only=true` 零点击被动重截。 |
-| `todesk_cleanup` | **收尾必调**：任务结束或交接前清理远端交互父会话中的 `$global:loki*`、`$global:nacos*`、`$global:pg*`、`$global:sec*` 变量并确认 `LEFT=0`（仅支持 `auto`/`clipboard`/`ocr`，禁止 `qrun`）。 |
+| `todesk_status` | **开工必调（零点击只读）**：检查屏幕录制/辅助功能权限、锁屏状态，返回仅含合法终端窗的 `terminalWindows`（每项含 `windowId`/`pid`/`title`/`axMain`/`width`/`height`，严格排除主窗 `ToDesk`、伴生窗 `[别名]的终端`、最小化/离屏窗与远程桌面 GUI 窗）及 `cuaBackground`（`available`/`version`/`permissionsOk`/`recordingActive`/`reason`）；可传 `env_md_path` 脱敏校验医院环境表。 |
+| `todesk_loki_query` | **一键查 Loki 日志**：传 `env_md_path` + `logql`（如 `{app="df-sapi"} \|= "yiDongHl"`，原生支持中文关键字）+ `minutes_ago` 或 `start_time`/`end_time`，自动去 CRI 前缀并返回文本日志；可选 `window_id`、`backend`、`transport`（后台 OCR 自动设 `raw_output=False` 适配屏宽防滚屏截断）。 |
+| `todesk_pg_readonly` | **一键只读查 PostgreSQL（Python 3 → Node.js 双运行时兜底）**：无需 `psql`/`psycopg2`/`npm`，远端自动依次探测 `python` → `py -3` → `node`（含常见 Windows 安装目录）；均支持 Trust/Cleartext/MD5/SCRAM-SHA-256，强制单语句白名单 + `BEGIN TRANSACTION READ ONLY` + `statement_timeout=8s` + `ROLLBACK`；可选 `window_id`、`backend`、`transport`。 |
+| `todesk_nacos_get` | **一键查 Nacos 配置**：传 `env_md_path`（可选 `data_id`、`namespace`、`grep_pattern`、`window_id`、`backend`、`transport`），远端输出前自动将 `password/secret/token/key` 行掩码为 `***REDACTED***`。 |
+| `todesk_skywalking_query` | **一键查 SkyWalking 8.x 链路**：传 `action`（`list_services` / `error_traces` / `trace_detail`）+ `skywalking_url`（或从 `env_md_path` 自动解析），可选 `service_keyword`、`service_id`、`trace_id`、`minutes_ago`、`window_id`、`backend`、`transport`；严格用 `Invoke-WebRequest -UseBasicParsing` + UTF-8 `RawContentStream` 规避 PS 5.1 `Invoke-RestMethod` 解析 `__type` 抛 `MissingMethodException` 的坑。 |
+| `todesk_fetch_file` | **无损拉取远端小文件**：经剪贴板无损通道按多行 Base64 块（`B64_BEGIN`..`B64_END`）拉取 `remote_path` 并写入 `local_path`，远端对单次读入内存的 `$bytes` 直接算 SHA-256（无二次读盘 TOCTOU）并与本机严格比对；默认上限 `max_bytes=262144`（256 KB，硬上限 `524288` / 512 KB），拒绝私钥/凭据敏感路径、尾点（`.`）、NTFS ADS（`::$DATA`）、UNC/设备路径、`..` 与符号链接（ReparsePoint），可选 `text_redact=true` 文本脱敏落盘。**`backend="auto"` 自动路由到 `foreground`（显式 `backend="cua_background"` 立即报错防降级 OCR）**。 |
+| `todesk_exec_powershell` | **万能兜底逃生舱**：传纯 ASCII PowerShell 5.1 `script`（经 `pscheck.py` 门禁），支持 `window_id`、`backend`、`transport`（`auto`/`clipboard`/`qrun`/`ocr`）、`utf8_native`（调用 `node`/`python`/`curl` 时自动开启 UTF-8 防 GBK 乱码）、`max_chars`（默认 `200000`）；或设 `passive_capture_only=true` 零点击被动重截。 |
+| `todesk_cleanup` | **收尾必调**：任务结束或交接前清理远端交互父会话中的 `$global:loki*`、`$global:nacos*`、`$global:pg*`、`$global:sec*` 变量并确认 `LEFT=0`（支持 `window_id`/`backend`，仅支持 `auto`/`clipboard`/`ocr`，禁止 `qrun`）。 |
 
 ---
 
-## 2. 双通道传输模式与可选 `QRUN` 一次性配置
+## 2. 后台无感模式、多终端并发与 200KB 无损剪贴板显式用法
 
-所有执行型工具均支持可选 `transport` 参数（默认 `auto`），并在返回体中明确标出 `transport_used`：
+### 2.1 `backend` 与 `transport` 路由矩阵（投递与回读解耦）
 
-| `transport` 值 | 适用前提 | 工作机制与优势 |
+| 场景 / 参数组合 | 实际执行策略 | 适用场景 |
 | :--- | :--- | :--- |
-| `auto`（默认） | **零前置配置（macOS + Windows）** | 单次执行同时写入远端剪贴板（带随机边界 `__TDB_<tok>__`/`__TDX_<tok>__`/`__TDE_<tok>__`）与终端输出；双向剪贴板开启时立刻无损返回（`transport_used="clipboard"`，无屏高截断、零 OCR 错字），超时则**不重放命令**直接被动截屏走原生 OCR 兜底（`transport_used="ocr"`, `fallback_from="clipboard"`）。 |
-| `clipboard` | 零前置配置，需开启双向剪贴板 | 强制无损剪贴板回传（默认上限 `200000` 字符），适合大日志、完整堆栈与 `todesk_fetch_file`。 |
-| `qrun` | macOS + 一次性配置底栏 `QRUN` 按钮（仅限无密只读排查与文件拉取） | 通过 `#TDEXEC:<base64>` 安全前缀 + CoreGraphics 点击底栏第 1 位 `QRUN` 按钮触发（读取后第一时间清空剪贴板），**绕开部分 macOS ToDesk 拦截外部合成键盘事件的问题**。注意：`QRUN` 在独立子进程运行且经 `iex` 执行，因此**禁止用于 `todesk_cleanup`（无法清理父会话 `$global:*`）及所有携密工具（`todesk_loki_query`/`todesk_pg_readonly`/`todesk_nacos_get`/`run-ps --secret-env`，防 PowerShell Event ID 4104 落盘与剪贴板驻留泄露）**。 |
-| `ocr` | 零前置配置（无需双向剪贴板） | 传统 `Cmd+V/Ctrl+V` + 截屏 + 原生 OS OCR 通道，完全向后兼容。 |
+| `backend="auto"`（默认）+ `transport="auto"` / `"ocr"`（macOS 且 `cua-driver` 就绪） | **`cua_background` + 后台原生 Vision OCR**（`transport_used="ocr"`, `backend_used="cua_background"`）：短单行纯 ASCII（`<=320` 字符、无换行/无密/无 `utf8_native`）直接走后台 `click + type_text(literal=true) + return`（0 剪贴板）；其余走 Base64+SHA-256 封装 + `pbcopy` + 后台 `Cmd+V` + `finally` 立即还原剪贴板；发完回车立刻释放 `desktop_ops_lock`，后台截窗 OCR 读回不空等剪贴板超时。 | **日常高频查询与多院并行排障（0 鼠标、0 抢焦点）**。 |
+| `transport="clipboard"` + `backend="auto"` 或 `"foreground"` | **强制 200 KB 无损双向剪贴板回传**（`backend_used="foreground"`, `backend_reason="clipboard_return_requires_foreground"`）：不截断屏宽、零 OCR 错字；需开启 ToDesk 双向剪贴板同步。注意：显式传 `backend="cua_background"` + `transport="clipboard"`（或 `todesk_fetch_file`）会直接 Fail-Fast 报错，绝不降级 OCR。 | **需要完整大日志、长堆栈、大表查询（最高 200,000 字符）或 `todesk_fetch_file` 无损拉文件时显式传入 `transport="clipboard"`**。 |
+| `transport="qrun"` + `backend="auto"` / `"foreground"` | 前台按 `QRUN` 按钮触发 + 无损剪贴板回传（`backend_reason="qrun_clipboard_return_requires_foreground"`）。仅显式传 `backend="cua_background"` + `transport="qrun"` 时走后台换算像素坐标点击底栏第 1 位 `QRUN`（0 鼠标 0 焦点）；携密与 `todesk_cleanup` 均硬阻断 `qrun`。 | macOS 绕过键盘拦截（仅无密只读排查与文件拉取）。 |
+| Windows 主机 / `cua-driver` 未就绪 / 后台发送回车前明确拒收 | `backend="auto"` 无缝回退 `foreground`（`fallback_reason` 如实标注）；若已发出 `return`（`unverifiable`），**绝不重放命令**，仅后台被动截窗读回。 | 跨平台 100% 兼容与防重复写操作。 |
+
+### 2.2 多终端真并行（2~3 终端同时跑，零串窗）
+
+- **单进程多线程 MCP**：`mcp_server.py` 的 `serve_stdio()` 内置 `ThreadPoolExecutor(max_workers=4)` 与单帧原子 `stdout` 写锁，`tools/call` 并发派发，stdin EOF 时优雅 `shutdown(wait=True)` 确保所有在途任务完成 `finally` 剪贴板还原与锁释放。
+- **两级严格全序锁**：外层按窗口持有 `~/.cache/his-todesk-win-<wid>.lock`（不同 `window_id` 互不阻塞），内层仅在输入投递与剪贴板恢复临界区（约 `1.5~3.5s`）持有与 `desktop-cua` 共享的 `~/.cache/his-desktop-ops.lock`；发完回车立刻释放 `desktop_ops_lock`，随后 5~30s 远端执行等待与按 `window_id` 后台截窗 OCR 完全并发执行，实现 2~3 个医院终端窗真并行且与 `desktop-cua` 零串窗。
+- **并发调用方式**：先调一次 `todesk_status` 读取 `terminalWindows` 拿到各医院窗的精确 `windowId`，随后并行发起多路带不同 `window_id` 的工具调用即可。
+
+### 2.3 携密安全与录制门禁（Fail-Closed）
+
+- **携密永不进 `cua-driver` RPC**：`todesk_loki_query`、`todesk_pg_readonly`、`todesk_nacos_get`、`run-ps --secret-env` 在 `cua_background` 下严禁走 `type_text`；① 发起 `Read-Host -AsSecureString` → ② `pbcopy(secret)` + 后台 `Cmd+V` + 立即覆写剪贴板 → ③ 粘贴查询脚本并回车，三步**在同一个 `desktop_ops_lock` 临界区内连续原子完成**并在 `finally` 恢复原剪贴板。
+- **全局录制 Fail-Closed**：携密路径进入 `cua_background` 前必查 `cua-driver call get_recording_state`（3s 超时）；若 `recording`/`enabled`/`video_active` 任一为 `true`，直接阻断报错 `RECORDING_ACTIVE_SECRET_BLOCKED`（提示先执行 `cua-driver recording stop`）；若无法确认录制状态，`backend="auto"` 自动 fail-closed 回退 `foreground`。
 
 ### macOS 可选 `QRUN` 一次性配置步骤（30 秒完成，永久复用）
 
