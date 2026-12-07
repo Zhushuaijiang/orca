@@ -27,7 +27,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import hashlib
 import html
 import json
@@ -37,6 +36,9 @@ import re
 import subprocess
 import sys
 import time
+import stat
+import urllib.error
+import urllib.parse
 import urllib.request
 
 # ── 配置 ────────────────────────────────────────────────
@@ -52,30 +54,209 @@ DEFAULT_MCP_URL = "https://openapi-rdc.aliyuncs.com/ai/mcp?toolsets=organization
 SKILL_DIR = pathlib.Path(__file__).parent.parent
 # 审核数据输出到桌面，不放在技能目录下
 CACHE_DIR = pathlib.Path.home() / "Desktop" / "requirement_audit_cache"
-CACHE_DIR.mkdir(exist_ok=True)
 
-# ── PG 配置（通过 SSH 到 192.168.1.10）─────────────────
+# ── 凭据与安全配置（严格环境变量 / 可选 0600 env 文件）──
 
-PG_HOST = "127.0.0.1"
-PG_PORT = 5432
-PG_USER = "dfhis_bot_direct"
-PG_DB = "dfhis_bot_direct"
-PG_PASS = "jal4g9t8NcMu6AqpfMR5Pi22e8yeAbixuOsXwhDJ5EE"
+ENV_FILE_VAR = "REQ_AUDIT_ENV_FILE"
+PG_PASS_ENV = "REQ_AUDIT_PG_PASS"
+HIS_MCP_TOKEN_ENV = "REQ_AUDIT_HIS_MCP_TOKEN"
+HIS_MCP_URL_ENV = "REQ_AUDIT_HIS_MCP_URL"
+YUNXIAO_TOKEN_ENV = "YUNXIAO_ACCESS_TOKEN"
+SMTP_USER_ENV = "REQ_AUDIT_SMTP_USER"
+SMTP_PASS_ENV = "REQ_AUDIT_SMTP_PASS"
+SMTP_HOST_ENV = "REQ_AUDIT_SMTP_HOST"
+SMTP_PORT_ENV = "REQ_AUDIT_SMTP_PORT"
+SMTP_FROM_NAME_ENV = "REQ_AUDIT_SMTP_FROM_NAME"
 
-# ── SSH 配置 ────────────────────────────────────────────
-
-SSH_HOST = "192.168.1.10"
-SSH_USER = "root"
-
-# ── HIS Agent MCP 配置（dfhis_agent_chat，替代 DeepSeek）──
-
-HIS_AGENT_MCP_URL = (
-    "http://192.168.1.10:9020/mcp"
-    "?t=mcp_m_v_v94Z-4qYLYcrNO0ceimmzQd3ihBFj8lj_JBxnH2b4"
-)
-# 服务端 v1.27+ 要求每次 tools/call 在 arguments 里带 mcp_token（与 URL 的 t= 同值）
-HIS_AGENT_MCP_TOKEN = re.search(r"[?&]t=([^&]+)", HIS_AGENT_MCP_URL).group(1)
+DEFAULT_HIS_AGENT_MCP_URL = "http://192.168.1.10:9020/mcp"
 HIS_AGENT_TIMEOUT = 360  # 单次 Agent 对话超时（秒），服务端兜底至少 300
+
+_URL_SECRET_QUERY_RX = re.compile(
+    r"""([?&](?:t|token|access_token|api_key|apikey|key|secret|password|passwd|pwd)=)([^&\s'"`#\)>\]]+)""",
+    re.IGNORECASE,
+)
+_AUTH_HEADER_RX = re.compile(
+    r"((?:Authorization\s*[:=]\s*)?(?:Bearer|Basic)\s+)([A-Za-z0-9\-_.+/=]{8,})",
+    re.IGNORECASE,
+)
+_PGPASSWORD_RX = re.compile(r"""(\bPGPASSWORD=)([^\s'"`$;|&]+)""")
+_ACTIVE_SECRETS: set[str] = set()
+_ENV_FILE_CACHE: dict[str, str] | None = None
+_ENV_FILE_CACHE_PATH: str | None = None
+
+
+class CredentialConfigError(RuntimeError):
+    """凭据缺失或 0600 凭据文件配置不安全时抛出（fail-closed）。"""
+
+    def __init__(self, message: str, missing_vars: list[str] | None = None):
+        super().__init__(message)
+        self.missing_vars = list(missing_vars or [])
+
+
+def _register_secret(value: str) -> str:
+    val = (value or "").strip()
+    if val:
+        _ACTIVE_SECRETS.add(val)
+    return val
+
+
+def redact_secrets(text: str, extra_secrets: tuple[str, ...] | list[str] = ()) -> str:
+    """对日志与异常文本做脱敏，确保绝不输出凭据原文。"""
+    if not text:
+        return ""
+    out = str(text)
+    candidates = set(_ACTIVE_SECRETS)
+    for item in extra_secrets:
+        if item and str(item).strip():
+            candidates.add(str(item).strip())
+    for secret in sorted(candidates, key=len, reverse=True):
+        if len(secret) >= 4 and secret in out:
+            out = out.replace(secret, "<REDACTED>")
+    out = _URL_SECRET_QUERY_RX.sub(r"\1<REDACTED>", out)
+    out = _AUTH_HEADER_RX.sub(r"\1<REDACTED>", out)
+    out = _PGPASSWORD_RX.sub(r"\1<REDACTED>", out)
+    return out
+
+
+def load_env_file(env_file_path: str) -> dict[str, str]:
+    """读取并校验 0600 权限的 KEY=VALUE 凭据文件（POSIX 下拒绝过宽权限）。"""
+    path = pathlib.Path(env_file_path).expanduser()
+    if not path.exists() or not path.is_file():
+        raise CredentialConfigError(
+            "ERROR: %s 指向的文件不存在或不是普通文件" % ENV_FILE_VAR
+        )
+    if os.name == "posix":
+        mode = stat.S_IMODE(path.stat().st_mode)
+        if mode & 0o077:
+            raise CredentialConfigError(
+                "ERROR: %s 文件权限过宽（当前 %04o，要求不高于 0600，请先执行 chmod 600）"
+                % (ENV_FILE_VAR, mode)
+            )
+    parsed: dict[str, str] = {}
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].strip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if not key:
+            continue
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        parsed[key] = value
+    return parsed
+
+
+def _get_env_file_values() -> dict[str, str]:
+    global _ENV_FILE_CACHE, _ENV_FILE_CACHE_PATH
+    raw_path = os.environ.get(ENV_FILE_VAR, "").strip()
+    if not raw_path:
+        _ENV_FILE_CACHE = {}
+        _ENV_FILE_CACHE_PATH = None
+        return _ENV_FILE_CACHE
+    if _ENV_FILE_CACHE is not None and _ENV_FILE_CACHE_PATH == raw_path:
+        return _ENV_FILE_CACHE
+    _ENV_FILE_CACHE = load_env_file(raw_path)
+    _ENV_FILE_CACHE_PATH = raw_path
+    return _ENV_FILE_CACHE
+
+
+def get_env_setting(name: str, default: str = "") -> str:
+    """按 进程环境变量 > REQ_AUDIT_ENV_FILE（0600）> default 顺序取值。"""
+    val = os.environ.get(name)
+    if val is not None and val.strip():
+        return val.strip()
+    file_vals = _get_env_file_values()
+    fval = file_vals.get(name)
+    if fval is not None and fval.strip():
+        return fval.strip()
+    return default
+
+
+_FORBIDDEN_URL_QUERY_KEYS = frozenset(
+    {"t", "token", "access_token", "api_key", "apikey", "key", "secret", "password", "passwd", "pwd"}
+)
+
+
+def get_his_agent_mcp_url() -> str:
+    """获取 HIS Agent MCP 裸地址，禁止在 URL 查询参数或 userinfo 中内嵌凭据。"""
+    url = get_env_setting(HIS_MCP_URL_ENV, DEFAULT_HIS_AGENT_MCP_URL)
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.password is not None:
+        raise CredentialConfigError(
+            "ERROR: %s 禁止包含 URL userinfo 密码，请改用 %s 环境变量传递"
+            % (HIS_MCP_URL_ENV, HIS_MCP_TOKEN_ENV)
+        )
+    query_keys = {k.lower() for k, _ in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)}
+    if query_keys & _FORBIDDEN_URL_QUERY_KEYS:
+        raise CredentialConfigError(
+            "ERROR: %s 禁止包含令牌查询参数，请改用 %s 环境变量传递"
+            % (HIS_MCP_URL_ENV, HIS_MCP_TOKEN_ENV)
+        )
+    return url
+
+
+def require_secret_env(name: str) -> str:
+    val = get_env_setting(name, "")
+    if not val:
+        raise CredentialConfigError(
+            "ERROR: 缺少必需环境变量: %s" % name, missing_vars=[name]
+        )
+    return _register_secret(val)
+
+
+def validate_required_credentials(
+    *, require_ai: bool = True, require_yunxiao: bool = True, config: dict | None = None
+) -> None:
+    """启动前一次性校验必需环境变量，缺失时 fail-closed 仅输出缺失变量名。"""
+    _get_env_file_values()
+    if require_ai:
+        get_his_agent_mcp_url()
+    missing: list[str] = []
+    pg_pass = get_env_setting(PG_PASS_ENV, "")
+    if pg_pass:
+        _register_secret(pg_pass)
+    else:
+        missing.append(PG_PASS_ENV)
+
+    if require_ai:
+        his_token = get_env_setting(HIS_MCP_TOKEN_ENV, "")
+        if his_token:
+            _register_secret(his_token)
+        else:
+            missing.append(HIS_MCP_TOKEN_ENV)
+
+    if require_yunxiao:
+        cfg = load_config() if config is None else config
+        yx_token = get_env_setting(YUNXIAO_TOKEN_ENV, "") or str(
+            cfg.get("yunxiaoAccessToken", "") or ""
+        ).strip()
+        if yx_token:
+            _register_secret(yx_token)
+        else:
+            missing.append(YUNXIAO_TOKEN_ENV)
+
+    if missing:
+        raise CredentialConfigError(
+            "ERROR: 缺少必需环境变量: %s" % ", ".join(missing),
+            missing_vars=missing,
+        )
+
+
+# ── PG / SSH 非敏感连接参数（密码仅运行时从环境变量读取）──
+
+PG_HOST = (os.environ.get("REQ_AUDIT_PG_HOST") or "").strip() or "127.0.0.1"
+PG_PORT = int((os.environ.get("REQ_AUDIT_PG_PORT") or "").strip() or "5432")
+PG_USER = (os.environ.get("REQ_AUDIT_PG_USER") or "").strip() or "dfhis_bot_direct"
+PG_DB = (os.environ.get("REQ_AUDIT_PG_DB") or "").strip() or "dfhis_bot_direct"
+
+SSH_HOST = (os.environ.get("REQ_AUDIT_SSH_HOST") or "").strip() or "192.168.1.10"
+SSH_USER = (os.environ.get("REQ_AUDIT_SSH_USER") or "").strip() or "root"
 
 # ── 邮箱映射 ────────────────────────────────────────────
 
@@ -112,26 +293,78 @@ EMAIL_MAP = {
 # ── PG 操作 ─────────────────────────────────────────────
 
 
-def pg_exec(sql: str, timeout: int = 60) -> tuple[str, str, int]:
-    """通过 SSH 到 192.168.1.10 执行 psql 命令。
+_REMOTE_PSQL_CMD = (
+    "python3 -c '"
+    "import json,os,subprocess,sys;"
+    "p=json.load(sys.stdin);"
+    "e=os.environ.copy();"
+    'e["PGPASSWORD"]=p["pg_pass"];'
+    "r=subprocess.run(["
+    '"psql","-h",str(p["pg_host"]),"-p",str(p["pg_port"]),'
+    '"-U",str(p["pg_user"]),"-d",str(p["pg_db"]),'
+    '"-q","-t","-A","-F","|","-v","ON_ERROR_STOP=1"'
+    '],input=p["sql"],env=e,capture_output=True,text=True);'
+    "sys.stdout.write(r.stdout);"
+    "sys.stderr.write(r.stderr);"
+    "sys.exit(r.returncode)'"
+)
 
-    SQL 通过 stdin 管道传输，避免 shell 转义问题。
-    返回 (stdout, stderr, returncode)。
+_REMOTE_SMTP_CMD = (
+    "python3 -c '"
+    "import json,smtplib,sys;"
+    "from email.mime.text import MIMEText;"
+    "p=json.load(sys.stdin);"
+    'm=MIMEText(p["body"],"plain","utf-8");'
+    'm["Subject"]="\\u3010\\u9700\\u6574\\u6539\\u3011\\u4f60\\u63d0\\u4ea4\\u7684\\u5ba2\\u6237\\u8bc9\\u6c42\\u672a\\u901a\\u8fc7\\u8d28\\u91cf\\u5ba1\\u6838\\uff0c\\u8bf7\\u8865\\u5145\\u4fe1\\u606f";'
+    'm["From"]=p["smtp_from_name"]+" <"+p["smtp_user"]+">";'
+    'm["To"]=p["to"];'
+    'm["Cc"]=", ".join(p["cc"]);'
+    's=smtplib.SMTP_SSL(p["smtp_host"],int(p["smtp_port"]));'
+    's.login(p["smtp_user"],p["smtp_pass"]);'
+    's.sendmail(p["smtp_user"],[p["to"]]+p["cc"],m.as_string());'
+    "s.quit();"
+    'print("[OK] "+p["to"])\''
+)
+
+
+def pg_exec(sql: str, timeout: int = 60) -> tuple[str, str, int]:
+    """通过 SSH 到远端执行 psql；凭据与 SQL 经 stdin JSON 传输，绝不进入 argv。
+
+    返回 (stdout, redacted_stderr, returncode)。
     """
-    remote_cmd = (
-        "PGPASSWORD=%s psql -h %s -p %d -U %s -d %s "
-        "-q -t -A -F '|' -v ON_ERROR_STOP=1"
-        % (PG_PASS, PG_HOST, PG_PORT, PG_USER, PG_DB)
+    pg_pass = require_secret_env(PG_PASS_ENV)
+    pg_host = get_env_setting("REQ_AUDIT_PG_HOST", PG_HOST)
+    pg_port = int(get_env_setting("REQ_AUDIT_PG_PORT", str(PG_PORT)))
+    pg_user = get_env_setting("REQ_AUDIT_PG_USER", PG_USER)
+    pg_db = get_env_setting("REQ_AUDIT_PG_DB", PG_DB)
+    ssh_host = get_env_setting("REQ_AUDIT_SSH_HOST", SSH_HOST)
+    ssh_user = get_env_setting("REQ_AUDIT_SSH_USER", SSH_USER)
+    payload = json.dumps(
+        {
+            "pg_host": pg_host,
+            "pg_port": pg_port,
+            "pg_user": pg_user,
+            "pg_db": pg_db,
+            "pg_pass": pg_pass,
+            "sql": sql,
+        },
+        ensure_ascii=False,
     )
     cmd = [
-        "ssh", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=10",
-        "%s@%s" % (SSH_USER, SSH_HOST),
-        remote_cmd,
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        "ConnectTimeout=10",
+        "%s@%s" % (ssh_user, ssh_host),
+        _REMOTE_PSQL_CMD,
     ]
     result = subprocess.run(
-        cmd, input=sql, capture_output=True, text=True, timeout=timeout
+        cmd, input=payload, capture_output=True, text=True, timeout=timeout
     )
-    return result.stdout, result.stderr, result.returncode
+    return result.stdout, redact_secrets(result.stderr, [pg_pass]), result.returncode
 
 
 def pg_check() -> bool:
@@ -403,14 +636,33 @@ def load_config() -> dict:
     return {}
 
 
-# SMTP 配置 — 从 dfhis-environment.json 读取
-_dfhis_cfg = load_config()
-SMTP_HOST = _dfhis_cfg.get("smtpHost", "smtp.exmail.qq.com")
-SMTP_PORT = _dfhis_cfg.get("smtpPort", 465)
-SMTP_USER = _dfhis_cfg.get("smtpUser", "")
-SMTP_PASS = _dfhis_cfg.get("smtpPassword", "")
-SMTP_FROM_NAME = _dfhis_cfg.get("smtpFromName", "HIS需求质量审核")
-EMAIL_CC = _dfhis_cfg.get("emailCc", ["chenbin@df-mic.com", "yangyan@df-mic.com"])
+def _normalize_email_cc(raw_cc: object) -> list[str]:
+    if raw_cc is None:
+        return ["chenbin@df-mic.com", "yangyan@df-mic.com"]
+    if isinstance(raw_cc, str):
+        return [item.strip() for item in re.split(r"[,;]", raw_cc) if item.strip()]
+    if isinstance(raw_cc, (list, tuple)):
+        return [str(item).strip() for item in raw_cc if str(item).strip()]
+    return []
+
+
+def get_smtp_config(config: dict | None = None) -> dict:
+    """按 环境变量 / 0600 env 文件 > dfhis-environment.json 顺序解析 SMTP 配置。"""
+    cfg = load_config() if config is None else config
+    smtp_pass = get_env_setting(SMTP_PASS_ENV, "") or str(
+        cfg.get("smtpPassword", "") or ""
+    ).strip()
+    if smtp_pass:
+        _register_secret(smtp_pass)
+    raw_port = get_env_setting(SMTP_PORT_ENV, "") or str(cfg.get("smtpPort") or 465).strip() or "465"
+    return {
+        "host": get_env_setting(SMTP_HOST_ENV, "") or cfg.get("smtpHost", "smtp.exmail.qq.com"),
+        "port": int(raw_port),
+        "user": get_env_setting(SMTP_USER_ENV, "") or str(cfg.get("smtpUser", "") or "").strip(),
+        "pass": smtp_pass,
+        "from_name": get_env_setting(SMTP_FROM_NAME_ENV, "") or cfg.get("smtpFromName", "HIS需求质量审核"),
+        "cc": _normalize_email_cc(cfg.get("emailCc")),
+    }
 
 
 class YunxiaoMcp:
@@ -434,10 +686,17 @@ class YunxiaoMcp:
         req = urllib.request.Request(
             self.url, data=data, headers=headers, method="POST"
         )
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            if not self.session_id:
-                self.session_id = resp.headers.get("Mcp-Session-Id", "")
-            body = resp.read().decode("utf-8", errors="replace")
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                if not self.session_id:
+                    self.session_id = resp.headers.get("Mcp-Session-Id", "")
+                body = resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(
+                redact_secrets("HTTP Error %s: %s" % (e.code, e.reason), [self.token])
+            ) from None
+        except Exception as e:
+            raise RuntimeError(redact_secrets(str(e), [self.token])) from None
         events = []
         for line in body.splitlines():
             line = line.strip()
@@ -453,7 +712,12 @@ class YunxiaoMcp:
         if not body.strip():
             # notification 等无响应体的请求（部分 MCP 服务器返回空 body）
             return {}
-        return json.loads(body)
+        try:
+            return json.loads(body)
+        except json.JSONDecodeError as e:
+            raise RuntimeError(
+                redact_secrets("Invalid JSON response: %s" % e.msg, [self.token])
+            ) from None
 
     def initialize(self):
         self._post({
@@ -483,7 +747,7 @@ class YunxiaoMcp:
         })
         if resp.get("error"):
             raise RuntimeError(
-                json.dumps(resp["error"], ensure_ascii=False)
+                redact_secrets(json.dumps(resp["error"], ensure_ascii=False), [self.token])
             )
         r = resp.get("result", {})
         sc = r.get("structuredContent")
@@ -506,13 +770,18 @@ class YunxiaoMcp:
 
 def make_mcp_client():
     config = load_config()
-    token = os.environ.get(
-        "YUNXIAO_ACCESS_TOKEN", config.get("yunxiaoAccessToken", "")
+    token = get_env_setting(YUNXIAO_TOKEN_ENV, "") or str(
+        config.get("yunxiaoAccessToken", "") or ""
+    ).strip()
+    mcp_url = get_env_setting("YUNXIAO_MCP_URL", "") or config.get(
+        "yunxiaoMcpUrl", DEFAULT_MCP_URL
     )
-    mcp_url = config.get("yunxiaoMcpUrl", DEFAULT_MCP_URL)
     if not token:
-        print("ERROR: YUNXIAO_ACCESS_TOKEN not found", file=sys.stderr)
-        sys.exit(1)
+        raise CredentialConfigError(
+            "ERROR: 缺少必需环境变量: %s" % YUNXIAO_TOKEN_ENV,
+            missing_vars=[YUNXIAO_TOKEN_ENV],
+        )
+    _register_secret(token)
     return YunxiaoMcp(mcp_url, token)
 
 # ── HTML 解析 ───────────────────────────────────────────
@@ -721,11 +990,13 @@ _his_agent_client = None
 
 
 def get_his_agent_client() -> "YunxiaoMcp":
-    """懒加载并复用 HIS Agent MCP 会话。"""
+    """懒加载并复用 HIS Agent MCP 会话（裸 URL + Authorization Bearer 请求头）。"""
     global _his_agent_client
     if _his_agent_client is None:
+        mcp_url = get_his_agent_mcp_url()
+        mcp_token = require_secret_env(HIS_MCP_TOKEN_ENV)
         _his_agent_client = YunxiaoMcp(
-            HIS_AGENT_MCP_URL, token="", timeout=HIS_AGENT_TIMEOUT
+            mcp_url, token=mcp_token, timeout=HIS_AGENT_TIMEOUT
         )
         _his_agent_client.initialize()
     return _his_agent_client
@@ -751,12 +1022,13 @@ def analyze_with_dfhis_agent(subject: str, description_text: str,
         % (subject, description_text, system or "未填写")
     )
 
+    mcp_token = require_secret_env(HIS_MCP_TOKEN_ENV)
     try:
         client = get_his_agent_client()
         result = client.call("dfhis_agent_chat", {
             "message": prompt,
             "timeout_seconds": HIS_AGENT_TIMEOUT,
-            "mcp_token": HIS_AGENT_MCP_TOKEN,
+            "mcp_token": mcp_token,
         })
         text = ""
         if isinstance(result, dict):
@@ -768,13 +1040,13 @@ def analyze_with_dfhis_agent(subject: str, description_text: str,
         if parsed:
             parsed["_raw_response"] = {"text": text}
             return parsed
-        print("  [AI] dfhis_agent_chat 返回无法解析，原始: %s" % text[:100])
+        print("  [AI] dfhis_agent_chat 返回无法解析，原始: %s" % redact_secrets(text[:100], [mcp_token]))
         return None
     except Exception as e:
         # 会话可能已失效，重置以便下次重新初始化
         global _his_agent_client
         _his_agent_client = None
-        print("  [AI ERROR] dfhis_agent_chat 调用失败: %s" % e)
+        print("  [AI ERROR] dfhis_agent_chat 调用失败: %s" % redact_secrets(str(e), [mcp_token]))
         return None
 
 # ── 评论构建 ────────────────────────────────────────────
@@ -891,10 +1163,14 @@ def send_emails(fail_results: list) -> tuple:
 
     返回 (sent_count, sent_emails)，sent_emails 是成功发送的邮箱地址列表。
     """
-    if not SMTP_USER or not SMTP_PASS:
+    smtp_cfg = get_smtp_config()
+    smtp_user = smtp_cfg["user"]
+    smtp_pass = smtp_cfg["pass"]
+    if not smtp_user or not smtp_pass:
         print(
-            "\n  [MAIL SKIP] SMTP 账号/授权码为空（dfhis-environment.json 未加载"
-            "或缺少 smtpUser/smtpPassword），跳过全部邮件发送"
+            "\n  [MAIL SKIP] SMTP 账号/授权码为空（未配置 %s/%s "
+            "或 dfhis-environment.json 缺少 smtpUser/smtpPassword），跳过全部邮件发送"
+            % (SMTP_USER_ENV, SMTP_PASS_ENV)
         )
         return 0, []
 
@@ -936,47 +1212,36 @@ def send_emails(fail_results: list) -> tuple:
         body = build_email_body(name, info["items"])
 
         params = json.dumps({
-            "smtp_host": SMTP_HOST,
-            "smtp_port": SMTP_PORT,
-            "smtp_user": SMTP_USER,
-            "smtp_pass": SMTP_PASS,
-            "smtp_from_name": SMTP_FROM_NAME,
+            "smtp_host": smtp_cfg["host"],
+            "smtp_port": smtp_cfg["port"],
+            "smtp_user": smtp_user,
+            "smtp_pass": smtp_pass,
+            "smtp_from_name": smtp_cfg["from_name"],
             "body": body,
             "to": email,
-            "cc": EMAIL_CC,
+            "cc": smtp_cfg["cc"],
         }, ensure_ascii=False)
 
-        py_script = '''
-import json, smtplib
-from email.mime.text import MIMEText
-params = json.loads(%r)
-msg = MIMEText(params["body"], "plain", "utf-8")
-msg["Subject"] = "【需整改】你提交的客户诉求未通过质量审核，请补充信息"
-msg["From"] = params["smtp_from_name"] + " <" + params["smtp_user"] + ">"
-msg["To"] = params["to"]
-msg["Cc"] = ", ".join(params["cc"])
-try:
-    server = smtplib.SMTP_SSL(params["smtp_host"], params["smtp_port"])
-    server.login(params["smtp_user"], params["smtp_pass"])
-    all_r = [params["to"]] + params["cc"]
-    server.sendmail(params["smtp_user"], all_r, msg.as_string())
-    server.quit()
-    print("[OK] " + params["to"])
-except Exception as e:
-    print("[FAIL] " + params["to"] + " - " + str(e))
-''' % params
-
-        encoded = base64.b64encode(py_script.encode("utf-8")).decode()
-
+        ssh_host = get_env_setting("REQ_AUDIT_SSH_HOST", SSH_HOST)
+        ssh_user = get_env_setting("REQ_AUDIT_SSH_USER", SSH_USER)
         cmd = [
-            "ssh", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=10",
-            "%s@%s" % (SSH_USER, SSH_HOST),
-            "echo '%s' | base64 -d | python3" % encoded,
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "StrictHostKeyChecking=accept-new",
+            "-o",
+            "ConnectTimeout=10",
+            "%s@%s" % (ssh_user, ssh_host),
+            _REMOTE_SMTP_CMD,
         ]
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-            output = result.stdout.strip()
-            if "[OK]" in output:
+            result = subprocess.run(
+                cmd, input=params, capture_output=True, text=True, timeout=30
+            )
+            output = redact_secrets(result.stdout.strip(), [smtp_pass])
+            err_out = redact_secrets(result.stderr.strip(), [smtp_pass])
+            if result.returncode == 0 and "[OK]" in output:
                 print(
                     "  [MAIL OK] %s <%s> — %d items"
                     % (name, email, len(info["items"]))
@@ -986,10 +1251,10 @@ except Exception as e:
             else:
                 print(
                     "  [MAIL FAIL] %s <%s> — %s"
-                    % (name, email, output or result.stderr.strip())
+                    % (name, email, output or err_out or ("exit code %d" % result.returncode))
                 )
         except Exception as e:
-            print("  [MAIL FAIL] %s <%s> — %s" % (name, email, e))
+            print("  [MAIL FAIL] %s <%s> — %s" % (name, email, redact_secrets(str(e), [smtp_pass])))
 
     return sent, sent_emails
 
@@ -1395,6 +1660,18 @@ def main():
     )
     args = parser.parse_args()
 
+    # ── 凭据预检（fail-closed，仅输出缺失环境变量名）──
+    try:
+        validate_required_credentials(
+            require_ai=(not args.report_only and not args.no_analysis),
+            require_yunxiao=(not args.report_only),
+        )
+    except CredentialConfigError as e:
+        print(str(e), file=sys.stderr)
+        sys.exit(2)
+
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
     # ── report-only 模式 ──
     if args.report_only:
         if not pg_check():
@@ -1444,7 +1721,7 @@ def main():
             full = get_full_work_item(client, item_id)
             raw_desc = full.get("description", "")
         except Exception as e:
-            print("  [%d/%d] %s 获取详情失败: %s" % (i + 1, len(items), sn, e))
+            print("  [%d/%d] %s 获取详情失败: %s" % (i + 1, len(items), sn, redact_secrets(str(e))))
             raw_desc = ""
 
         try:
@@ -1577,7 +1854,7 @@ def main():
                     record_notification(sn, current_hash, "comment")
                     print("  [COMMENT OK] %s" % sn)
                 except Exception as e:
-                    print("  [COMMENT FAIL] %s — %s" % (sn, e))
+                    print("  [COMMENT FAIL] %s — %s" % (sn, redact_secrets(str(e))))
                 time.sleep(0.5)
             print("\n  共发送 %d/%d 条评论" % (commented_count, len(to_comment)))
 
@@ -1609,7 +1886,7 @@ def main():
                 record_notification(sn, "analysis", "comment")
                 print("  [AI COMMENT OK] %s" % sn)
             except Exception as e:
-                print("  [AI COMMENT FAIL] %s — %s" % (sn, e))
+                print("  [AI COMMENT FAIL] %s — %s" % (sn, redact_secrets(str(e))))
             time.sleep(0.5)
 
         if ai_skipped > 0:
