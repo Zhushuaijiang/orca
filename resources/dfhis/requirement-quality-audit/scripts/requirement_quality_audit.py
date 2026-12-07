@@ -93,7 +93,6 @@ EMAIL_MAP = {
     "陆继勇": "lujiyong@df-mic.com",
     "郭宏东": "guohd@df-mic.com",
     "陈体云": "chentiyun@df-mic.com",
-    "杨国栋": "yangguodong@df-mic.com",
     "柯王成": "kewangcheng@df-mic.com",
     "周鹏": "zhoupeng@df-mic.com",
     "龚聪": "gongcong@df-mic.com",
