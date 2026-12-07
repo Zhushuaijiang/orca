@@ -372,8 +372,9 @@ class RequirementQualityAuditSecurityTest(unittest.TestCase):
         self.assertIn("<REDACTED>", out_buf.getvalue())
 
     def test_email_map_excludes_resigned_and_safe_get(self) -> None:
-        self.assertNotIn("杨国栋", self.mod.EMAIL_MAP)
-        self.assertIsNone(self.mod.EMAIL_MAP.get("杨国栋"))
+        for name in ("杨国栋", "陆继勇", "陈洁", "周鹏"):
+            self.assertNotIn(name, self.mod.EMAIL_MAP)
+            self.assertIsNone(self.mod.EMAIL_MAP.get(name))
         self.assertIsNone(self.mod.EMAIL_MAP.get("不存在的提单人"))
         self.assertEqual(self.mod.EMAIL_MAP.get("竺帅江"), "zhushuaijiang@df-mic.com")
 
