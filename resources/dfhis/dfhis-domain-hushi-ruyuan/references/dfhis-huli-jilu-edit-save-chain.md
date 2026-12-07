@@ -1,6 +1,6 @@
 ---
 name: dfhis-huli-jilu-edit-save-chain
-description: DFHIS 病区护士站护理记录单（df-web-zhuyuanhsz / hu-li-ji-lu-dan-table）单元格编辑→同步→保存→回读显示链路口径与陷阱，以及打印链拓扑（DFHIS-33248 调查中已证：handlePrint→$yewugymk.print→df-rui-lang-pdf 双路 Launcher DLL/oss 转发、YBHLJLD、查普文版本号语义、152 /apps/12 旧构建）。用于护理记录单下拉/单选/多选/评分/血压等字段改选后保存还原、editInfo.items 残留旧值、ziFuZhi1/shuZhi1 提交旧值、getEditorOptions 提前将 value/label 对象压成 label、getCellValue 显示语义、jsonValue 清理误删、空串清空后旧数值回填、后端 getProcessedHuLiJlNew 透传与打印证据边界、护理表单特殊字符（°、×）打印/留存电子档乱码等需求或排障；也覆盖 DFHIS-32963 J06 VTE 腿围字段挂点（模板驱动数值字段、单位、保存链复用、双下肢腿围差非阻断提示与阈值参数）。来源 DFHIS-DFHIS-32996（2026-11-02，项目1132 皮肤温度 value '-','+','++' ↔ label 正常/稍低/低）、DFHIS-32963 J06（2026-11-10 只读骨架设计）、DFHIS-33248（2026-11-20 打印乱码调查，未结案）。触发词：护理记录单保存还原、字符下拉改选不生效、NursingRecordTable、getEditorOptions、syncToEditedHuLiJlMapRefactored、updateSimpleValueEditInfo、handleMainJl、editInfoUpdaters、editInfo.items 旧值、optionsRight、SelectEditor、单选直出、VTE 腿围、腿围测量、双下肢腿围差、J06、VTE_腿围差提示阈值_cm、护理表单打印乱码、打印特殊字符、护理记录单打印、handlePrint、getPdfSrc、generatePDFFromChorme、YBHLJLD、查普文版本、teShuZiFu。
+description: DFHIS 病区护士站护理记录单（df-web-zhuyuanhsz / hu-li-ji-lu-dan-table）单元格编辑→同步→保存→回读显示链路口径与陷阱，以及打印链拓扑（DFHIS-33248 调查中已证：handlePrint→$yewugymk.print→df-rui-lang-pdf 双路 Launcher DLL/oss 转发、YBHLJLD、查普文版本号语义、152 /apps/12 旧构建）。用于护理记录单下拉/单选/多选/评分/血压等字段改选后保存还原、editInfo.items 残留旧值、ziFuZhi1/shuZhi1 提交旧值、getEditorOptions 提前将 value/label 对象压成 label、getCellValue 显示语义、jsonValue 清理误删、空串清空后旧数值回填、后端 getProcessedHuLiJlNew 透传与打印证据边界、护理表单特殊字符（°、×）打印/留存电子档乱码等需求或排障；也覆盖 DFHIS-32963 J06 VTE 腿围字段挂点（模板驱动数值字段、单位、保存链复用、双下肢腿围差非阻断提示与阈值参数）。来源 DFHIS-DFHIS-32996（2026-11-02，项目1132 皮肤温度 value '-','+','++' ↔ label 正常/稍低/低）、DFHIS-32963 J06（2026-11-10 只读骨架设计）、DFHIS-33248（2026-11-20 打印乱码调查，未结案）。触发词：护理记录单保存还原、字符下拉改选不生效、NursingRecordTable、getEditorOptions、syncToEditedHuLiJlMapRefactored、updateSimpleValueEditInfo、handleMainJl、editInfoUpdaters、editInfo.items 旧值、optionsRight、SelectEditor、单选直出、VTE 腿围、腿围测量、双下肢腿围差、J06、VTE_腿围差提示阈值_cm、护理表单打印乱码、打印特殊字符、护理记录单打印、handlePrint、getPdfSrc、generatePDFFromChorme、YBHLJLD、查普文版本、teShuZiFu、没有需要保存的数据、只填病情处理无法保存、新增或复制记录跳到已审核记录并误勾选、已审核的数据不能修改、multilineTextareaFields、saveRowEdit、addNewRow、handleCopyRow、getDisplayRowIndexByKey。
 ---
 
 # 护理记录单编辑保存/显示链路
@@ -88,6 +88,69 @@ DFHIS-33248 的 152 浏览器样例四点正文一致，证据见工单归档 `C
 - 若 `totalRows` 大于首页行数，沿用同一查询参数取齐后续页，合并后再交给表格排序；不必为单一弹窗改变后端共享升序或新增 API 契约。验证须断言所有唯一 pageIndex 到齐、合并行数等于 totalRows，再做默认降序/升序/恢复降序。
 - 来源与证据：DFHIS-33293 当前代码、152 真实 API 和最终 dist。实测 3811 条分 4 页，初版仅 999 条且最新只到 2025-09；取齐后 2026-11-20 的全局最新记录置顶。真实组件红绿测试见该单 `tests/unit/liShiBingLiSorting.spec.js`，运行证据见其 `evidence/ui/result.json`。
 - 截图只截表格并按非时间列遮蔽；弹窗区域截图可能把底层其他患者警示弹窗一起拍入，不能据此认定已脱敏。
+
+## 「没有需要保存的数据」与新增/复制后跳到已审核记录（DFHIS-33433，已交付、页面待验）
+
+来源：DFHIS-33433（2026-12-04，广丰区人民医院，现场版本 df-web-zhuyuanhsz 15.3 线的 SP20 分支）。下述行号为 SP20 基线 `5d499e9bf`，会漂移，按函数名定位。三条根因都有修复前红测证据（真实 SFC/JS 方法提取后在 Node vm 沙箱执行）。
+
+**交付状态（2026-12-04 回填）**：`df-web-zhuyuanhsz` 分支 `feature-DFHIS-33433`，提交 `718bf1d646ebc4a340dad219ceda058e829f56f2`（基于 `release_2.15.3_SP20_261013 @ 5d499e9bf`）。his-deliver 分两段（`save-condition`、`add-row-focus`），两段都过了 risk、R1、R2。依据是工单目录 `delivery-comment.txt` 与两段 `delivery.json`；推送与云效回写回执未见、未独立回读，**页面运行态未验证**（`runtime_ui: not_verified`），不要当作已在现场生效引用。
+
+- **最终改法**：`index.vue#saveRowEdit` 放行「主表 `bingQingJlNr` 去空白后非空（保留字符串 `'0'`）」或「有审核参数」的记录，纯空白新增行仍拦截；`analyzeFieldValue`、`handleMainJl` 把未显式声明数值类型（`shuJuLx` 为 1/2）的 12/13/16 多行文本控件归入字符串类型。`NursingRecordTable.vue#syncToEditedHuLiJlMapRefactored` 保留多行缓存清理与 displayRows 刷新后不再提前 return，继续创建、更新 editInfo（非数值型 12/13/16 写 `ziFuZhi1`、清 `shuZhi1`，清空时两者都置 null），并新增 `getDisplayRowIndexByKey(recordKey)` 按主键找主行（`subRowIndex === 0`）的显示索引。`mixins/tableColumns.js` 的 `addNewRow`、`handleCopyRow` 删除无参 `getRecordSubRowCount` 近似累加，统一按 `newRow.huLiJlId` 精确解析显示索引；300ms 延迟后二次解析，索引变了重新滚动，找不到新行就取消编辑，不拿旧索引去 `startEdit`。
+- **单测**：`tests/unit/nursingRecordConditionSave.spec.js`（5 例，执行真实 `saveRowEdit`→`handleMainJl` 与多行文本同步链）与 `tests/unit/nursingRecordAddRowFocus.spec.js`（15 例，真实执行 `addNewRow` 和 `handleCopyRow`：29 个显示行定位到索引 29、不命中索引 19 的已审核记录、延迟期间新行移到索引 31 时重新定位、新行消失时取消）。连同既有 4 个护理记录单套件共 6 套件 114/114，ESLint 与生产构建通过。
+- **评审返工点**（his-deliver dispatch 12 判 `fix`）：首版候选的检查全部 exit 0，但「动态多行文本保存链」「复制行延迟聚焦」两条验收关键路径是用源码文本检查代替真实行为验证的，被打回；修订后聚焦套件改为真实执行两条入口。错误做法：检查以源码文本匹配代替行为验证，exit 0 就当通过。正确做法：验收条目写明「执行真实方法链（禁止用字符串 grep 替代）」，textarea 保存链与新增、复制两条聚焦路径都真实执行。
+- **兼容与边界**：`718bf1d6` 在 `release_2.15.3_SP20_261013`、`release_2.15.3_250515`、`RC_2.16.1_250514` 均可无冲突 cherry-pick（只读核验，未推送共享发版线）；无后端、数据变更。
+- **发版后页面待验**（危重症护理记录单表二）：新增行只填病情处理（纯数字、中文各一次）能保存并刷新回显；多行病情展开时对末条记录点行内「新增」「复制」，滚动并聚焦到末尾新行，不再跳到前面的已审核记录并勾选。
+
+1. **只填主表病情处理就被丢弃**。`index.vue` 的 `handleMainJl`（~5625）已放行「`huLiJlMxList` 为空但 `bingQingJlNr` 非空」的主记录，但上游 `saveRowEdit`（~4843）仍硬判 `huLiJlMxList && huLiJlMxList.length`，把这类记录先丢掉，最后落到「没有需要保存的数据」。错误做法：只看 `handleMainJl` 的放行条件就断定支持。正确做法：保存过滤链从 `saveRowEdit` 往下逐个核；仅空白字符串的行仍应提示且不发请求。后端 `HuLiJlServiceImpl.processHuLiJlNew/Update` 支持空明细主记录保存，这类问题不需要改后端。
+2. **动态多行文本框列不生成 editInfo**。`NursingRecordTable.vue` 的 `syncToEditedHuLiJlMapRefactored`（~3249-3258）对 `multilineTextareaFields`（`xiangMuKjLx` 为 12/13/16 且非 `bingQingJlNr` 的动态多行文本列）提前 return，既不创建也不更新 editInfo（其后的 1137 分支因此成了死代码），`handleMainJl` 拿不到明细。按工单 CONTINUITY 的记录，这个提前 return 来自提交 `7660e3f19`（DFHIS-28583），未独立核对。同一链上 `analyzeFieldValue`（index.vue ~4895）与 `handleMainJl`（~5264）的 `isStringType` 没覆盖 `xiangMuKjLx` 12/13/16：缺 `shuJuLx` 时纯数字输入会被当成数值字段写进数值位。正确做法：多行文本列按字符串写 `ziFuZhi1`、`shuZhi1` 置 null，清空时两者都置 null。
+3. **点新增或复制后跳到前面的已审核记录并勾选**。`mixins/tableColumns.js` 的 `addNewRow`（~491-516）与 `handleCopyRow`（~360-385）用无参 `getRecordSubRowCount(record)` 估算新行的显示行号，缺多行展开相关参数，结果偏小（19 条记录展开成 29 个显示行时算出 19，应为 29）；这个偏小的索引被传给 `scrollToRow` 和延迟后的 `startEdit`，`startEdit` 于是取到前面的已审核记录，先 `selectedRows = [record]` 再弹「已审核的数据不能修改」。勾选本身是既有的选中/取消审核语义，不是根因。正确做法：按 `newRow.huLiJlId` 从表格实例精确解析主行显示索引（`getDisplayRowIndexByKey`），解析不到就不触发 `startEdit`，延迟后索引变了要重新滚动聚焦。红测要用「多条已审核记录 + 多行展开」的夹具，行数少时两种算法结果相同，测不出来。
+
+## 已审核/已CA签名禁删、取消审核三级权限、顶部删除按钮权限（DFHIS-33448，双仓已推送；152 实测返工 3 项已追加提交并入 16.1 RC 线，云效未回写）
+
+**场景**：新版护理记录单（`df-web-zhuyuanhsz` 的 `hu-li-ji-lu-dan-table/index.vue`、`mixins/tableColumns.js`、`NursingRecordTable.vue`；后端 `df-mic-bingliku` 的 `HuLiJlServiceImpl`），广丰区人民医院 SP20 线（`release_2.15.3_SP20_261013`）。护士全选后点顶部删除误删整单，已审核记录可被任何人撤销审核。前序单 DFHIS-33447 流水线在途时，产品正式建单 DFHIS-33448（来源 ORIGIN-11870）补了 3 项修改要求：顶部删除做成按钮权限（默认显示、提交之后不显示）、已审核/已CA签名记录禁删、新增三级权限【护理病历_允许取消审核他人审核的护理记录】。
+
+**口径**（依据工单目录 `L2_PRE_GATE_PLAN.md` 的源码锚点与门下省放行校准，评审未独立回源核对）：
+
+- 禁删判定前后端同口径：`shenHeBz == 1`（已审核）或 `qianMingRenId` 非空（已 CA 签名；`saveHuLiJlCaQianMing` 写入签名三字段，撤销签名置 null）。后端 `batchZuoFeiHlJl` 与 `saveHuLiJl`/`saveHuLiJlNew` 的 `DTOState.Delete` 分支先回查未作废记录，命中任一条整批抛业务异常回滚，不静默部分删除；`handleCopyRow` 复制行清空审核/签名 7 个字段，避免草稿行被锁。
+- 取消审核三级权限：`df_zhushuju.gy_quanxian` 幂等新增一行（`gongnengid='*'`、`quanxianjb=3`），该表直查库、不涉及参数 Redis 缓存。`df-mic-bingliku` 已依赖 `mic-gy-jichufw-api` 且 Feign 扫描已覆盖 `QuanXianGlApi`，不需要新依赖。操作人以请求头当前用户号为准（请求体里的审核人可伪造）；全部本人审核直接放行不调权限接口，涉及他人或审核人为空才调；返回非 `"1"`、调用异常、Bean 为空一律按无权限处理。
+- 按钮权限「默认显示、提交之后不显示」：顶部两处删除改 `<df-permit-button :default-permit="true" permit-key="护理记录单-删除">`。未提交时 `anNiuList` 里没有该 key，按默认放行显示；管理员在「按钮权限」点提交后，主应用写 `df_zhushuju.gy_zujian`（默认 `quanXianBz=0`），按钮隐藏，直到按角色授权。行内单行删除不接按钮权限，只受禁删保护。
+
+**错误做法**：只在按钮上加 `disabled`；拿请求体里的审核人判权限；为让按钮权限生效预插 `gy_zujian` SQL（老医院升级后会默认隐藏）；用 `!==` 比较 `shenHeBz`（实库 `hl_hulijl.shenhebz` 可为 null，`null !== 0` 为真，会把未审核行混进取消审核列表）；放行空 `huLiJlIds`（空数组会被当成整单模式，误撤全单）；沿用默认 999 分页查大单；`.catch` 里再弹通用失败提示（`df-utils/request.js` 已弹后端业务错误）；行内删草稿后不清勾选态。
+
+**正确做法**：前端禁用加点击拦截、后端回查快速失败、权限判断失败即拒绝，三层同口径；筛选已审核用 `!item.isAdd && Number(item.shenHeBz) === 1`；显式空数组拒绝，整单模式必须带单据与患者范围；改不分页查询；权限未加载完先等待再判断，用户号为空直接按无权限。
+
+**口径来源**：下面的 L2 方案锚点与门下省放行校准由评审转述；后端实现另有 Kimi R2 回执逐项确认，前端实现未逐条回述。评审未独立回源核对候选代码。门下省 L2 前置把关已于 2026-12-06 准予放行。
+
+**评审返工点**（his-deliver 各段 Kimi K3.1 Pro 两轮回执，工单目录 `his-deliver/stages/<段>/dispatch/<序号>/result.json`）：
+
+- **后端 R1 判 `fix`：生产逻辑无偏差，输在必需用例缺失**。`backend-unit` 已 exit 0，但验收点名的完整正反例矩阵缺两类：普通记录与单独 CA 签名记录混删须整批拒绝、`saveHuLiJlNew` 对 null/空白/重复 ID 的清洗去重。补齐后 R1/R2 `pass`。R2 回执确认的后端实现：`batchZuoFeiHlJl` 查库前先拒 null/空/纯空白 ID，带范围条件做不分页查询，任何作废之前整批校验已审核与已 CA 签名；两个保存入口只有 `Delete` 分支回查拦截，纯 `Update` 不触发守卫；`shenHe` 显式空数组拒绝、整单必须带范围，请求头操作人优先于请求体，本人撤审不发权限 RPC，他人或空审核人仅在权限接口 trim 后返回 `"1"` 时放行；两个方法带 `@Transactional(rollbackFor = Exception.class)`。风险用例：请求头是 U2、请求体 `shenHeRen` 伪造成原审核人 U1、U2 无三级权限，须整批拒绝且不调用 `saveAll`，只有请求头用户号为空白才回退请求体。验收写了完整矩阵而只交付其中一部分，同样算未满足（通用写法见 `his-deliver`「评审返工的两类高频写法」）。
+- **frontend-page R1 判 `fix`：草稿删除没按身份收敛**。错误做法：对 `isAdd` 行无条件放行、按共享的空 `huLiJlId` 归并，跨页残留的草稿会被一并删掉。正确做法：先校验草稿属于当前页，再按目标草稿身份本地删除；纯草稿不调 `batchZuoFeiHlJl`，混合删除只在后端成功后删草稿、清选态，失败不提前删草稿、不重复弹窗。
+- **末页删空回退（frontend-table `risk` 回执）**：末页删掉该页唯一一条已保存记录后，`getTableData` 可能返回空 list 而 `totalRows > 0`。回退上一页的递归调用必须 `return await this.getTableData(1)` 早返回，否则旧调用会继续置空数据源或插空行，盖掉递归结果；仅整单确实无数据时才清空并复位到第 1 页。**实测纠正（2026-12-07，用例 #7）**：后端 `HuLiJlServiceImpl.getProcessedHuLiJlNew` 末页为空时直接返回 `null`，不是「空 list 且 `totalRows > 0`」；按回执假设写的 `res && Number(res.totalRows) > 0` 判断走不进回退分支，页面直接清空并停在第 1 页空白。见本节末「实测返工」。
+- **门下校准两点**：`editedHuLiJlMap` 是普通对象不是 `Map`，删草稿后要同步 `delete this.editedHuLiJlMap[id]`（兼容 `Map.delete`），否则留脏键；删后重排 `performanceTable.dataList` 的 `rowIndex` 并调 `$forceUpdate()`。
+- **前端查三级权限用现成接口**：`src/apis/gy-jichufw/index.js` 里注释为「判断有无三级权限（数据库中不存在时自动创建，并返回“0”）」的函数，入参 `dangQianYhId/yongHuId/quanXianId`，权限名传【护理病历_允许取消审核他人审核的护理记录】。用户号为空直接按无权限、不发请求；返回 `'1'` 或 `1` 才算有权限，其余（含 `'0'`、调用异常）一律 false。源码注释称不存在时会自动创建记录，未回源核对。
+- **既有单测是硬约束**：`tests/unit/nursingRecordSelection.spec.js`（DFHIS-32997，8 条）用 `vm.runInNewContext` 把 `index.vue` 的 `handleBatchDelete`、`shenHeReq` 单独抽出来执行，上下文只注入 `selection/userInfo/isEditingTip/huLiDjId/bingRenZyId/jiuZhenId/getChuLiQuanXian/$confirm/$message/$emit/getTableData` 等，不传 `tableData`、`clearTableSelection`、`editedHuLiJlMap`、`$refs`。错误做法：在这两个方法里调用模块级辅助函数，或直接访问未注入的实例成员（未注入的标识符在新上下文里不存在，直接抛错）；为了让旧用例变绿去改旧用例。正确做法：判断逻辑内联，`typeof this.clearTableSelection === 'function'`、`Array.isArray(this.tableData)` 等逐项守卫；新用例另起 `nursingRecordPageGuard.spec.js`、`nursingRecordTableGuard.spec.js`，并保持旧文件 8/8。
+
+**返工点：双审全过之后，全仓终审仍兜出 3 项（与本节门下校准点是同一处）**：
+
+- ①`editedHuLiJlMap` 是普通对象，候选却当 Map 无条件调 `.delete()`，会抛 `TypeError`、草稿键残留并中断后续清理——须按类型分支（Map 用 `.delete(key)`，普通对象用 `delete obj[key]`），只删目标草稿键。②本地删草稿后 `dataList` 的 `rowIndex` 要从 1 连续重排并 `$forceUpdate()`，否则表格行号错位、重绘不触发。③注释里不得残留内部评审代号。
+- **错误做法**：把「校准点已写进派发验收／已派发」当成「候选已修」。**正确做法**：终审前拿候选 diff 对每条校准点逐项核销；用真实执行 `handleBatchDelete` 的用例（纯草稿本地删、混合删后端成功）断言目标键删除、非目标键保留、`rowIndex` 重排与 `$forceUpdate` 调用；漏项就开增量段（`frontend-page-fix`）回走 `his-deliver`，不手改。
+
+**候选与验证状态（2026-12-07 首次推送时点，回读工单 `CONTINUITY.md`；双仓已推送、云效未回写。前端其后的实测返工见下一小节）**：
+
+- 四段全部 `stage=ready`：backend、frontend-table R1/R2 `pass`（backend 首轮 `fix` 为缺两类必需用例，补齐后过；frontend-table 首审即过）；frontend-page R1 `fix`（无 ID 跨页草稿反例）后 R1/R2 `pass`；终审兜出的 3 项由增量段 `frontend-page-fix` 闭环（head `a3669b61`，`glm-5.4` + `k3.1-pro` risk/R1/R2 `pass`，2 个套件 64 条测试通过、ESLint 退出 0）。
+- 已推送并远端回读：`df-mic-bingliku` `feature-DFHIS-33448` = `4d5507d7d`（基线 `839661cc`，43/43 绿测）；`df-web-zhuyuanhsz` `feature-DFHIS-33448` = `3a9efa880`（基线 `65440defd`，Jest 3 套件 84/84、ESLint 0 error、生产构建通过）；SP20／15.3／16.1 只读 cherry-pick 均无冲突；`sql/DFHIS-33448.sql` 已过 `check_data_change.py`（退出码 0）。
+- 云效评论、字段、流转均未做：按三省六部门禁，推完即暂停并唤醒中书送门下省 L2 终审，收到「准予放行」后才回写与交接。
+- 真实页面未验，发版后待验：多页单在末页全选点顶部删除只删当前页；已审核/已 CA 签名行的顶部与行内删除置灰且点击被拦；无三级权限的护士不能撤销他人审核、本人审核可撤；按钮权限未提交时顶部删除默认显示。
+- DFHIS-33447 已止损（零推送、零回写），不再单独交付。
+
+**实测返工（2026-12-07，152 实测用例 #7、#8 异常＋删已保存记录清草稿，云效评论 `24821220`；前端追加提交 `e8b558b0f`，父提交 `3a9efa880`，已过门下省 L1 独立快审 `item:120`）**。双审全过、三线只读 cherry-pick 干净，真实页面仍测出 3 处前端状态边界：
+
+- **复制已审核/CA 签名行须深拷贝并重置审核/签名态，防污染原行 `shenHeBz`**（`mixins/tableColumns.js#initCopyRowEditInfo`）：原实现先调 `ensureEdit(oldRow, '1137')`，把原行写入 `editedHuLiJlMap` 后未清理；保存时原已审核行被一并打包提交，`shenHeBz` 覆写成 `0`。正确做法：① 复制前用 `Object.prototype.hasOwnProperty.call(this.editedHuLiJlMap, oldRow.huLiJlId)` 记录 `hadOldEditState`；② 新行 `originalValues` 对 `oldRow` 执行 `cloneDeep` 并显式重置全部 7 个审核/CA 字段（`shenHeBz: 0`、`shenHeRen/shenHeRenXm/shenHeSj: null`、`qianMingRenId/qianMingRenXm/qianMingSj: null`）；③ `ensureEdit` 拷贝明细后，若 `!hadOldEditState` 则用 `this.$delete(this.editedHuLiJlMap, oldRow.huLiJlId)`（回退 `delete`）清理临时条目（注：若 `hadOldEditState === true`，存量 `handleMainJl` 重置 `shenHeBz: 0` 为既有历史口径；后续迭代可顺手为 `$delete` 补 `try/finally`）。
+- **末页删空后端返 `null` 须自动回退上一页**（`mixins/tableColumns.js#getTableData`，对应后端 `HuLiJlServiceImpl.getProcessedHuLiJlNew` 空页直接 `return null`）：新增 `hasKnownTotalZero`（仅当 `res && res.totalRows !== undefined && res.totalRows !== null && Number(res.totalRows) === 0` 为真）区分显式空单与 `null`；当 `this.pageInfo.pageIndex > 1 && showLastPage !== 1 && !hasKnownTotalZero` 时递减 `pageIndex` 并早返回 `await this.getTableData(1, ...)` 拉取最新末页，整单删空二次回调因 `showLastPage === 1` 终止递归并复位第 1 页，不死循环。
+- **删除已保存行不得误清未保存草稿**（`index.vue#handleBatchDelete`、`mixins/tableColumns.js` 行内删除与 `getTableData`）：两处 `batchZuoFeiHlJl` 成功回调统一改调 `getTableData(undefined, { preserveDrafts: true })`（行内删除先 `clearTableSelection()` 并 `$delete` 清理被删已保存行的 `editedHuLiJlMap` 键）。`getTableData` 清空 `editedHuLiJlMap` 前先快照当前 `row.isAdd` 草稿及其编辑态，末页回退递归时透传 `preservedDrafts` / `preservedEditedMap`，刷新后与后端返回数据合并传入 `setDataSource`，经 `$set` 恢复草稿编辑态，且存在保留草稿时不再额外 `addNewRow()`。
+- **验证与去向**：`item:120` 门下省独立隔离复测通过——Jest 3 套件 89/89（新增 5 条回归用例覆盖全部 3 项边界，基于 `@babel/parser` AST 提取真实生产方法执行）、ESLint 新增行 0 error；SP20 只读 `merge-tree` 0 冲突。增量已 `cherry-pick -x` 入 `RC_2.16.1_250514`（`cac2d0a56`）；SP20 补合发版后须对 3 场景（复制已审核行保存、第 2 页删空回退、删已保存行保留未删草稿）做现场实机复验。
+- **流水线卡死处置**：增量段 `frontend-live-fix` 的 `glm-5.4` 思考 663 秒（约 18 万字）没出正文而卡住，经用户明确授权后改在隔离工作树直收并追加提交。这是单次授权，不是绕开 `his-deliver` 双审的常规路径；再遇到先报卡点，由用户裁决。
+- **教训**：评审回执里「可能是某种返回」的假设，交付前要拿后端真实返回和页面草稿态各做一条反例；页面未验的「已推送」不等于「已修好」。
 
 ## 关联技能
 

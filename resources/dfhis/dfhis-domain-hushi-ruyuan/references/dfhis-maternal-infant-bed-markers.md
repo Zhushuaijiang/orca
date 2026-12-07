@@ -1,11 +1,11 @@
 ---
 name: dfhis-maternal-infant-bed-markers
-description: 处理 DFHIS/HIS 住院床位可视化看板、病区护士站床位牌或在院病人列表的产妇/新生儿标识、母婴关系、多胎性别图标、标识配置位置及底部筛选人数时使用。覆盖 gy_chuangweipaibs 配置与 BiaoShiLxEnum 枚举缺口、zy_yingerxx 批量查询与取消住院数据边界、独立婴儿床卡识别、逐婴性别的 DTO/契约归属（agg 本地扩字段免改 df-his-api）与 jiSuanFs 底部统计口径；来源 2026-11-02 静态取证 + 2026-11-03 DFHIS-33001 口径核实（代码+152 只读库）。
+description: 处理 DFHIS/HIS 住院床位可视化看板、病区护士站床位牌或在院病人列表的产妇/新生儿标识、母婴关系、多胎性别图标，以及病人标注（BiaoShiLxEnum=5，跌倒/压疮等自定义标签）在卡片、列表或底部筛选缺失时使用。覆盖 gy_chuangweipaibs 配置、jiSuanFs 统计、NURSE 链路病人信息补齐时序、bingRenId/shenFenZh 双键标签并集、groupingBy 空键 NPE 与 biaoQianId 管道符空片段；来源 DFHIS-33001、DFHIS-33452。
 ---
 
-# 住院床位牌的母婴标识与筛选口径
+# 住院床位牌的母婴标识、病人标注与筛选口径
 
-**证据等级**：2026-11-02 需求归档截图与代码静态核对；2026-11-03 完成 DFHIS-33001 口径核实（df-web-zhuyuanhsz/ysz 两前端 + df-agg-chuangweigl/df-his-api 代码 + 152 只读库字典与样本），5 个拍板问题已发云效进展评论 id=24032306。仍 blocked：无业务裁决、未编码、未运行验收，类型 14 未上线。以下「现状」可作排查入口，不能当作业务规则已定。
+**证据等级**：2026-11-02 需求归档截图与代码静态核对；2026-11-03 完成 DFHIS-33001 口径核实（df-web-zhuyuanhsz/ysz 两前端 + df-agg-chuangweigl/df-his-api 代码 + 152 只读库字典与样本），5 个拍板问题已发云效进展评论 id=24032306。DFHIS-33001 仍 blocked：无业务裁决、未编码、未运行验收，类型 14 未上线；下文母婴类型 14 的「现状」可作排查入口，不能当作业务规则已定。DFHIS-33452 为另一独立已交付案例，证据与边界单列。
 
 ## 页面和配置
 
@@ -13,6 +13,15 @@ description: 处理 DFHIS/HIS 住院床位可视化看板、病区护士站床�
 - **场景**：新标识同时要进床位卡、在院病人列表、底部筛选。**错误做法**：只用“显示位置 2”就预期底部筛选出现。**正确做法**：先核 `ChuangWeiPai/utils/funcs.js` 的 `groupChuangWeiPaiBs`：位置 1 → `showInCard` + `filter`，位置 2 → 仅 `showInCard`，位置 3 → 仅 `filter`；床卡和列表都取 `showInCard`（`children/Main.vue`），底部筛选取 `filter`。本次需求示例 SQL 的位置 2 只能覆盖卡/列表，筛选还需要位置 1 或 3 的配置/方案裁决。
 - **场景**：产妇多胎逐婴展示，同时筛选区显示人数。**错误做法**：把婴儿图标个数累加成人数或直接沿用按条计数，或在写"一个产妇算1"时另做前端去重。**正确做法**：区分"展示几个婴儿"和"匹配几名产妇"；现有 `children/Main.vue` 的 `bsNumbers` 对计算方式 `jiSuanFs='1'` 按匹配病人行累加 1，`'2'` 按该行 `shuLiang` 累加；床位行 SQL 本身按病人一行（婴儿不单独产生床位行），所以 `jiSuanFs='1'` 下"一个产妇算1"由数据模型天然满足，无需额外去重。验收双胎一名产妇时须分别核逐婴图标和按产妇计 1 的筛选口径。独立婴儿床卡的自身标识与产妇床卡的逐婴标识是两个展示对象，先对照父子需求分别验收。
 - **场景**：以为把类型 14 种子 SQL 插进 gy_chuangweipaibs 就能亮标。**错误做法**：只发种子行就等效果、或预设枚举有 else 兜底。**正确做法**：前端 `BiaoShiLxEnum` 现只有 1/2/3/4/5/9/10/11/13，**无 14 分支也无 else 兜底**——只插种子行不显示也不报错；上线必须前端枚举/渲染加 14 + 种子行配套（种子行截至 2026-11-03 未插入已核环境）。配置表在 152 只读通道位于 `df_zhushuju` schema（`df_jichusj` 无此表）。
+
+## 病人标注（类型 5）：护士站缺失、双键标签与空键（DFHIS-33452，已交付）
+
+- **场景**：同一患者、同一床位牌配置下，医生站能显示跌倒/压疮等自定义病人标签，护士站卡片和列表不显示，底部过滤仍出现该标识但统计为 0。**错误做法**：先改前端样式、另增护士站配置或重发标签种子。**正确做法**：两端共用 `POST /agg-zhuyuancwgl/ZhuYuanCwGl/getListChuangWeiPaiWeb`，前端共用 `ChuangWeiPai` 渲染与过滤，均按后端 `biaoShiXxList.isFuHeTj === '1'` 展示；底部已出现「0 人」说明配置和前端入口已通，应沿 `ZhuYuanChuWeiSupport.populateChuangWeiPai` 对比两端 DTO 的来源和填充时序。
+- **根因与修复时序**：DOCTOR 分支由 `bingRenXxList` 转换成床卡 DTO，已带 `bingRenId/shenFenZh`；NURSE 与入院准备中心分支由 `DTO_GY_ChuangWei` 转换，初始只有 `bingRenZyId`，要靠 `populatePatientDetails` 拷贝患者信息。**错误做法**：在 `populatePatientDetails` 之前把 `cwp.getBingRenId()/getShenFenZh()` 存入局部变量再做标签匹配。**正确做法**：先执行患者信息补齐，再从当前 `cwp` 读取两个键；历史提交 `a544e43b`（DFHIS-29627）注释掉 `populateBingRenXx` 后，这个错序会使 `BINGRENBIAOQIAN(5)` 在 NURSE 链路一直拿 null 查标签。
+- **双键匹配语义**：同一患者的不同标签可能分别挂在 `bingRenId` 与 `shenFenZh` 下。**错误做法**：`if (bingRenSfXxes) ... else if (bingRenSfXxes2) ...`，第一路有任意其他标签就跳过第二路，漏掉目标标签。**正确做法**：合并两路命中的所有有效非空 `biaoQian` 后，再判断配置 `biaoQianId`；配置按 `\|` 拆分时忽略空白片段，未命中也显式返回 `isFuHeTj="0"`，不能留下 null，也不能让空片段匹配空标签。
+- **集合边界**：`Collectors.groupingBy` 遇 null key 会抛 NPE，新生儿/无身份证患者的标签记录可能缺 `shenFenZh`，也可能缺 `bingRenId`。**错误做法**：在每张床位循环内直接对 `bingRenSfXxList` 做两次 `groupingBy`。**正确做法**：在床位循环外一次性构建两个索引，容忍列表本身为 null，并过滤 null 元素与空白键；这同时消除整病区查询被一条空键记录打断和重复分组。
+- **最小回归矩阵**：NURSE 输入只含 `bingRenZyId`；DOCTOR 预含双键；目标标签只在 `shenFenZh` 路；两路各挂不同标签；单值/多值/仅管道符/首尾空片段；空键记录与空集合；未命中显式为 0；空床仍只有 `KONGCHUANG`。测试应执行真实 `populateChuangWeiPai`，不能只测新抽出的字符串 helper。
+- **交付证据与边界**：`df-agg-chuangweigl` `feature-DFHIS-33452` 最终提交 `795808f74ac96dc2ef3ee42424e2857bb68a2d41`，只改服务端 `ZhuYuanChuWeiSupport` 与其测试；工单记录为全模块 46/46、`ZhuYuanChuWeiSupportTest` 16/16，两轮独立评审通过，无前端、SQL 或共享契约改动。本次技能评审依据工单 `CONTINUITY.md`、交付说明和提交日志，未复跑测试；测试/现场部署后的护士站卡片、列表与过滤人数仍待页面复验。
 
 ## 契约与 DTO 归属
 

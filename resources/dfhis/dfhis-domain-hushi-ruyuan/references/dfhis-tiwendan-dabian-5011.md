@@ -63,7 +63,7 @@ description: 修改、排障或评审 DFHIS 体温单大便项目（shuJuXmId=50
 ## 4. 单元测试与验证口径
 
 - **图表渲染端到端单测配方**（`tests/unit/daBianOtherDisplay.spec.js` 实证）：在 Jest（jsdom）中用 `new DOMParser().parseFromString(xmlStr, 'application/xml').documentElement` 实例化 `new List({ node, data })`，注入 `horizontalAxis` / `horizontalStep` 与收集 `opts.text` 的 mock `painter.drawRect`，调用 `listItem.buildHorizontalList(painter)` 同时验证默认回落与 XML `<Case>` 覆盖。
-- **运行命令**（Node `v18.20.8` + `NODE_OPTIONS=--openssl-legacy-provider`）：
+- **运行命令**（Node 18 LTS + `NODE_OPTIONS=--openssl-legacy-provider`）：
   `./node_modules/.bin/jest tests/unit/daBianOtherDisplay.spec.js tests/unit/chartPointCharColor.spec.js tests/unit/vitalSignChartPainter.spec.js`
 - **证据等级边界**：本技能口径来源于 `DFHIS-33323`（韩城矿物医院，`df-web-zhuyuanhsz` 分支 `feature-DFHIS-33323` 提交 `d3c6ee023`），已完成单测（3 suites / 24 tests）与生产构建；截至 2026-11-27 09:30 **尚待测试环境发布后走真实页面验收**，若现场复测出现异常须同步修订本技能。
 

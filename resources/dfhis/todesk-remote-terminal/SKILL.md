@@ -1,9 +1,9 @@
 ---
 name: todesk-remote-terminal
-description: 跨平台（macOS + Windows）通过已连接的 ToDesk 远程终端安全、极速操作任意医院现场 Windows PowerShell，支持 macOS `cua-driver` 后台零鼠标零焦点模式（支持 2~3 终端真并行，两级锁 `window_lock(wid)` → `desktop_ops_lock`）、无损双向剪贴板回传（含 macOS 可选 QRUN 快捷按钮绕过键盘拦截）与原生 OS OCR 自动降级兜底。内置零依赖本机 stdio MCP 服务 `his-remote-ops`（Orca 启动自动注册，多线程并发，提供 `todesk_status`、`todesk_loki_query`、`todesk_pg_readonly`、`todesk_nacos_get`、`todesk_skywalking_query`、`todesk_fetch_file`、`todesk_exec_powershell`、`todesk_cleanup` 8 个高层工具）与命令行兜底脚本。适用于东昉医疗医院现场无 SSH/k8s/VPN 直连、仅提供 ToDesk 远控终端与 `<医院环境信息>.md` 时拉取 Loki/Nacos/SkyWalking 8.x、无 psql 环境只读查 PostgreSQL（Python 3 → Node.js 双运行时兜底）、无损拉取小文件或安全执行自定义 PowerShell。触发词：ToDesk、todesk、操作 todesk、远程桌面终端、远控终端、现场终端取证、远程 PowerShell、his-remote-ops、QRUN、SkyWalking、todesk_fetch_file、cua_background。
+description: 跨平台（macOS + Windows）通过已连接的 ToDesk 远程终端安全、极速操作任意医院现场 Windows PowerShell。跨平台静默口径严格区分：macOS 支持 `cua-driver` 后台零鼠标零焦点真静默模式（支持 2~3 终端真并行，两级锁 `window_lock(wid)` → `desktop_ops_lock`）；Windows 端目前统一回退前台短暂借用+自动还原模式（暂未实现全程 0 抢焦点真静默）。支持无损双向剪贴板回传（含 macOS 可选 QRUN 快捷按钮绕过键盘拦截）与原生 OS OCR 自动降级兜底；内置零依赖本机 stdio MCP 服务 `his-remote-ops`（Orca 启动自动注册，多线程并发，提供 `todesk_status`、`todesk_loki_query`、`todesk_pg_readonly`、`todesk_nacos_get`、`todesk_skywalking_query`、`todesk_fetch_file`、`todesk_exec_powershell`、`todesk_cleanup` 8 个高层工具）与命令行兜底脚本。适用于东昉医疗医院现场无 SSH/k8s/VPN 直连、仅提供 ToDesk 远控终端与 `<医院环境信息>.md` 时拉取 Loki/Nacos/SkyWalking 8.x、无 psql 环境只读查 PostgreSQL（Python 3 → Node.js 双运行时兜底）、无损拉取小文件、安全执行自定义 PowerShell，以及排查 WorkBuddy/Qoder 等外部客户端未走 MCP 自写脚本抢焦点问题。触发词：ToDesk、todesk、操作 todesk、远程桌面终端、远控终端、现场终端取证、远程 PowerShell、his-remote-ops、QRUN、SkyWalking、todesk_fetch_file、cua_background、抢焦点、后台静默、WorkBuddy、td_cmd.py。
 ---
 
-# ToDesk 远程终端通用操作指南（macOS 后台无感真并行 + 双通道无损回传 + 跨平台 MCP 首选）
+# ToDesk 远程终端通用操作指南（macOS 后台真静默并行 + Windows 前台自动还原 + 跨平台 MCP 首选）
 
 当东昉医疗医院现场无 SSH、kubectl 或数据库直连，仅提供本机桌面上已打开的 **ToDesk「远程终端」** 与一份 **`<医院环境信息>.md`** 时，**严禁在远程桌面里点图形界面或手敲长命令**。
 
@@ -11,7 +11,7 @@ description: 跨平台（macOS + Windows）通过已连接的 ToDesk 远程终�
 
 ## 1. 首选方式：直接调用本机 `his-remote-ops` MCP 工具（零脚本、文本直出）
 
-Orca 启动时已自动将 `his-remote-ops` MCP 注册到所有智能体（零第三方依赖、单进程多线程并发；macOS 上在 `cua-driver` 就绪时默认走 **0 鼠标 / 0 焦点后台模式** 并支持 **2~3 个远程终端窗真并行**；同时支持 **200 KB 无损双向剪贴板回传** 与 **macOS Apple Vision / Windows WinRT 原生 OCR**；医院密码全程锁在本机内存、永不进入 `cua-driver` RPC 且所有输出自动脱敏；前台模式下自动还原鼠标坐标、前台应用与原剪贴板）。
+Orca 启动时已自动将 `his-remote-ops` MCP 注册到所有智能体（零第三方依赖、单进程多线程并发；**macOS** 在 `cua-driver` 就绪时默认走 **0 鼠标 / 0 焦点真静默后台模式** 并支持 **2~3 个远程终端窗真并行**，**Windows** 目前 `backend="auto"` 统一回退**前台短暂借用 + 自动还原模式**、暂未实现全程 0 抢焦点真静默；同时支持 **200 KB 无损双向剪贴板回传** 与 **macOS Apple Vision / Windows WinRT 原生 OCR**；医院密码全程锁在本机内存、永不进入 `cua-driver` RPC 且所有输出自动脱敏；前台模式下自动还原鼠标坐标、前台应用与原剪贴板）。
 
 所有 8 个 MCP 工具均支持可选公共参数：
 - `window_id`（`integer`）：精确锁定单个合法远程终端窗（取自 `todesk_status.terminalWindows[].windowId`）。显式传入 `window_id` 或 `window_title` 未命中合法终端窗时**立即 Fail-Closed 拒执行**，绝不静默回退到其它窗口。
@@ -51,6 +51,16 @@ Orca 启动时已自动将 `his-remote-ops` MCP 注册到所有智能体（零�
 
 - **携密永不进 `cua-driver` RPC**：`todesk_loki_query`、`todesk_pg_readonly`、`todesk_nacos_get`、`run-ps --secret-env` 在 `cua_background` 下严禁走 `type_text`；① 发起 `Read-Host -AsSecureString` → ② `pbcopy(secret)` + 后台 `Cmd+V` + 立即覆写剪贴板 → ③ 粘贴查询脚本并回车，三步**在同一个 `desktop_ops_lock` 临界区内连续原子完成**并在 `finally` 恢复原剪贴板。
 - **全局录制 Fail-Closed**：携密路径进入 `cua_background` 前必查 `cua-driver call get_recording_state`（3s 超时）；若 `recording`/`enabled`/`video_active` 任一为 `true`，直接阻断报错 `RECORDING_ACTIVE_SECRET_BLOCKED`（提示先执行 `cua-driver recording stop`）；若无法确认录制状态，`backend="auto"` 自动 fail-closed 回退 `foreground`。
+
+### 2.4 跨平台静默边界与外部客户端抢焦点排障（2026-12-07 实证）
+
+- **跨平台能力边界（对外教程与回复严禁混写）**：
+  - **macOS**：`cua-driver` 就绪时默认走 `cua_background` + 后台原生 Vision OCR，实现**全程 0 鼠标、0 抢焦点真静默**与 2～3 终端真并行（仅显式 `transport="clipboard"` 或 `todesk_fetch_file` 因 ToDesk 未激活窗不回传远端剪贴板而按需切前台并自动还原）。
+  - **Windows**：目前 `backend="auto"` **统一回退 `foreground`**，**暂未实现全程 0 抢焦点真静默**。走官方 `his-remote-ops` MCP 可获跨进程互斥锁、脱敏及执行后自动还原原前台应用/鼠标/剪贴板，但发命令投递的 1～2 秒仍会短暂借用前台，期间并行切往钉钉等应用打字或复制仍可能冲突。向同事说明或制作教程时必须明确标注 macOS / Windows 差异。
+- **外部客户端（WorkBuddy / Qoder / CodeBuddy / Cursor 等）持续抢焦点排查与纠偏**：
+  - **典型特征**：联机排查期间窗口被反复抢占、与钉钉等应用互相打架，对话或终端中出现 Agent 绕过 MCP 自写临时脚本（如 `td_cmd.py`、手工 `GetForegroundWindow` 切窗 + 固定 sleep 粘贴）并循环重试。
+  - **常见根因**：客户端内 `his-remote-ops` / `desktop-cua` 未安装成功、未在「设置 → 连接器（MCP）」点击「信任并启用」、安装后未彻底重启，或工作目录残留旧临时脚本导致模型沿用脚本路径。
+  - **标准纠偏步骤**：① 核对客户端 MCP 配置中 `his-remote-ops` 与 `desktop-cua` 均为已启用状态并彻底重启客户端（独立部署脚本见文末）；② 新开对话先调一次 `todesk_status` 验证官方工具可达且返回合法 `terminalWindows`；③ 删除残留的临时切窗脚本（如 `td_cmd.py`），明确指令直接调用 `his-remote-ops` 工具、禁止自写脚本抢前台；Windows 用户同步告知投递瞬间短暂借用前台的边界。
 
 ### macOS 可选 `QRUN` 一次性配置步骤（30 秒完成，永久复用）
 

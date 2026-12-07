@@ -1,6 +1,6 @@
 ---
 name: dfhis-domain-hushi-ruyuan
-description: 东昉 HIS 入院登记科室一致、入科默认医疗组、入院准备中心（打印标志/补充导入/转院费用日期）、母婴同步入院日期与床位标识、病区皮试床位列表、今日出院天数、出院列表空结算、出院检查校验链、护理记录单编辑保存链及体温单（图表点样式/大便 5011）的业务口径与排障索引。涉及入出院、护士站、入院准备中心、母婴、护理或体温单需求/Bug 时触发，先查本索引再按需读取对应 references 文档。
+description: 东昉 HIS 入院登记科室一致、住院证（预约单）状态防覆写与入院登记历史住院记录拦截（取消住院后旧住院证被未刷新页面保存覆写回待登记、入院登记点保存静默无反应、oldBingRenZyId 分支、ruYuanDjJc 检测）、入科默认医疗组、入院准备中心（打印标志/补充导入/转院费用日期）、母婴同步入院日期与床位标识、病区皮试床位列表、今日出院天数、出院列表空结算、出院检查校验链、护理记录单编辑保存链（含已审核/已CA签名记录禁删、取消审核三级权限、顶部删除按钮权限，以及复制已审核行防污染原行、末页删空返null回退上一页、删已保存行保留草稿，DFHIS-33448）及体温单（图表点样式/大便 5011）的业务口径与排障索引。涉及入出院、护士站、入院准备中心、母婴、护理或体温单需求/Bug 时触发，先查本索引再按需读取对应 references 文档。
 ---
 
 # DFHIS 入出院、入院准备中心与护理领域知识库
@@ -17,9 +17,10 @@ description: 东昉 HIS 入院登记科室一致、入科默认医疗组、入�
 | 原技能名 / 专题 | 适用场景与触发口径 | 详细文档 |
 | --- | --- | --- |
 | `dfhis-admission-dept-consistency` | 诊断、修改或评审 DFHIS 入院登记/入科后患者科室与入院登记科室不一致（科室被"重置"为住院证科室）类问题时使用。覆盖入科/分配床位/修改入院时间不写科室的后端口径、入院登记保存时科室下拉对象与 ruYuanKsId 标量同步缺失、显示与入库不一致的定界方... | [dfhis-admission-dept-consistency](references/dfhis-admission-dept-consistency.md) |
+| `dfhis-zhuyuanzheng-zhuangtai-huixie` | 诊断或修改 DFHIS 住院证（预约单 `zy_yuyuebr`）状态被覆写、入院登记点保存静默无反应、`ruYuanDjJc`/`ruYuanDj` 命中历史住院记录或单值查询多条异常时使用。覆盖 `yuYueZt`（0 待登记/1 已登记/2 已入院/3 已取消）与 `zaiYuanZt`（-1 预入院/0 在院/1 预出院/2 出院）口径、`YuYueBrServiceImpl.save` Update 回查校验、入院准备中心预入院回写唯一放行、诊断先删后写顺序、前端两处 `oldBingRenZyId` 分支补齐弹窗。来源 DFHIS-33415。 | [dfhis-zhuyuanzheng-zhuangtai-huixie](references/dfhis-zhuyuanzheng-zhuangtai-huixie.md) |
 | `dfhis-chuyuan-list-null-settlement` | 诊断或修改 DFHIS 病区医生站出院病人列表查询报服务端错误、java.lang.NullPointerException。覆盖 getListChuangWeiPaiWeb、getZhuYuanPatientDetails、zy_jiesuan1 空结算序... | [dfhis-chuyuan-list-null-settlement](references/dfhis-chuyuan-list-null-settlement.md) |
 | `dfhis-chuyuanjc-jiaoyan-chain` | DFHIS 病区护士站出院/预出院弹窗与出院检测问题链路代码地图。用于改出院检测问题列表、未请领药品取消请领、待撤销医嘱撤销、未复核医嘱费用复核、预出院批量处理、chu-yuan-jc/yu-chu-yuan-gl 组件、jiaoYanXmId 校验项相关需求... | [dfhis-chuyuanjc-jiaoyan-chain](references/dfhis-chuyuanjc-jiaoyan-chain.md) |
-| `dfhis-huli-jilu-edit-save-chain` | DFHIS 病区护士站护理记录单（df-web-zhuyuanhsz / hu-li-ji-lu-dan-table）单元格编辑→同步→保存→回读显示链路口径与陷阱，以及打印链拓扑（DFHIS-33248 调查中已证：handlePrint→$yewugymk... | [dfhis-huli-jilu-edit-save-chain](references/dfhis-huli-jilu-edit-save-chain.md) |
+| `dfhis-huli-jilu-edit-save-chain` | DFHIS 病区护士站护理记录单（df-web-zhuyuanhsz / hu-li-ji-lu-dan-table）已审核/已CA签名记录禁删、取消审核三级权限与顶部删除按钮权限（DFHIS-33448，双仓已推送；152 实测返工 3 项提交 `e8b558b0f` 已过门下省 L1 快审 `item:120` 并入 16.1 RC 线、SP20 待补合复验；含复制已审核/CA行深拷贝重置态防污染原行、末页删空返 `null` 回退上一页、删已保存行保留未保存草稿）、单元格编辑→同步→保存→回读显示链路口径与陷阱，以及打印链拓扑... | [dfhis-huli-jilu-edit-save-chain](references/dfhis-huli-jilu-edit-save-chain.md) |
 | `dfhis-jinri-chuyuan-tianshu` | 诊断或修改 DFHIS 护士站今日出院弹窗住院天数与出院病人在院天数、床位牌不一致。覆盖 getDay、首次入科 shouCiRkRq、入院 ruYuanRq、出院 chuYuanRq、预出院 yuChuYrQ。触发词：今日出院、住院天数、在院天数、住几晚、r... | [dfhis-jinri-chuyuan-tianshu](references/dfhis-jinri-chuyuan-tianshu.md) |
 | `dfhis-maternal-infant-bed-markers` | 处理 DFHIS/HIS 住院床位可视化看板、病区护士站床位牌或在院病人列表的产妇/新生儿标识、母婴关系、多胎性别图标、标识配置位置及底部筛选人数时使用。覆盖 gy_chuangweipaibs 配置与 BiaoShiLxEnum 枚举缺口、zy_yinger... | [dfhis-maternal-infant-bed-markers](references/dfhis-maternal-infant-bed-markers.md) |
 | `dfhis-muying-tongbu-ruyuanrq` | 排障 DFHIS 母婴（新生儿）同步误写字段、病案新生儿病历生成报"出生日期不可晚于入院日期"卡"生成中"时使用。覆盖婴儿入院日期恒等于出生日期口径、updateBingRenXx 母婴同步循环、分床/转科兄弟入口遗留、费用类别性质联动参数。来源 DFHIS-... | [dfhis-muying-tongbu-ruyuanrq](references/dfhis-muying-tongbu-ruyuanrq.md) |
