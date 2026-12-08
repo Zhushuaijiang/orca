@@ -5,6 +5,7 @@ import datetime
 import fcntl
 import http.client
 import json
+import math
 import os
 import re
 import shutil
@@ -33,9 +34,19 @@ FAILOVER_PATTERNS = re.compile(
 )
 QUOTA_PATTERNS = re.compile(
     r"APIProviderQuotaExhaustedError|statusCode[\"']?\s*[:=]\s*429|\b429\b|"
-    r"已达到.*上限|out of its allowance|quota|rate.?limit|too many requests",
+    r"已达到.*上限|out of its allowance|quota|rate.?limit|too many requests|"
+    r"速率限制|控制请求频率|请求过于频繁|\b1302\b",
     re.IGNORECASE,
 )
+QUOTA_EXHAUSTED_PATTERNS = re.compile(
+    r"APIProviderQuotaExhaustedError|已达到.*上限|out of its allowance|\bquota\b",
+    re.IGNORECASE,
+)
+RATE_LIMIT_BURST_PATTERNS = re.compile(
+    r"速率限制|控制请求频率|请求过于频繁|并发.*限制|\b1302\b|rate.?limit|too many requests",
+    re.IGNORECASE,
+)
+VALID_REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "max"})
 TRANSIENT_PATTERNS = re.compile(
     r"statusCode[\"']?\s*[:=]\s*(?:502|503|504)|\b(?:502|503|504)\b|"
     r"overloaded|temporarily unavailable",
@@ -92,11 +103,13 @@ class _RouteFailoverError(ValueError):
         cooldown_until=0.0,
         timed_out=False,
         cooldown_family=False,
+        length_truncated=False,
     ):
         super().__init__(message)
         self.cooldown_until = cooldown_until
         self.timed_out = timed_out
         self.cooldown_family = cooldown_family
+        self.length_truncated = length_truncated
 
 
 _INVOKE_CTX = contextvars.ContextVar("his_deliver_invoke_ctx", default=None)
@@ -111,7 +124,182 @@ def _env_int(name, default, lo, hi):
 
 
 def _timeout_cooldown_sec():
-    return float(_env_int("HIS_DELIVER_TIMEOUT_COOLDOWN", 1200, 0, 7200))
+    return float(_env_int("HIS_DELIVER_TIMEOUT_COOLDOWN", 120, 0, 7200))
+
+
+def _task_timeout_cooldown_sec(required_model=None):
+    """Task-scoped reasoning/length timeouts under required_model must not poison global accounts."""
+    if required_model:
+        return float(_env_int("HIS_DELIVER_TASK_TIMEOUT_COOLDOWN", 0, 0, 7200))
+    return _timeout_cooldown_sec()
+
+
+def _ratelimit_cooldown_sec():
+    return float(_env_int("HIS_DELIVER_RATELIMIT_COOLDOWN", 45, 5, 600))
+
+
+def _provider_concurrency(role):
+    role_key = f"HIS_DELIVER_{str(role or '').upper()}_CONCURRENCY"
+    default_limit = 1 if role == "engineer" else 2
+    if role_key in os.environ and os.environ[role_key].strip():
+        return _env_int(role_key, default_limit, 0, 16)
+    return _env_int("HIS_DELIVER_PROVIDER_CONCURRENCY", default_limit, 0, 16)
+
+
+def _slots_dir():
+    return Path.home() / ".cache/his-deliver/slots"
+
+
+def _try_acquire_provider_slot(role, provider):
+    """Non-blocking cross-process per-provider concurrency slot via flock (auto-freed on crash)."""
+    limit = _provider_concurrency(role)
+    if limit <= 0 or not provider or provider == "__direct__":
+        return None, True
+    safe_prov = re.sub(r"[^a-zA-Z0-9._-]+", "_", str(provider)).strip("_") or "default"
+    sdir = _slots_dir()
+    try:
+        sdir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None, True
+    for slot_idx in range(limit):
+        lock_path = sdir / f"{safe_prov}-{slot_idx}.lock"
+        f = None
+        try:
+            f = lock_path.open("a+b")
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f, True
+        except BlockingIOError:
+            if f is not None:
+                with contextlib.suppress(OSError):
+                    f.close()
+        except OSError:
+            if f is not None:
+                with contextlib.suppress(OSError):
+                    f.close()
+            return None, True
+    return None, False
+
+
+def _release_provider_slot(handle):
+    if handle is None:
+        return
+    with contextlib.suppress(OSError):
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    with contextlib.suppress(OSError):
+        handle.close()
+
+
+def _resolve_reasoning_effort(role, explicit=None):
+    candidates = [explicit]
+    if role:
+        candidates.append(os.environ.get(f"HIS_DELIVER_{str(role).upper()}_EFFORT"))
+    candidates.append(os.environ.get("HIS_DELIVER_REASONING_EFFORT"))
+    for raw in candidates:
+        if isinstance(raw, str):
+            val = raw.strip().lower()
+            if val in VALID_REASONING_EFFORTS:
+                return val
+    return None
+
+
+def _resolve_max_tokens(role):
+    for key in (
+        f"HIS_DELIVER_{str(role or '').upper()}_MAX_TOKENS",
+        "HIS_DELIVER_MAX_TOKENS",
+    ):
+        raw = os.environ.get(key, "").strip()
+        if raw:
+            try:
+                val = int(raw)
+            except ValueError:
+                continue
+            if val >= 256:
+                return min(val, 262144)
+    return None
+
+
+def _base_model_tier(role, model):
+    for pattern, score in MODEL_TIERS.get(role, ()):
+        if pattern.search(model):
+            return score
+    return 80
+
+
+def _recent_route_health(window_sec=21600, max_bytes=1048576, min_samples=3):
+    """Read tail of local Magpie ledger to rank same-tier providers by recent success rate & speed."""
+    if os.environ.get("HIS_DELIVER_HEALTH_ROUTING", "1").strip().lower() in (
+        "0",
+        "false",
+        "no",
+        "off",
+    ):
+        return {}
+    ledger = Path.home() / ".config/magpie/usage.jsonl"
+    if not ledger.is_file():
+        return {}
+    now = time.time()
+    cutoff = now - window_sec
+    try:
+        with ledger.open("rb") as f:
+            st = os.fstat(f.fileno())
+            start = max(0, st.st_size - max_bytes)
+            f.seek(start)
+            raw = f.read()
+    except OSError:
+        return {}
+    lines = raw.splitlines()
+    if start > 0 and lines:
+        lines = lines[1:]
+    buckets = {}
+    for line in lines:
+        if b'"his-deliver"' not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if not isinstance(row, dict) or row.get("agent") != "his-deliver":
+            continue
+        if row.get("handed_on"):
+            continue
+        ts_raw = row.get("t")
+        if not isinstance(ts_raw, str) or not ts_raw:
+            continue
+        try:
+            dt = datetime.datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+            if dt.timestamp() < cutoff:
+                continue
+        except ValueError:
+            continue
+        prov = row.get("provider")
+        mdl = row.get("model") or row.get("served")
+        if not isinstance(prov, str) or not isinstance(mdl, str) or not prov or not mdl:
+            continue
+        b = buckets.setdefault((prov, mdl), {"ok": 0, "total": 0, "ok_ms": 0.0, "all_ms": 0.0})
+        b["total"] += 1
+        raw_ms = row.get("ms")
+        try:
+            ms = float(raw_ms) if raw_ms is not None and not isinstance(raw_ms, bool) else 0.0
+        except (TypeError, ValueError):
+            ms = 0.0
+        if not math.isfinite(ms) or ms < 0:
+            ms = 0.0
+        b["all_ms"] += ms
+        if row.get("status") == 200 and row.get("stop") != "length":
+            b["ok"] += 1
+            b["ok_ms"] += ms
+    out = {}
+    for key, b in buckets.items():
+        if b["total"] < min_samples:
+            continue
+        avg_ms = (b["ok_ms"] / b["ok"]) if b["ok"] else (b["all_ms"] / b["total"])
+        out[key] = {
+            "ok": b["ok"],
+            "total": b["total"],
+            "ok_rate": round(b["ok"] / b["total"], 3),
+            "avg_sec": round(avg_ms / 1000.0, 1),
+        }
+    return out
 
 
 def _redact_err_text(text):
@@ -291,6 +479,8 @@ def parse_cooldown_until(text, now=None):
                 return ts
         except ValueError:
             pass
+    if RATE_LIMIT_BURST_PATTERNS.search(text) and not QUOTA_EXHAUSTED_PATTERNS.search(text):
+        return now + _ratelimit_cooldown_sec()
     if QUOTA_PATTERNS.search(text):
         return now + 600.0
     if TRANSIENT_PATTERNS.search(text):
@@ -533,6 +723,21 @@ def available_routes(role, avoid_families=None, respect_cooldowns=True):
 
     avoid = {str(f).lower() for f in (avoid_families or ()) if f}
     cooldowns = _load_cooldowns() if respect_cooldowns else {}
+    health = _recent_route_health() if (has_magpie and not overrides) else {}
+    tier_has_health = set()
+    if health:
+        tier_counts = {}
+        for r in ordered:
+            if r[0] == "__direct__":
+                continue
+            bt = _base_model_tier(role, r[1])
+            tier_counts[bt] = tier_counts.get(bt, 0) + 1
+        for r in ordered:
+            if r[0] == "__direct__":
+                continue
+            bt = _base_model_tier(role, r[1])
+            if tier_counts.get(bt, 0) >= 2 and (r[0], r[1]) in health:
+                tier_has_health.add(bt)
 
     def rank(item):
         idx, route = item
@@ -540,7 +745,15 @@ def available_routes(role, avoid_families=None, respect_cooldowns=True):
         in_cooldown = 1 if alias in cooldowns else 0
         direct_tier = 1 if (has_magpie and route[0] == "__direct__" and not overrides) else 0
         same_family = 1 if model_family(route[1]) in avoid else 0
-        return (in_cooldown, direct_tier, same_family, idx)
+        if route[0] != "__direct__" and tier_has_health:
+            bt = _base_model_tier(role, route[1])
+            if bt in tier_has_health:
+                h = health.get((route[0], route[1]))
+                ok_rate = h["ok_rate"] if h else 0.75
+                avg_sec = h["avg_sec"] if h else 200.0
+                return (in_cooldown, direct_tier, same_family, bt, -ok_rate, avg_sec, idx)
+            return (in_cooldown, direct_tier, same_family, bt, 0.0, 0.0, idx)
+        return (in_cooldown, direct_tier, same_family, 0, 0.0, 0.0, idx)
 
     return [route for _, route in sorted(enumerate(ordered), key=rank)]
 
@@ -557,6 +770,7 @@ def eligible_routes(role, required_model=None, avoid_families=None):
 def describe_routes(required_models=None):
     """Return structured discovery info for `deliver.py routes` and `doctor`."""
     cooldowns = active_cooldowns()
+    health = _recent_route_health()
     info = {
         "routes_file": str(_user_routes_file()),
         "routes_file_exists": _user_routes_file().is_file(),
@@ -579,6 +793,7 @@ def describe_routes(required_models=None):
                         "model": r[1],
                         "family": model_family(r[1]),
                         "cooldown": cooldowns.get(alias),
+                        "health": None if r[0] == "__direct__" else health.get((r[0], r[1])),
                     }
                 )
             info["roles"][role] = {
@@ -926,15 +1141,18 @@ def _invoke_magpie_sse(role, route, brief_text, ledger, timeout_sec, target, ctx
     started_at = time.time()
 
     stall_timeout = _env_int("HIS_DELIVER_STALL_TIMEOUT", 120, 15, 600)
-    default_think_cap = 300 if timeout_sec <= 900 else max(300, timeout_sec // 2)
+    required_model = (ctx or {}).get("required_model")
+    base_think_cap = 420 if required_model else 300
+    default_think_cap = base_think_cap if timeout_sec <= 900 else max(base_think_cap, timeout_sec // 2)
     thinking_timeout = min(
         timeout_sec,
         _env_int("HIS_DELIVER_THINKING_TIMEOUT", default_think_cap, 60, 1800),
     )
     max_thinking_chars = _env_int("HIS_DELIVER_MAX_THINKING_CHARS", 90000, 20000, 1000000)
     text_grace = _env_int("HIS_DELIVER_TEXT_GRACE", 300, 0, 900)
-    timeout_cd = _timeout_cooldown_sec()
+    task_timeout_cd = _task_timeout_cooldown_sec(required_model)
     has_cross_fallback = bool((ctx or {}).get("has_cross_family_fallback"))
+    skip_early_think = bool((ctx or {}).get("skip_early_thinking_cut"))
 
     sys_prompt = (
         ctx["system_prompt"]
@@ -942,17 +1160,21 @@ def _invoke_magpie_sse(role, route, brief_text, ledger, timeout_sec, target, ctx
         else _profile_system_prompt()
     )
     usr_prompt = _extract_user_prompt(brief_text, ctx)
-    req_body = json.dumps(
-        {
-            "model": f"{provider}/{model}",
-            "messages": [
-                {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": usr_prompt},
-            ],
-            "stream": True,
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
+    req_payload = {
+        "model": f"{provider}/{model}",
+        "messages": [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": usr_prompt},
+        ],
+        "stream": True,
+    }
+    effort = _resolve_reasoning_effort(role, (ctx or {}).get("reasoning_effort"))
+    if effort:
+        req_payload["reasoning_effort"] = effort
+    max_tok = _resolve_max_tokens(role)
+    if max_tok:
+        req_payload["max_tokens"] = max_tok
+    req_body = json.dumps(req_payload, ensure_ascii=False).encode("utf-8")
 
     conn_cls = (
         http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
@@ -1064,7 +1286,14 @@ def _invoke_magpie_sse(role, route, brief_text, ledger, timeout_sec, target, ctx
                 if status_code in (429, 502, 503, 504, 529) or FAILOVER_PATTERNS.search(combined):
                     cd = parse_cooldown_until(combined, now=now)
                     if cd <= now:
-                        cd = now + (600.0 if status_code == 429 else 120.0)
+                        if status_code == 429:
+                            cd = now + (
+                                600.0
+                                if QUOTA_EXHAUSTED_PATTERNS.search(combined)
+                                else _ratelimit_cooldown_sec()
+                            )
+                        else:
+                            cd = now + 120.0
                     raise _RouteFailoverError(msg, cooldown_until=cd)
                 raise ValueError(msg)
 
@@ -1162,13 +1391,14 @@ def _invoke_magpie_sse(role, route, brief_text, ledger, timeout_sec, target, ctx
             if (
                 text_chars == 0
                 and has_fallback
+                and not skip_early_think
                 and (elapsed >= thinking_timeout or reasoning_chars >= max_thinking_chars)
             ):
                 msg = f"{role} ({alias}) 思考阶段超预算未进入正文（{int(elapsed)}s, reasoning={reasoning_chars} chars）"
                 _dump_reasoning_sample(msg, elapsed)
                 raise _RouteFailoverError(
                     msg,
-                    cooldown_until=(now + timeout_cd) if timeout_cd > 0 else 0.0,
+                    cooldown_until=(now + task_timeout_cd) if task_timeout_cd > 0 else 0.0,
                     timed_out=True,
                     cooldown_family=True,
                 )
@@ -1181,7 +1411,7 @@ def _invoke_magpie_sse(role, route, brief_text, ledger, timeout_sec, target, ctx
                 _dump_reasoning_sample(msg, elapsed)
                 raise _RouteFailoverError(
                     msg,
-                    cooldown_until=(now + timeout_cd) if timeout_cd > 0 else 0.0,
+                    cooldown_until=(now + task_timeout_cd) if task_timeout_cd > 0 else 0.0,
                     timed_out=True,
                     cooldown_family=True,
                 )
@@ -1190,14 +1420,20 @@ def _invoke_magpie_sse(role, route, brief_text, ledger, timeout_sec, target, ctx
 
     full_text = "".join(text_parts)
     if not full_text.strip():
-        cd = (time.time() + timeout_cd) if (finish_reason == "length" or reasoning_chars > 0) and timeout_cd > 0 else (time.time() + 120.0)
+        is_reasoning_exhaust = finish_reason == "length" or reasoning_chars > 0
+        cd = (
+            ((time.time() + task_timeout_cd) if task_timeout_cd > 0 else 0.0)
+            if is_reasoning_exhaust
+            else (time.time() + 120.0)
+        )
         msg = f"{role} ({alias}) 未产出有效正文（finish={finish_reason}, reasoning={reasoning_chars} chars）"
         _dump_reasoning_sample(msg, time.time() - started_at)
         raise _RouteFailoverError(
             msg,
             cooldown_until=cd,
             timed_out=True,
-            cooldown_family=(finish_reason == "length" or reasoning_chars > 0),
+            cooldown_family=is_reasoning_exhaust,
+            length_truncated=(finish_reason == "length"),
         )
     if not resp_id:
         raise ValueError(f"{role} ({alias}) 缺少网关响应 ID")
@@ -1213,7 +1449,7 @@ def _invoke_magpie_sse(role, route, brief_text, ledger, timeout_sec, target, ctx
         now = time.time()
         raise _RouteFailoverError(
             f"{role} ({alias}) 输出 JSON 不完整或格式无效：{exc}",
-            cooldown_until=(now + timeout_cd) if timeout_cd > 0 else 0.0,
+            cooldown_until=(now + task_timeout_cd) if task_timeout_cd > 0 else 0.0,
             timed_out=True,
             cooldown_family=True,
         ) from exc
@@ -1303,10 +1539,959 @@ def _invoke_once(role, route, brief_text, ledger, timeout_sec):
     return _invoke_cli_once(role, route, brief_text, ledger, timeout_sec)
 
 
-def invoke(role, instruction, material, avoid_families=None, live_path=None, required_model=None):
+def _agent_tools_enabled():
+    return os.environ.get("HIS_DELIVER_AGENT_TOOLS", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    )
+
+
+def _dump_reasoning_sample_file(live_path, alias, role, reason_text, elapsed_now, reasoning_chars, text_chars, head_txt, tail_txt, suffix=""):
+    if reasoning_chars <= 0 or live_path is None:
+        return
+    safe_alias = re.sub(r"[^a-zA-Z0-9._-]+", "_", alias).strip("_") or "route"
+    sample_path = Path(live_path).parent / f"reasoning-sample-{safe_alias}{suffix}.txt"
+    body = (
+        f"alias: {alias}\n"
+        f"role: {role}\n"
+        f"elapsed_sec: {round(elapsed_now, 2)}\n"
+        f"reasoning_chars: {reasoning_chars}\n"
+        f"text_chars: {text_chars}\n"
+        f"reason: {_redact_err_text(reason_text)}\n"
+        f"\n--- REASONING HEAD (first {len(head_txt)} chars) ---\n"
+        f"{head_txt}\n"
+        f"\n--- REASONING TAIL (last {len(tail_txt)} chars) ---\n"
+        f"{tail_txt}\n"
+    )
+    try:
+        sample_path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=sample_path.parent, delete=False
+        ) as sf:
+            sf.write(body)
+            sf.flush()
+            os.fsync(sf.fileno())
+        os.replace(sf.name, sample_path)
+    except OSError:
+        pass
+
+
+def _stream_agent_turn(
+    role,
+    route,
+    req_payload,
+    target,
+    stall_timeout,
+    think_timeout,
+    max_think_chars,
+    turn_timeout,
+    required_model,
+    has_fallback,
+    live_path,
+    live_meta,
+    turn_num,
+):
+    """Stream one OpenAI-compatible chat/completions turn supporting delta.tool_calls."""
+    scheme, host, port, path, api_key = target
+    alias = route_alias(route)
+    started_at = time.time()
+    task_timeout_cd = _task_timeout_cooldown_sec(required_model)
+    req_body = json.dumps(req_payload, ensure_ascii=False).encode("utf-8")
+
+    conn_cls = (
+        http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+    )
+    conn_kwargs = {"timeout": max(30, stall_timeout + 15)}
+    if scheme == "https":
+        conn_kwargs["context"] = ssl.create_default_context()
+    conn = conn_cls(host, port, **conn_kwargs)
+    q = queue.Queue()
+
+    def _close_conn():
+        sock = getattr(conn, "sock", None)
+        if sock is not None:
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+        with contextlib.suppress(OSError):
+            conn.close()
+
+    def _reader():
+        try:
+            conn.request(
+                "POST",
+                path,
+                body=req_body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "text/event-stream",
+                    "Authorization": f"Bearer {api_key}",
+                    "User-Agent": "his-deliver/2.1",
+                },
+            )
+            resp = conn.getresponse()
+            if resp.status != 200:
+                err_bytes = resp.read(16384)
+                q.put(("http_error", (resp.status, err_bytes.decode("utf-8", errors="replace"))))
+                return
+            for raw_line in resp:
+                q.put(("line", raw_line))
+            q.put(("eof", None))
+        except Exception as exc:
+            q.put(("exc", exc))
+
+    threading.Thread(target=_reader, daemon=True).start()
+
+    last_activity_at = started_at
+    last_live_at = 0.0
+    reasoning_chars = 0
+    reasoning_head_parts = []
+    reasoning_head_len = 0
+    reasoning_tail = ""
+    text_parts = []
+    text_chars = 0
+    tool_slots = {}
+    id_to_slot = {}
+    raw_idx_to_slot = {}
+    tool_chars = 0
+    resp_id = None
+    finish_reason = None
+
+    try:
+        while True:
+            try:
+                kind, item = q.get(timeout=1.5)
+            except queue.Empty:
+                kind, item = ("tick", None)
+            now = time.time()
+            elapsed = now - started_at
+
+            if kind == "http_error":
+                status_code, raw_err = item
+                clean_err = _redact_err_text(raw_err)
+                combined = f"statusCode={status_code} {clean_err}"
+                msg = f"{role} ({alias}) turn {turn_num} HTTP {status_code}" + (
+                    f"：{clean_err}" if clean_err else ""
+                )
+                if status_code in (429, 502, 503, 504, 529) or FAILOVER_PATTERNS.search(combined):
+                    cd = parse_cooldown_until(combined, now=now)
+                    if cd <= now:
+                        if status_code == 429:
+                            cd = now + (
+                                600.0
+                                if QUOTA_EXHAUSTED_PATTERNS.search(combined)
+                                else _ratelimit_cooldown_sec()
+                            )
+                        else:
+                            cd = now + 120.0
+                    raise _RouteFailoverError(msg, cooldown_until=cd)
+                raise ValueError(msg)
+
+            if kind == "exc":
+                clean_exc = _redact_err_text(item)
+                raise _RouteFailoverError(
+                    f"{role} ({alias}) turn {turn_num} 流式连接异常：{clean_exc}",
+                    cooldown_until=now + 60.0,
+                ) from item
+
+            if kind == "eof":
+                break
+
+            if kind == "line":
+                line = item.decode("utf-8", errors="replace").strip()
+                if line.startswith(":"):
+                    if reasoning_chars == 0 and text_chars == 0 and tool_chars == 0:
+                        last_activity_at = now
+                elif line.startswith("data:"):
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        break
+                    if not payload:
+                        continue
+                    try:
+                        chunk = json.loads(payload)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(chunk, dict):
+                        continue
+                    if isinstance(chunk.get("error"), dict):
+                        err_obj = chunk["error"]
+                        err_msg = _redact_err_text(
+                            err_obj.get("message") or json.dumps(err_obj, ensure_ascii=False)
+                        )
+                        cd = parse_cooldown_until(err_msg, now=now) or (now + 60.0)
+                        raise _RouteFailoverError(
+                            f"{role} ({alias}) turn {turn_num} 流式中断：{err_msg}",
+                            cooldown_until=cd,
+                        )
+                    if not resp_id and isinstance(chunk.get("id"), str) and chunk["id"]:
+                        resp_id = chunk["id"]
+                    for choice in chunk.get("choices") or ():
+                        if not isinstance(choice, dict):
+                            continue
+                        delta = choice.get("delta") or {}
+                        if isinstance(delta, dict):
+                            rc = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                            if rc:
+                                reasoning_chars += len(rc)
+                                if reasoning_head_len < 2048:
+                                    take = rc[: 2048 - reasoning_head_len]
+                                    reasoning_head_parts.append(take)
+                                    reasoning_head_len += len(take)
+                                reasoning_tail = (reasoning_tail + rc)[-4096:]
+                                last_activity_at = now
+                            tx = delta.get("content") or ""
+                            if tx:
+                                text_parts.append(tx)
+                                text_chars += len(tx)
+                                last_activity_at = now
+                            for tc in delta.get("tool_calls") or ():
+                                if not isinstance(tc, dict):
+                                    continue
+                                raw_idx = tc.get("index")
+                                raw_idx = (
+                                    raw_idx
+                                    if isinstance(raw_idx, int) and not isinstance(raw_idx, bool)
+                                    else 0
+                                )
+                                tc_id = tc.get("id")
+                                has_id = isinstance(tc_id, str) and bool(tc_id)
+                                if has_id:
+                                    if tc_id in id_to_slot:
+                                        idx = id_to_slot[tc_id]
+                                    elif (
+                                        raw_idx in tool_slots
+                                        and tool_slots[raw_idx]["id"]
+                                        and tool_slots[raw_idx]["id"] != tc_id
+                                    ):
+                                        idx = max(tool_slots) + 1
+                                    else:
+                                        idx = raw_idx
+                                    id_to_slot[tc_id] = idx
+                                    raw_idx_to_slot[raw_idx] = idx
+                                else:
+                                    idx = raw_idx_to_slot.get(raw_idx, raw_idx)
+                                slot = tool_slots.setdefault(
+                                    idx, {"id": "", "name": "", "args": []}
+                                )
+                                if has_id:
+                                    slot["id"] = tc_id
+                                fn = tc.get("function") or {}
+                                if isinstance(fn, dict):
+                                    fn_name = fn.get("name") or ""
+                                    fn_args = fn.get("arguments") or ""
+                                    if fn_name:
+                                        slot["name"] += fn_name
+                                        tool_chars += len(fn_name)
+                                    if fn_args:
+                                        slot["args"].append(fn_args)
+                                        tool_chars += len(fn_args)
+                                last_activity_at = now
+                        if choice.get("finish_reason"):
+                            finish_reason = choice["finish_reason"]
+
+            idle = now - last_activity_at
+            has_output = (text_chars > 0) or (tool_chars > 0)
+            if live_path is not None and now - last_live_at >= 2.5:
+                last_live_at = now
+                stream_phase = (
+                    "generating"
+                    if has_output
+                    else ("thinking" if reasoning_chars > 0 else "waiting")
+                )
+                extra = dict(live_meta)
+                extra.update(
+                    {
+                        "transport": "magpie-sse-agent",
+                        "stream_phase": stream_phase,
+                        "turn": turn_num,
+                        "reasoning_chars": reasoning_chars,
+                        "text_chars": text_chars + tool_chars,
+                        "last_chunk_at": round(last_activity_at, 1),
+                    }
+                )
+                _publish_live(
+                    {"role": role, "live_path": live_path, "attempted": live_meta.get("attempted", [])},
+                    alias,
+                    started_at,
+                    extra,
+                )
+
+            if idle >= stall_timeout:
+                raise _RouteFailoverError(
+                    f"{role} ({alias}) turn {turn_num} 流式响应停滞（idle {int(idle)}s）",
+                    cooldown_until=now + 90.0,
+                    timed_out=True,
+                )
+
+            if (
+                not has_output
+                and has_fallback
+                and (elapsed >= think_timeout or reasoning_chars >= max_think_chars)
+            ):
+                msg = (
+                    f"{role} ({alias}) turn {turn_num} 思考超预算未调用工具"
+                    f"（{int(elapsed)}s, reasoning={reasoning_chars} chars）"
+                )
+                _dump_reasoning_sample_file(
+                    live_path, alias, role, msg, elapsed, reasoning_chars, 0,
+                    "".join(reasoning_head_parts), reasoning_tail, suffix=f"-t{turn_num}",
+                )
+                raise _RouteFailoverError(
+                    msg,
+                    cooldown_until=(now + task_timeout_cd) if task_timeout_cd > 0 else 0.0,
+                    timed_out=True,
+                    cooldown_family=True,
+                )
+
+            effective_deadline = min(600, turn_timeout + 90) if has_output else turn_timeout
+            if elapsed >= effective_deadline:
+                msg = f"{role} ({alias}) turn {turn_num} 调用超时（{int(elapsed)}s）"
+                _dump_reasoning_sample_file(
+                    live_path, alias, role, msg, elapsed, reasoning_chars, text_chars + tool_chars,
+                    "".join(reasoning_head_parts), reasoning_tail, suffix=f"-t{turn_num}",
+                )
+                raise _RouteFailoverError(
+                    msg,
+                    cooldown_until=(now + task_timeout_cd) if task_timeout_cd > 0 else 0.0,
+                    timed_out=True,
+                    cooldown_family=True,
+                )
+    finally:
+        _close_conn()
+
+    full_text = "".join(text_parts)
+    tool_calls = []
+    for pos, idx in enumerate(sorted(tool_slots)):
+        slot = tool_slots[idx]
+        if not slot["name"]:
+            continue
+        tool_calls.append(
+            {
+                "id": slot["id"] or f"call_t{turn_num}_{pos}",
+                "type": "function",
+                "function": {
+                    "name": slot["name"],
+                    "arguments": "".join(slot["args"]),
+                },
+            }
+        )
+    if not full_text.strip() and not tool_calls:
+        is_reason_exhaust = finish_reason == "length" or reasoning_chars > 0
+        cd = (
+            ((time.time() + task_timeout_cd) if task_timeout_cd > 0 else 0.0)
+            if is_reason_exhaust
+            else (time.time() + 60.0)
+        )
+        msg = (
+            f"{role} ({alias}) turn {turn_num} 未产出有效正文或工具调用"
+            f"（finish={finish_reason}, reasoning={reasoning_chars} chars）"
+        )
+        _dump_reasoning_sample_file(
+            live_path, alias, role, msg, time.time() - started_at, reasoning_chars, 0,
+            "".join(reasoning_head_parts), reasoning_tail, suffix=f"-t{turn_num}",
+        )
+        raise _RouteFailoverError(
+            msg,
+            cooldown_until=cd,
+            timed_out=True,
+            cooldown_family=is_reason_exhaust,
+            length_truncated=(finish_reason == "length"),
+        )
+    if not resp_id:
+        raise ValueError(f"{role} ({alias}) turn {turn_num} 缺少网关响应 ID")
+    return {
+        "resp_id": resp_id,
+        "text": full_text,
+        "tool_calls": tool_calls,
+        "finish_reason": finish_reason,
+        "elapsed_sec": round(time.time() - started_at, 2),
+        "reasoning_chars": reasoning_chars,
+    }
+
+
+def _compact_agent_messages(messages, keep_recent_tools=6, max_old_chars=1200, trigger_total_chars=120000):
+    """Batch-shrink old verbose tool outputs only when total prompt grows large, preserving KV cache."""
+    total_chars = sum(len(m.get("content") or "") for m in messages if isinstance(m.get("content"), str))
+    if total_chars <= trigger_total_chars:
+        return
+    tool_indices = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
+    if len(tool_indices) <= keep_recent_tools:
+        return
+    for idx in tool_indices[:-keep_recent_tools]:
+        content = messages[idx].get("content")
+        if isinstance(content, str) and len(content) > max_old_chars:
+            head = content[:500]
+            tail = content[-400:]
+            omitted = len(content) - 900
+            messages[idx]["content"] = f"{head}\n... [compacted {omitted} chars] ...\n{tail}"
+
+
+def _append_user_nudge(messages, text):
+    """Append a user guidance turn without emitting invalid consecutive role=user messages."""
+    if messages and messages[-1].get("role") == "user" and isinstance(messages[-1].get("content"), str):
+        if text not in messages[-1]["content"]:
+            messages[-1]["content"] = messages[-1]["content"].rstrip() + "\n\n" + text
+        return
+    messages.append({"role": "user", "content": text})
+
+
+def _build_agent_receipt(
+    role,
+    route_responses,
+    last_route,
+    ledger,
+    ledger_offset,
+    ledger_identity,
+    model_elapsed_sec,
+    dispatch_started,
+    attempted,
+    avoid_set,
+    turns_done,
+    ws_agent,
+    partial=False,
+):
+    session_tag = f"magpie_agent_{uuid.uuid4()}"
+    verified_providers = []
+    all_ids = []
+    seen_ids = set()
+    for route, raw_ids in route_responses.items():
+        if not raw_ids:
+            continue
+        for rid in raw_ids:
+            if not isinstance(rid, str) or not rid or rid in seen_ids:
+                raise ValueError("多轮编码模型响应回执不完整或存在重复")
+            seen_ids.add(rid)
+        sub = _verify_ledger_ids(
+            role, session_tag, list(raw_ids), ledger, ledger_offset,
+            identity=ledger_identity, route=route,
+        )
+        verified_providers.append(
+            {
+                "provider": sub["provider"],
+                "model": sub["model"],
+                "alias": sub["alias"],
+                "responses": sub["responses"],
+            }
+        )
+        all_ids.extend(sub["responses"])
+    if not all_ids or last_route is None:
+        raise ValueError("多轮编码缺少有效网关响应回执")
+    if len(all_ids) != turns_done or len(set(all_ids)) != len(all_ids):
+        raise ValueError("多轮编码模型响应回执不完整或存在重复")
+    primary_alias = route_alias(last_route)
+    fam = model_family(last_route[1])
+    receipt = {
+        "session": session_tag,
+        "provider": last_route[0],
+        "model": last_route[1],
+        "alias": primary_alias,
+        "receipt_mode": "magpie-ledger",
+        "responses": all_ids,
+        "transport": "magpie-sse-agent",
+        "turns": turns_done,
+        "tool_calls": ws_agent.tool_call_count,
+        "checks_run": ws_agent.checks_run,
+        "elapsed_sec": round(model_elapsed_sec, 2),
+        "dispatch_elapsed_sec": round(time.monotonic() - dispatch_started, 2),
+        "fallback": bool(attempted) or primary_alias != route_alias(ROUTES[role]),
+    }
+    if len(verified_providers) > 1:
+        receipt["providers"] = verified_providers
+    if attempted:
+        receipt["attempted"] = attempted
+    if partial:
+        receipt["partial_handoff"] = True
+    if avoid_set and fam in avoid_set:
+        receipt["same_family_review"] = True
+    return receipt
+
+
+def _invoke_magpie_agent(
+    role,
+    material,
+    agent_workspace,
+    configured,
+    target,
+    avoid_families=None,
+    live_path=None,
+    required_model=None,
+    reasoning_effort=None,
+):
+    """Run an isolated multi-turn tool-use coding agent over Magpie SSE with full ledger verification."""
+    import sandbox_tools
+
+    magpie_routes = [r for r in configured if r[0] != "__direct__"]
+    ledger = Path.home() / ".config/magpie/usage.jsonl"
+    ledger_offset, ledger_identity = ledger_cursor(ledger)
+    check_gateway()
+
+    max_turns = _env_int("HIS_DELIVER_AGENT_MAX_TURNS", 32, 2, 60)
+    total_timeout = _env_int(
+        "HIS_DELIVER_AGENT_TOTAL_TIMEOUT",
+        max(720, _env_int("HIS_DELIVER_MODEL_TIMEOUT", 900, 60, 1800)),
+        60,
+        2400,
+    )
+    turn_timeout = _env_int("HIS_DELIVER_AGENT_TURN_TIMEOUT", 180, 30, 900)
+    turn_think_timeout = min(
+        turn_timeout, _env_int("HIS_DELIVER_AGENT_TURN_THINK_TIMEOUT", 120, 20, 600)
+    )
+    turn_think_chars = _env_int("HIS_DELIVER_AGENT_TURN_THINK_CHARS", 36000, 4000, 300000)
+    stall_timeout = _env_int("HIS_DELIVER_STALL_TIMEOUT", 120, 15, 600)
+    slot_wait_cap = _env_int("HIS_DELIVER_SLOT_WAIT_TIMEOUT", 480, 0, 1800)
+    effort = _resolve_reasoning_effort(role, reasoning_effort)
+    max_tok = _resolve_max_tokens(role)
+    avoid_set = {str(f).lower() for f in (avoid_families or ()) if f}
+
+    dispatch_started = time.monotonic()
+    dispatch_started_wall = round(time.time(), 1)
+    deadline = dispatch_started + total_timeout
+    attempted = []
+    timed_out_families = set()
+    route_responses = {}
+    last_route = None
+    sticky_route = None
+    turns_done = 0
+    model_elapsed_sec = 0.0
+    last_tool_label = ""
+    plain_text_nudges = 0
+    mid_run_timeouts = 0
+    max_mid_run_timeouts = 2
+
+    with sandbox_tools.AgentWorkspace(
+        agent_workspace["run"],
+        agent_workspace["plan"],
+        agent_workspace["heads"],
+        extra_checks=agent_workspace.get("extra_checks"),
+    ) as ws_agent:
+        messages = [
+            {"role": "system", "content": sandbox_tools.AGENT_SYSTEM_PROMPT},
+            {"role": "user", "content": ws_agent.build_initial_user_prompt(material)},
+        ]
+
+        def _finalize(reply_obj, partial=False):
+            rec = _build_agent_receipt(
+                role, route_responses, last_route, ledger, ledger_offset, ledger_identity,
+                model_elapsed_sec, dispatch_started, attempted, avoid_set,
+                turns_done, ws_agent, partial=partial,
+            )
+            return reply_obj, rec
+
+        try:
+            for turn_num in range(1, max_turns + 1):
+                if time.monotonic() >= deadline:
+                    if turns_done > 0 and ws_agent.changed_files():
+                        return _finalize({"edits": ws_agent.export_edits()}, partial=True)
+                    break
+
+                _compact_agent_messages(messages)
+                turn_tried = set()
+                turn_res = None
+                chosen_route = None
+                turn_timeout_retries = 0
+                max_turn_retries = max(1, len(magpie_routes) - 1) if required_model else 1
+
+                while turn_res is None:
+                    active_cd = _load_cooldowns()
+                    pool = [
+                        r
+                        for r in magpie_routes
+                        if route_alias(r) not in turn_tried
+                        and model_family(r[1]) not in timed_out_families
+                        and route_alias(r) not in active_cd
+                    ]
+                    if sticky_route in pool:
+                        pool.remove(sticky_route)
+                        pool.insert(0, sticky_route)
+                    if not pool:
+                        break
+
+                    # Acquire per-provider slot for THIS single turn only (released before local tools).
+                    chosen_idx = None
+                    slot_handle = None
+                    q_start = time.monotonic()
+                    last_q_live = 0.0
+                    while chosen_idx is None:
+                        for ci, cr in enumerate(pool):
+                            handle, ok = _try_acquire_provider_slot(role, cr[0])
+                            if ok:
+                                chosen_idx = ci
+                                slot_handle = handle
+                                break
+                        if chosen_idx is not None:
+                            break
+                        waited = time.monotonic() - q_start
+                        rem_total = deadline - time.monotonic()
+                        if rem_total <= 5.0:
+                            chosen_idx = None
+                            slot_handle = None
+                            break
+                        if waited >= slot_wait_cap:
+                            chosen_idx = os.getpid() % len(pool)
+                            slot_handle = None
+                            break
+                        now_ts = time.time()
+                        if live_path is not None and now_ts - last_q_live >= 3.0:
+                            last_q_live = now_ts
+                            _publish_live(
+                                {"role": role, "live_path": live_path, "attempted": attempted},
+                                route_alias(pool[0]),
+                                now_ts - waited,
+                                {
+                                    "transport": "magpie-sse-agent",
+                                    "dispatch_started_at": dispatch_started_wall,
+                                    "stream_phase": "queued",
+                                    "turn": turn_num,
+                                    "max_turns": max_turns,
+                                    "last_tool": last_tool_label,
+                                    "queue_wait_sec": int(waited),
+                                    "queued_candidates": [route_alias(r) for r in pool],
+                                },
+                            )
+                        time.sleep(min(0.5, max(0.05, min(slot_wait_cap - waited, rem_total))))
+                        active_cd = _load_cooldowns()
+                        pool = [
+                            r
+                            for r in magpie_routes
+                            if route_alias(r) not in turn_tried
+                            and model_family(r[1]) not in timed_out_families
+                            and route_alias(r) not in active_cd
+                        ]
+                        if sticky_route in pool:
+                            pool.remove(sticky_route)
+                            pool.insert(0, sticky_route)
+                        if not pool:
+                            break
+                    if chosen_idx is None or not pool:
+                        break
+
+                    cand = pool.pop(chosen_idx)
+                    alias = route_alias(cand)
+                    fam = model_family(cand[1])
+                    turn_tried.add(alias)
+                    has_route_fallback = (
+                        bool(pool)
+                        if required_model
+                        else any(model_family(r[1]) != fam for r in pool)
+                    )
+                    can_nudge = bool(
+                        required_model
+                        and _task_timeout_cooldown_sec(required_model) == 0
+                        and turns_done > 0
+                        and mid_run_timeouts < max_mid_run_timeouts
+                    )
+                    has_fallback = has_route_fallback or can_nudge
+                    req_payload = {
+                        "model": f"{cand[0]}/{cand[1]}",
+                        "messages": messages,
+                        "tools": sandbox_tools.TOOL_SCHEMAS,
+                        "tool_choice": "auto",
+                        "stream": True,
+                    }
+                    if effort:
+                        req_payload["reasoning_effort"] = effort
+                    if max_tok:
+                        req_payload["max_tokens"] = max_tok
+                    live_meta = {
+                        "dispatch_started_at": dispatch_started_wall,
+                        "max_turns": max_turns,
+                        "last_tool": last_tool_label,
+                        "tool_calls": ws_agent.tool_call_count,
+                        "attempted": attempted,
+                    }
+                    t_call = time.monotonic()
+                    try:
+                        turn_res = _stream_agent_turn(
+                            role, cand, req_payload, target,
+                            stall_timeout=stall_timeout,
+                            think_timeout=turn_think_timeout,
+                            max_think_chars=turn_think_chars,
+                            turn_timeout=min(turn_timeout, max(30, int(deadline - time.monotonic()))),
+                            required_model=required_model,
+                            has_fallback=has_fallback,
+                            live_path=live_path,
+                            live_meta=live_meta,
+                            turn_num=turn_num,
+                        )
+                        chosen_route = cand
+                    except _RouteFailoverError as exc:
+                        now = time.time()
+                        call_el = round(time.monotonic() - t_call, 2)
+                        if exc.cooldown_until > now:
+                            record_cooldown(alias, exc.cooldown_until, str(exc))
+                            if exc.cooldown_family and not required_model:
+                                for sib in magpie_routes:
+                                    sa = route_alias(sib)
+                                    if sa != alias and model_family(sib[1]) == fam:
+                                        record_cooldown(
+                                            sa, exc.cooldown_until,
+                                            f"同家族连带冷却 ({alias}): {str(exc)[:180]}",
+                                        )
+                        attempted.append(
+                            {"alias": alias, "reason": str(exc)[:300], "elapsed_sec": call_el}
+                        )
+                        if sticky_route == cand:
+                            sticky_route = None
+                        if exc.timed_out:
+                            if not required_model:
+                                timed_out_families.add(fam)
+                            turn_timeout_retries += 1
+                            if turn_timeout_retries > max_turn_retries:
+                                break
+                        continue
+                    finally:
+                        _release_provider_slot(slot_handle)
+
+                if turn_res is None:
+                    if turns_done > 0 and ws_agent.changed_files():
+                        return _finalize({"edits": ws_agent.export_edits()}, partial=True)
+                    cooldowns = _load_cooldowns()
+                    magpie_cooling = {
+                        route_alias(r): cooldowns[route_alias(r)]["until"]
+                        for r in magpie_routes if route_alias(r) in cooldowns
+                    }
+                    cooling = {
+                        route_alias(r): cooldowns[route_alias(r)]["until"]
+                        for r in configured if route_alias(r) in cooldowns
+                    }
+                    if (
+                        turns_done > 0
+                        and any(
+                            route_alias(r) not in cooldowns
+                            and model_family(r[1]) not in timed_out_families
+                            for r in magpie_routes
+                        )
+                        and mid_run_timeouts < max_mid_run_timeouts
+                        and (deadline - time.monotonic()) > 15.0
+                    ):
+                        mid_run_timeouts += 1
+                        _append_user_nudge(
+                            messages,
+                            "Previous turn timed out before issuing a tool call. "
+                            "Emit one small concrete tool call immediately (read_file, replace_in_file, write_file, or run_check).",
+                        )
+                        continue
+                    summary = "；".join(f"{a['alias']} -> {a['reason']}" for a in attempted)
+                    remaining = [
+                        route_alias(r) for r in magpie_routes
+                        if route_alias(r) not in turn_tried
+                        and model_family(r[1]) not in timed_out_families
+                        and route_alias(r) not in magpie_cooling
+                    ]
+                    if remaining:
+                        reason = f"{role} 本轮超时重试预算已用完，仍有 {len(remaining)} 条未试路由，保留冷却并 resume"
+                        action = "resume"
+                    elif len(magpie_cooling) == len(magpie_routes):
+                        reason = f"{role} 当前候选路由全部冷却，等待最早到期后 resume"
+                        action = "wait_until"
+                    else:
+                        reason = f"{role} 全部候选路由不可用，请检查 routes 与失败原因"
+                        action = "inspect_routes"
+                    retry_at = (
+                        min(magpie_cooling.values())
+                        if action == "wait_until" and magpie_cooling
+                        else (min(cooling.values()) if cooling else None)
+                    )
+                    blocked_err = RouteBlocked(
+                        f"{reason}（已依次尝试 {len(attempted)} 条）：{summary}",
+                        {
+                            "role": role,
+                            "required_model": required_model,
+                            "action": action,
+                            "attempted": attempted,
+                            "remaining": remaining,
+                            "cooldowns": cooling,
+                            "retry_at": retry_at,
+                        },
+                    )
+                    blocked_err.turns_done = turns_done
+                    raise blocked_err
+
+                assert chosen_route is not None
+                turns_done += 1
+                sticky_route = chosen_route
+                last_route = chosen_route
+                model_elapsed_sec += float(turn_res["elapsed_sec"])
+                route_responses.setdefault(chosen_route, []).append(turn_res["resp_id"])
+
+                tcs = turn_res["tool_calls"]
+                txt = turn_res["text"]
+                fr = turn_res["finish_reason"]
+
+                if tcs:
+                    # Detect truncated tool_call JSON from finish_reason=length and recover cleanly.
+                    parsed_calls = []
+                    truncated_call = False
+                    for tc in tcs:
+                        raw_a = tc["function"]["arguments"] or "{}"
+                        try:
+                            parsed = json.loads(raw_a)
+                            parsed_calls.append((tc, parsed, None))
+                        except json.JSONDecodeError as jexc:
+                            if fr == "length":
+                                truncated_call = True
+                                break
+                            parsed_calls.append((tc, None, f"invalid JSON arguments: {jexc}"))
+                    if truncated_call:
+                        _append_user_nudge(
+                            messages,
+                            "Your last tool call hit output token limit before closing its JSON arguments. "
+                            "Do not emit huge single payloads; apply edits in smaller incremental steps.",
+                        )
+                        continue
+
+                    messages.append(
+                        {
+                            "role": "assistant",
+                            "content": txt if txt.strip() else None,
+                            "tool_calls": tcs,
+                        }
+                    )
+                    rem_turns = max_turns - turn_num
+                    for tc, parsed, parse_err in parsed_calls:
+                        fn_name = tc["function"]["name"]
+                        arg_hint = ""
+                        if isinstance(parsed, dict):
+                            arg_hint = str(
+                                parsed.get("file") or parsed.get("check_id") or parsed.get("pattern") or ""
+                            )[:48]
+                        last_tool_label = f"{fn_name}({arg_hint})" if arg_hint else fn_name
+                        if live_path is not None:
+                            _publish_live(
+                                {"role": role, "live_path": live_path, "attempted": attempted},
+                                route_alias(chosen_route),
+                                time.time(),
+                                {
+                                    "transport": "magpie-sse-agent",
+                                    "dispatch_started_at": dispatch_started_wall,
+                                    "stream_phase": "tool",
+                                    "turn": turn_num,
+                                    "max_turns": max_turns,
+                                    "last_tool": last_tool_label,
+                                    "tool_calls": ws_agent.tool_call_count + 1,
+                                },
+                            )
+                        if parse_err:
+                            tool_out = json.dumps({"ok": False, "error": parse_err}, ensure_ascii=False)
+                        else:
+                            tool_out = ws_agent.execute_tool(
+                                fn_name,
+                                parsed,
+                                remaining_turns=rem_turns,
+                                remaining_sec=max(10.0, deadline - time.monotonic()),
+                            )
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tc["id"],
+                                "content": tool_out,
+                            }
+                        )
+                        if ws_agent.revise_reason is not None:
+                            return _finalize({"revise": ws_agent.revise_reason})
+                        if ws_agent.finished:
+                            return _finalize({"edits": ws_agent.export_edits()})
+                    continue
+
+                # Plain-text response (no tool_calls): allow clean fallback or gentle nudge.
+                messages.append({"role": "assistant", "content": txt})
+                try:
+                    direct_obj = _extract_json_object(txt)
+                except ValueError:
+                    direct_obj = None
+                if isinstance(direct_obj, dict):
+                    if direct_obj.get("revise"):
+                        return _finalize({"revise": str(direct_obj["revise"])})
+                    if isinstance(direct_obj.get("edits"), list) and not ws_agent.changed_files():
+                        return _finalize({"edits": direct_obj["edits"]})
+                if ws_agent.changed_files() and ws_agent.all_last_checks_passed():
+                    return _finalize({"edits": ws_agent.export_edits()})
+                plain_text_nudges += 1
+                if plain_text_nudges > 2:
+                    if ws_agent.changed_files():
+                        return _finalize({"edits": ws_agent.export_edits()}, partial=True)
+                    raise ValueError(f"{role} ({route_alias(chosen_route)}) 连续未调用工具且未产出修改")
+                _append_user_nudge(
+                    messages,
+                    "Use the sandbox tools (read_file / replace_in_file / write_file / run_check) "
+                    "and then call finish(summary) when done, or revise(reason) if blocked.",
+                )
+
+            if turns_done > 0 and ws_agent.changed_files():
+                return _finalize({"edits": ws_agent.export_edits()}, partial=True)
+            raise ValueError(f"{role} 达到最大工具轮次 ({max_turns}) 或总超时未产出改动")
+        finally:
+            if live_path is not None:
+                with contextlib.suppress(OSError):
+                    live_path.unlink(missing_ok=True)
+
+
+def invoke(
+    role,
+    instruction,
+    material,
+    avoid_families=None,
+    live_path=None,
+    required_model=None,
+    reasoning_effort=None,
+    agent_workspace=None,
+):
     configured = eligible_routes(role, required_model, avoid_families)
+    prior_agent_attempted = []
+    direct_fallback_only = False
+    initial_cd = _load_cooldowns()
+    if (
+        role == "engineer"
+        and isinstance(agent_workspace, dict)
+        and _agent_tools_enabled()
+        and any(r[0] != "__direct__" and route_alias(r) not in initial_cd for r in configured)
+    ):
+        target = _magpie_http_target()
+        if target is not None:
+            gw_ready = True
+            try:
+                check_gateway()
+            except ValueError:
+                if any(r[0] == "__direct__" for r in configured):
+                    gw_ready = False
+                else:
+                    raise
+            if gw_ready:
+                try:
+                    return _invoke_magpie_agent(
+                        role,
+                        material,
+                        agent_workspace,
+                        configured,
+                        target,
+                        avoid_families=avoid_families,
+                        live_path=live_path,
+                        required_model=required_model,
+                        reasoning_effort=reasoning_effort,
+                    )
+                except RouteBlocked as exc:
+                    after_cd = _load_cooldowns()
+                    has_direct = any(
+                        r[0] == "__direct__" and route_alias(r) not in after_cd
+                        for r in configured
+                    )
+                    if (
+                        getattr(exc, "turns_done", 1) == 0
+                        and has_direct
+                        and not exc.recovery.get("remaining")
+                    ):
+                        prior_agent_attempted = list(exc.recovery.get("attempted") or [])
+                        direct_fallback_only = True
+                    else:
+                        raise
     cooldowns = _load_cooldowns()
-    routes = [r for r in configured if route_alias(r) not in cooldowns]
+    routes = [
+        r for r in configured
+        if route_alias(r) not in cooldowns
+        and (not direct_fallback_only or r[0] == "__direct__")
+    ]
     if any(r[0] != "__direct__" for r in routes):
         try:
             check_gateway()
@@ -1324,34 +2509,97 @@ def invoke(role, instruction, material, avoid_families=None, live_path=None, req
         + safe_user_prompt
     )
     timeout_sec = _env_int("HIS_DELIVER_MODEL_TIMEOUT", 900, 60, 1800)
+    slot_wait_cap = _env_int("HIS_DELIVER_SLOT_WAIT_TIMEOUT", 480, 0, 1800)
     sys_prompt = _profile_system_prompt()
 
     avoid_set = {str(f).lower() for f in (avoid_families or ()) if f}
-    attempted = []
+    attempted = list(prior_agent_attempted)
+    tried_aliases = {a["alias"] for a in prior_agent_attempted if isinstance(a, dict) and a.get("alias")}
     timed_out_families = set()
     timeout_retries = 0
-    max_timeout_retries = 1
+    default_timeout_retries = 2 if required_model else 1
+    max_timeout_retries = _env_int(
+        "HIS_DELIVER_MAX_TIMEOUT_RETRIES", default_timeout_retries, 0, 10
+    )
+    prior_length_truncated = False
     dispatch_started = time.monotonic()
+    gateway_ok = (not direct_fallback_only) and (
+        any(r[0] != "__direct__" for r in routes)
+        or all(r[0] == "__direct__" for r in configured)
+    )
+
+    def _eligible_pending(active_cd):
+        pool = configured if gateway_ok else [r for r in configured if r[0] == "__direct__"]
+        return [
+            r
+            for r in pool
+            if route_alias(r) not in tried_aliases
+            and model_family(r[1]) not in timed_out_families
+            and route_alias(r) not in active_cd
+        ]
+
     try:
-        queue_routes = list(routes)
-        idx = 0
-        while idx < len(queue_routes):
-            route = queue_routes[idx]
-            idx += 1
+        while True:
+            active_cd = _load_cooldowns()
+            pending = _eligible_pending(active_cd)
+            if not pending:
+                break
+
+            # Prefer the highest-ranked route with an available per-provider concurrency slot.
+            chosen_idx = None
+            slot_handle = None
+            queue_started = time.monotonic()
+            last_queue_live = 0.0
+            while chosen_idx is None:
+                for cand_i, cand_r in enumerate(pending):
+                    handle, acquired = _try_acquire_provider_slot(role, cand_r[0])
+                    if acquired:
+                        chosen_idx = cand_i
+                        slot_handle = handle
+                        break
+                if chosen_idx is not None:
+                    break
+                waited = time.monotonic() - queue_started
+                if waited >= slot_wait_cap:
+                    chosen_idx = os.getpid() % len(pending)
+                    slot_handle = None
+                    break
+                now_ts = time.time()
+                if now_ts - last_queue_live >= 4.0:
+                    last_queue_live = now_ts
+                    _publish_live(
+                        {"role": role, "live_path": live_path, "attempted": attempted},
+                        route_alias(pending[0]),
+                        now_ts - waited,
+                        {
+                            "transport": "magpie-sse",
+                            "stream_phase": "queued",
+                            "queue_wait_sec": int(waited),
+                            "queued_candidates": [route_alias(r) for r in pending],
+                        },
+                    )
+                time.sleep(min(1.0, max(0.05, slot_wait_cap - waited)))
+                active_cd = _load_cooldowns()
+                pending = _eligible_pending(active_cd)
+                if not pending:
+                    break
+            if chosen_idx is None or not pending:
+                break
+
+            route = pending.pop(chosen_idx)
             alias = route_alias(route)
+            tried_aliases.add(alias)
             fam = model_family(route[1])
             active_cd = _load_cooldowns()
-            if fam in timed_out_families or alias in active_cd:
-                continue
             has_cross_fallback = any(
                 model_family(r[1]) != fam
                 and model_family(r[1]) not in timed_out_families
                 and route_alias(r) not in active_cd
-                for r in queue_routes[idx:]
+                for r in pending
             )
             has_fallback = has_cross_fallback or bool(
                 required_model
-                and any(route_alias(r) not in active_cd for r in queue_routes[idx:])
+                and any(route_alias(r) not in active_cd for r in pending)
             )
             ctx = {
                 "role": role,
@@ -1362,6 +2610,8 @@ def invoke(role, instruction, material, avoid_families=None, live_path=None, req
                 "has_cross_family_fallback": has_cross_fallback,
                 "has_fallback_route": has_fallback,
                 "required_model": required_model,
+                "reasoning_effort": reasoning_effort,
+                "skip_early_thinking_cut": bool(required_model and prior_length_truncated),
             }
             _publish_live(ctx, alias, time.time())
             tok = _INVOKE_CTX.set(ctx)
@@ -1371,10 +2621,12 @@ def invoke(role, instruction, material, avoid_families=None, live_path=None, req
             except _RouteFailoverError as exc:
                 now = time.time()
                 call_elapsed = round(time.monotonic() - call_started, 2)
+                if exc.length_truncated:
+                    prior_length_truncated = True
                 if exc.cooldown_until > now:
                     record_cooldown(alias, exc.cooldown_until, str(exc))
                     if exc.cooldown_family and not required_model:
-                        for sib in queue_routes:
+                        for sib in routes:
                             sib_alias = route_alias(sib)
                             if sib_alias != alias and model_family(sib[1]) == fam:
                                 record_cooldown(
@@ -1394,6 +2646,7 @@ def invoke(role, instruction, material, avoid_families=None, live_path=None, req
                 continue
             finally:
                 _INVOKE_CTX.reset(tok)
+                _release_provider_slot(slot_handle)
             receipt = dict(receipt)
             receipt.setdefault("elapsed_sec", round(time.monotonic() - call_started, 2))
             receipt["dispatch_elapsed_sec"] = round(time.monotonic() - dispatch_started, 2)
@@ -1407,8 +2660,7 @@ def invoke(role, instruction, material, avoid_families=None, live_path=None, req
         cooldowns = _load_cooldowns()
         cooling = {route_alias(r): cooldowns[route_alias(r)]["until"]
                    for r in configured if route_alias(r) in cooldowns}
-        remaining = [route_alias(r) for r in queue_routes[idx:]
-                     if model_family(r[1]) not in timed_out_families and route_alias(r) not in cooling]
+        remaining = [route_alias(r) for r in _eligible_pending(cooldowns)]
         if remaining:
             reason = f"{role} 本轮超时重试预算已用完，仍有 {len(remaining)} 条未试路由，保留冷却并 resume"
             action = "resume"
@@ -1441,15 +2693,32 @@ def on_disk(path, obj):
     os.replace(f.name, path)
 
 
-def dispatch(job, role, instruction, material, avoid_families=None, required_model=None):
+def dispatch(
+    job,
+    role,
+    instruction,
+    material,
+    avoid_families=None,
+    required_model=None,
+    reasoning_effort=None,
+    agent_workspace=None,
+):
     """An orphaned model helper keeps its lock and publishes the same receipt."""
     import sys
 
     job.mkdir(parents=True, exist_ok=True)
     if not (job / "input.json").exists():
         payload = [role, instruction, material]
-        if avoid_families or required_model:
-            payload.append({"avoid_families": list(avoid_families or []), "required_model": required_model})
+        if avoid_families or required_model or reasoning_effort or agent_workspace:
+            opts = {
+                "avoid_families": list(avoid_families or []),
+                "required_model": required_model,
+            }
+            if reasoning_effort:
+                opts["reasoning_effort"] = reasoning_effort
+            if agent_workspace:
+                opts["agent_workspace"] = agent_workspace
+            payload.append(opts)
         on_disk(job / "input.json", payload)
     subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), str(job)],
@@ -1488,6 +2757,8 @@ def run_job(job):
                         args[2],
                         avoid_families=opts.get("avoid_families"),
                         required_model=opts.get("required_model"),
+                        reasoning_effort=opts.get("reasoning_effort"),
+                        agent_workspace=opts.get("agent_workspace"),
                         live_path=job / "live.json",
                     )
                 }

@@ -22,7 +22,16 @@ def digest(obj):
 
 def git(repo, *args):
     p = subprocess.run(
-        ["git", "-c", "core.hooksPath=/dev/null", "-C", str(repo), *args],
+        [
+            "git",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.quotepath=false",
+            "-C",
+            str(repo),
+            *args,
+        ],
         capture_output=True,
         text=True,
         timeout=500,
@@ -65,6 +74,153 @@ NON_GOAL_HEADING_RE = re.compile(
 NEGATION_CONTEXT_RE = re.compile(
     r"(?:不修改|不改动|不改|不动|不涉及|不放宽|无需改|无需修改|仅参考|仅参照|参照同|独立于|非本单|不包含|不属于)"
 )
+
+
+_VALID_REVIEW_MODES = ("full", "light")
+_VALID_EFFORTS = ("none", "minimal", "low", "medium", "high", "max")
+_FAILURE_ANCHOR_RE = re.compile(
+    r"(?:^\s*not ok\s+\d+|^\s*(?:✖|×)\s+|^\s*# failing tests:|"
+    r"^\s*FAIL(?:ED)?(?:\s+|:|$)|^\s*FAILURE:|>\s*Task\s+:\S+\s+FAILED|"
+    r"\.java:\d+:\s*(?:error|错误):|error\s+TS\d+:|^\s*\d+:\d+\s+error\s+|"
+    r"^\s*[\w.$]+Test\s*>\s*.*\s+FAILED|"
+    r"AssertionError|ERR_ASSERTION|Traceback \(most recent call last\):|^\s*E\s+assert\b|"
+    r"(?:SyntaxError|ReferenceError|TypeError|RangeError|CompileError|"
+    r"ModuleNotFoundError|ImportError|AttributeError|KeyError|ValueError|"
+    r"NullPointerException|IllegalArgumentException|IllegalStateException|"
+    r"AssertionFailedError|ComparisonFailure|MockitoException|"
+    r"UnnecessaryStubbingException|WantedButNotInvoked)(?::|\s|$)|"
+    r"Code style issues found|\[warn\]\s+\S+\.(?:m?js|cjs|jsx?|tsx?|vue|css|scss|json)\b|"
+    r"规则\s+\d+\.\d+|^\s*ERROR(?:\s+|:)\S)"
+)
+_FAILING_SECTION_RE = re.compile(r"^\s*(?:# failing tests:|Failing tests:|FAILURE:)")
+
+
+def _env_bool(name, default):
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() not in ("0", "false", "no", "off")
+
+
+def extract_log_excerpt(path, exit_code, max_chars=8000, tail_chars=2500):
+    """Return full small failure logs or failure-anchored excerpts for large logs."""
+    size = path.stat().st_size
+    if exit_code == 0:
+        with path.open("rb") as f:
+            f.seek(max(0, size - tail_chars))
+            return f.read().decode("utf-8", errors="replace")
+    if size <= max_chars:
+        return path.read_bytes().decode("utf-8", errors="replace")
+
+    max_scan_bytes = 2 * 1024 * 1024
+    if size <= max_scan_bytes:
+        raw_text = path.read_bytes().decode("utf-8", errors="replace")
+        scan_note = ""
+    else:
+        head_bytes = 256 * 1024
+        tail_bytes = max_scan_bytes - head_bytes
+        with path.open("rb") as f:
+            head_raw = f.read(head_bytes)
+            f.seek(size - tail_bytes)
+            tail_raw = f.read(tail_bytes)
+        raw_text = (
+            head_raw.decode("utf-8", errors="replace")
+            + f"\n... [skipped {size - max_scan_bytes} middle bytes] ...\n"
+            + tail_raw.decode("utf-8", errors="replace")
+        )
+        scan_note = ", sampled head+tail"
+
+    if len(raw_text) <= max_chars:
+        return raw_text
+
+    lines = raw_text.splitlines()
+    total_lines = len(lines)
+    spans = []
+    for idx, line in enumerate(lines):
+        if not _FAILURE_ANCHOR_RE.search(line):
+            continue
+        before = 2
+        after = 45 if _FAILING_SECTION_RE.search(line) else 12
+        lo = max(0, idx - before)
+        hi = min(total_lines, idx + after + 1)
+        if spans and lo <= spans[-1][1] + 2:
+            spans[-1] = (spans[-1][0], max(spans[-1][1], hi))
+        else:
+            spans.append((lo, hi))
+
+    tail_budget = min(1800, max_chars // 4)
+    tail_text = raw_text[-tail_budget:].lstrip("\r\n")
+    header = f"[extracted failure excerpts from {size}B log ({total_lines} lines{scan_note})]\n"
+
+    if not spans:
+        head_budget = max(500, max_chars - tail_budget - len(header) - 80)
+        head_text = raw_text[:head_budget].rstrip("\r\n")
+        return (
+            f"{header}{head_text}\n\n"
+            f"... [truncated middle of {size}B log; full log at {path.name}] ...\n\n"
+            f"{tail_text}"
+        )
+
+    excerpt_budget = max(1200, max_chars - tail_budget - len(header) - 160)
+    chunks = []
+    used = 0
+    covered_end = 0
+    clipped = False
+    omitted_spans = 0
+    for i, (lo, hi) in enumerate(spans):
+        block_lines = [f"--- lines {lo + 1}-{hi} ---", *lines[lo:hi]]
+        block = "\n".join(block_lines) + "\n"
+        if used + len(block) > excerpt_budget:
+            remaining = excerpt_budget - used
+            if not chunks and remaining > 200:
+                chunks.append(block[:remaining] + "\n... [excerpt clipped]\n")
+                clipped = True
+                omitted_spans = len(spans) - i - 1
+            else:
+                omitted_spans = len(spans) - i
+            break
+        chunks.append(block)
+        used += len(block)
+        covered_end = hi
+
+    body = "".join(chunks)
+    if omitted_spans:
+        body += f"... [{omitted_spans} more failure block(s) omitted; inspect {path.name}] ...\n"
+
+    # Avoid repeating tail lines when the final span already covers the end of the file.
+    if not clipped and covered_end >= total_lines and tail_text.splitlines():
+        last_line = tail_text.splitlines()[-1]
+        if len(last_line.strip()) >= 4 and last_line in body:
+            return header + body.rstrip("\n")
+
+    return f"{header}{body}\n--- tail summary ---\n{tail_text}"
+
+
+def _validate_review_and_effort(plan):
+    if "review_mode" in plan and plan["review_mode"] is not None:
+        require(
+            plan["review_mode"] in _VALID_REVIEW_MODES,
+            "review_mode 须为 full 或 light",
+        )
+    if "reasoning_effort" in plan and plan["reasoning_effort"] is not None:
+        eff = plan["reasoning_effort"]
+        if isinstance(eff, str):
+            require(
+                eff.strip().lower() in _VALID_EFFORTS,
+                "reasoning_effort 须为 none/minimal/low/medium/high/max",
+            )
+        elif isinstance(eff, dict):
+            require(
+                bool(eff)
+                and set(eff) <= {"engineer", "reviewer"}
+                and all(
+                    isinstance(v, str) and v.strip().lower() in _VALID_EFFORTS
+                    for v in eff.values()
+                ),
+                "reasoning_effort 字典仅支持 engineer/reviewer 且值须合法",
+            )
+        else:
+            require(False, "reasoning_effort 格式无效")
 
 
 def _validate_scope(plan):
@@ -296,6 +452,7 @@ def validate(plan):
         require(c["checks"] and set(c["checks"]) <= ids, "验收项缺少有效测试")
     require(set().union(*(set(c["checks"]) for c in cases)) == ids, "存在未关联验证")
     _validate_scope(plan)
+    _validate_review_and_effort(plan)
 
 
 def checkout(run, plan, versions):
@@ -389,6 +546,9 @@ def edit(run, plan, edits):
             require(not path.exists(), f"新增文件已存在: {e['file']}")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(new)
+        elif old == "__REPLACE_ALL__":
+            require(path.exists(), f"待替换文件不存在: {e['file']}")
+            path.write_bytes(new.encode("utf-8"))
         else:
             content = path.read_bytes().decode()
             count = content.count(old)
@@ -462,10 +622,21 @@ def differences(run, plan, versions, compact_new_files=False):
     return out
 
 
-def verify(run, plan, versions, checks):
+def verify(run, plan, versions, checks, fail_fast=None):
     """Each assertion gets a separate checkout. Test writes stay in its temp tree."""
+    if fail_fast is None:
+        fail_fast = _env_bool("HIS_DELIVER_VERIFY_FAIL_FAST", True)
+    try:
+        max_fail_chars = max(
+            2500, min(int(os.environ.get("HIS_DELIVER_FAIL_EXCERPT_CHARS", "8000")), 32000)
+        )
+    except ValueError:
+        max_fail_chars = 8000
     evidence = []
+    had_failure = False
     for c in checks:
+        if had_failure and fail_fast and not c.get("always_run"):
+            continue
         with tempfile.TemporaryDirectory(prefix="his-check-") as td:
             tmp = Path(td).resolve()
             for name, sha in versions.items():
@@ -548,7 +719,10 @@ def verify(run, plan, versions, checks):
                 except subprocess.TimeoutExpired:
                     import signal
 
-                    os.killpg(proc.pid, signal.SIGKILL)
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
                     proc.wait()
                     code = 124
                 out.seek(0)
@@ -561,9 +735,9 @@ def verify(run, plan, versions, checks):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with target.open("wb") as saved:
                     shutil.copyfileobj(out, saved)
-            with target.open("rb") as f:
-                f.seek(max(0, target.stat().st_size - 2500))
-                tail = f.read().decode(errors="replace")
+            tail = extract_log_excerpt(target, code, max_chars=max_fail_chars)
+            if code != 0:
+                had_failure = True
             evidence.append(
                 {
                     "check": c["id"],

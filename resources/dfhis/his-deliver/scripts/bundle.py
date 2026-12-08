@@ -253,6 +253,10 @@ def render_bundle(issue: str, issue_dir: Path, spec: dict, write: bool = True) -
         plan["required_models"] = spec["required_models"]
     if "scope" in spec and spec["scope"] is not None:
         plan["scope"] = spec["scope"]
+    if "review_mode" in spec and spec["review_mode"] is not None:
+        plan["review_mode"] = spec["review_mode"]
+    if "reasoning_effort" in spec and spec["reasoning_effort"] is not None:
+        plan["reasoning_effort"] = spec["reasoning_effort"]
     validate(plan)
 
     red = spec.get("red_test")
@@ -341,6 +345,15 @@ def render_bundle(issue: str, issue_dir: Path, spec: dict, write: bool = True) -
         if contract_status == "ready_to_build"
         else "等待澄清阻断问题后再启动编码"
     )
+    raw_plain_brief = spec.get("plain_brief")
+    plain_brief_lines: list[str] = []
+    if isinstance(raw_plain_brief, str) and raw_plain_brief.strip():
+        plain_brief_lines = [_portable(raw_plain_brief.strip())]
+    elif isinstance(raw_plain_brief, list):
+        plain_brief_lines = [_portable(str(x).strip()) for x in raw_plain_brief if str(x).strip()]
+    plain_brief_comment_id = str(spec.get("plain_brief_comment_id") or "").strip()
+    description_sha256 = str(spec.get("description_sha256") or "").strip()
+
     prd_parts = [
         f"# {issue} {title} PRD And Code Analysis",
         "",
@@ -363,6 +376,19 @@ def render_bundle(issue: str, issue_dir: Path, spec: dict, write: bool = True) -
         f"- **最终诉求**：{intent}",
         *[f"- **现象与证据**：{_portable(line)}" for line in summary_lines],
         "- **不做边界**：" + "；".join(_portable(x) for x in non_goals),
+    ]
+    if plain_brief_lines or plain_brief_comment_id or description_sha256:
+        prd_parts.extend(["", "### 2.1 需求大白话（1 分钟看懂）", ""])
+        if plain_brief_lines:
+            prd_parts.extend(plain_brief_lines)
+        if plain_brief_comment_id or description_sha256:
+            meta_bits = []
+            if plain_brief_comment_id:
+                meta_bits.append(f"`commentId={plain_brief_comment_id}`")
+            if description_sha256:
+                meta_bits.append(f"`description_sha256={description_sha256}`")
+            prd_parts.append(f"- **云效大白话评论台账**：{' / '.join(meta_bits)}")
+    prd_parts.extend([
         "",
         "## 3. 六维对照表",
         "",
@@ -373,7 +399,7 @@ def render_bundle(issue: str, issue_dir: Path, spec: dict, write: bool = True) -
         "## 4. 代码定位与修改范围",
         "",
         *[f"- {_portable(line)}" for line in root_causes],
-    ]
+    ])
     if excluded:
         prd_parts.append("- **已排除项**：" + "；".join(_portable(x) for x in excluded))
     if red_lines:
@@ -417,6 +443,21 @@ def render_bundle(issue: str, issue_dir: Path, spec: dict, write: bool = True) -
         "## 2. 已证事实及证据位置",
         "",
         f"- 归档与快照：`requirement.md`、`snapshot.md`、`PRD_AND_CODE_ANALYSIS.md`、`plan.json`（`{project}` / `{system_name}`）。",
+        *(
+            [
+                "- 大白话云效评论台账："
+                + " / ".join(
+                    bit
+                    for bit in (
+                        f"`commentId={plain_brief_comment_id}`" if plain_brief_comment_id else "",
+                        f"`description_sha256={description_sha256}`" if description_sha256 else "",
+                    )
+                    if bit
+                )
+            ]
+            if (plain_brief_comment_id or description_sha256)
+            else []
+        ),
         *[f"- {_portable(line)}" for line in root_causes],
         *[f"- 红测：{line}" for line in red_lines],
         "",
@@ -484,6 +525,12 @@ def render_bundle(issue: str, issue_dir: Path, spec: dict, write: bool = True) -
             }
             if "required_models" in plan:
                 st_plan["required_models"] = plan["required_models"]
+            st_review_mode = st_cfg.get("review_mode", plan.get("review_mode"))
+            if st_review_mode is not None:
+                st_plan["review_mode"] = st_review_mode
+            st_effort = st_cfg.get("reasoning_effort", plan.get("reasoning_effort"))
+            if st_effort is not None:
+                st_plan["reasoning_effort"] = st_effort
             validate(st_plan)
 
             st_notes = _as_lines(st_cfg.get("notes"), f"stages.{stage_id}.notes", allow_empty=True)

@@ -139,7 +139,7 @@ Complex requirement stage ownership and acceptance mapping follow [quality-contr
 
 Before code changes, read [delivery-workflow.md](references/delivery-workflow.md). It contains the isolated-worktree, edit guard, tests, commit, push, attachment, comment, and structured-field rules.
 
-- **Antigravity CLI 自动化待办池路由**：在 Antigravity CLI（`agy`）及 Orca「云效待办池」处理 HIS 代码类需求时，定位入口并跑通最小红测后优先用 `his-deliver` 的 `deliver.py start <工单号> --spec <spec.json>` 一次生成前置分析/PRD/快照/计划产物并启动后台「GLM-5.4 编码 → 隔离沙箱验证 → Kimi 3.1 Pro 两轮独立评审」；待 `stage=ready` 并由当前 Gemini 完成全仓业务终审后，再将候选差异落入工单交付工作区执行下文提交、推送与云效回写。
+- **多模型外部编码流水线（`his-deliver`，默认关闭）**：日常在 Antigravity CLI（`agy`）及 Orca「云效待办池」处理 HIS 代码类需求时，**默认不开启 `his-deliver`**——由当前终端模型直接在工单隔离 worktree 中完成编码、单测/构建验证与下文提交流程。仅当用户或任务**显式调用 `/his-deliver`** 时，才使用 `his-deliver` 执行后台多轮沙箱编码与独立评审，待 `stage=ready` 并由主控终审后将候选差异落入工单交付工作区。
 
 Hard constraints:
 

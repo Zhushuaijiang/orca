@@ -2016,3 +2016,959 @@ class DeliveryTest(unittest.TestCase):
         self.assertIn("HEAD_CONFLICT_CHECK", sample_text)
         self.assertIn("TAIL_STUCK_LOOP", sample_text)
         self.assertIn("reasoning_chars:", sample_text)
+
+    def test_failure_log_excerpt_preserves_early_errors_and_small_logs(self):
+        # 1) Small failure log (<= 8000B) returned in full instead of clipped to 2500B tail
+        small_log = self.root / "small-fail.log"
+        small_body = "EARLY_COMPILE_ERROR: Foo.java:42: error: cannot find symbol\n" + ("note: deprecation\n" * 200)
+        small_log.write_text(small_body, encoding="utf-8")
+        self.assertGreater(small_log.stat().st_size, 2500)
+        self.assertLess(small_log.stat().st_size, 8000)
+        self.assertEqual(ws.extract_log_excerpt(small_log, 1), small_body)
+        # Success log stays compact at 2500B tail
+        self.assertLessEqual(len(ws.extract_log_excerpt(small_log, 0).encode("utf-8")), 2500)
+
+        # 2) Large TAP log (> 20KB) with failure early and passing tests at the end
+        tap_lines = [
+            "ok 1 - boot",
+            "not ok 2 - readEvents returns WORKBENCH_BFF_BUSINESS_ERROR",
+            "  ---",
+            "  AssertionError [ERR_ASSERTION]: expected 'A' to equal 'B'",
+            "  ...",
+        ]
+        for i in range(3, 400):
+            tap_lines.append(f"ok {i} - passing test item number {i} with padding text here")
+        tap_lines.extend(["1..399", "# pass 398", "# fail 1"])
+        big_log = self.root / "big-tap.log"
+        big_log.write_text("\n".join(tap_lines) + "\n", encoding="utf-8")
+        excerpt = ws.extract_log_excerpt(big_log, 1, max_chars=4000)
+        self.assertIn("not ok 2 - readEvents returns WORKBENCH_BFF_BUSINESS_ERROR", excerpt)
+        self.assertIn("AssertionError [ERR_ASSERTION]", excerpt)
+        self.assertIn("# fail 1", excerpt)
+        self.assertLessEqual(len(excerpt), 4300)
+
+        # 3) Large failure log with no known anchor falls back to head + tail
+        plain_log = self.root / "plain-fail.log"
+        plain_log.write_text("HEAD_MARKER_123\n" + ("noise line\n" * 1500) + "TAIL_MARKER_999\n")
+        plain_excerpt = ws.extract_log_excerpt(plain_log, 1, max_chars=3000)
+        self.assertIn("HEAD_MARKER_123", plain_excerpt)
+        self.assertIn("TAIL_MARKER_999", plain_excerpt)
+
+    def test_verify_fail_fast_skips_later_checks_but_keeps_always_run(self):
+        import os
+
+        marker = self.root / "slow-ran"
+        always_marker = self.root / "always-ran"
+        plan = copy.deepcopy(self.plan)
+        plan["checks"] = [
+            {"id": "fast-fail", "repo": "app", "argv": [sys.executable, "-c", "import sys; print('boom'); sys.exit(1)"]},
+            {"id": "slow-all", "repo": "app", "argv": [sys.executable, "-c", f"print({str(marker)!r})"]},
+        ]
+        plan["acceptance"][0]["checks"] = ["fast-fail", "slow-all"]
+        ws.checkout(self.run, plan, {"app": self.base})
+        checks_with_gate = plan["checks"] + [
+            {"id": "sql-gate", "repo": "app", "argv": [sys.executable, "-c", f"print({str(always_marker)!r})"], "always_run": True}
+        ]
+        rows = ws.verify(self.run, plan, {"app": self.base}, checks_with_gate, fail_fast=True)
+        self.assertEqual([r["check"] for r in rows], ["fast-fail", "sql-gate"])
+        with patch.dict(os.environ, {"HIS_DELIVER_VERIFY_FAIL_FAST": "0"}):
+            rows_all = ws.verify(self.run, plan, {"app": self.base}, checks_with_gate)
+        self.assertEqual([r["check"] for r in rows_all], ["fast-fail", "slow-all", "sql-gate"])
+
+        # deliver.advance reports skipped check IDs in feedback
+        self.plan = plan
+        self.submit()
+        st = d.load(self.db)
+        st["stage"] = "verify"
+        d.advance(self.run, st, self.worker)
+        self.assertEqual(st["stage"], "implement")
+        self.assertTrue(any("slow-all" in fb and "fail-fast" in fb for fb in st["feedback"]))
+
+    def test_ratelimit_short_cooldown_and_fixed_model_no_global_timeout_poison(self):
+        import http.server
+        import os
+        import threading
+
+        now = 1796710000.0
+        # 1302 burst rate limit -> short 45s cooldown; quota exhaustion -> 600s cooldown
+        burst_until = models.parse_cooldown_until(
+            "acct1: 您的账户已达到速率限制，请您控制请求频率 (HTTP 429, 1302)", now=now
+        )
+        self.assertAlmostEqual(burst_until, now + 45.0, places=0)
+        quota_until = models.parse_cooldown_until(
+            "APIProviderQuotaExhaustedError (429): quota exceeded", now=now
+        )
+        self.assertAlmostEqual(quota_until, now + 600.0, places=0)
+
+        ledger = self.root / ".config/magpie/usage.jsonl"
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        seen_bodies = []
+
+        class FixedModelHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                seen_bodies.append(body)
+                mdl = body["model"]
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                if mdl.startswith("acct1/"):
+                    fr = {"id": "r-len", "choices": [{"delta": {"reasoning_content": "T" * 100}, "finish_reason": "length"}]}
+                    self.wfile.write(f"data: {json.dumps(fr)}\n\ndata: [DONE]\n\n".encode())
+                    self.wfile.flush()
+                    return
+                if mdl.startswith("acct2/"):
+                    # Because acct1 ended with finish=length, acct2 must NOT be early-cut at 20000 chars
+                    fr1 = {"id": "r-ok", "choices": [{"delta": {"reasoning_content": "R" * 22000}}]}
+                    fr2 = {"id": "r-ok", "choices": [{"delta": {"content": '{"edits":[]}'}, "finish_reason": "stop"}]}
+                    with ledger.open("a", encoding="utf-8") as lf:
+                        lf.write(json.dumps({
+                            "response_id": "r-ok", "status": 200,
+                            "provider": "acct2", "host": "open.bigmodel.cn",
+                            "served": "glm-5.4", "req": "acct2/glm-5.4",
+                        }) + "\n")
+                    self.wfile.write(f"data: {json.dumps(fr1)}\n\ndata: {json.dumps(fr2)}\n\ndata: [DONE]\n\n".encode())
+                    self.wfile.flush()
+                    return
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FixedModelHandler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        self.addCleanup(srv.server_close)
+
+        kimi_cfg = self.root / ".kimi-code/config.toml"
+        kimi_cfg.parent.mkdir(parents=True, exist_ok=True)
+        kimi_cfg.write_text(
+            f'[providers.magpie]\nbase_url = "http://127.0.0.1:{port}/v1"\napi_key = "k"\n'
+            '[models."magpie/acct1/glm-5.4"]\nprovider = "magpie"\nmodel = "acct1/glm-5.4"\n'
+            '[models."magpie/acct2/glm-5.4"]\nprovider = "magpie"\nmodel = "acct2/glm-5.4"\n'
+            '[models."magpie/acct3/glm-5.4"]\nprovider = "magpie"\nmodel = "acct3/glm-5.4"\n'
+        )
+        (self.root / ".config/magpie/providers.json").write_text(json.dumps({
+            "providers": [
+                {"id": "acct1", "chat": "https://open.bigmodel.cn/api/coding/paas/v4", "models": ["glm-5.4"]},
+                {"id": "acct2", "chat": "https://open.bigmodel.cn/api/coding/paas/v4", "models": ["glm-5.4"]},
+                {"id": "acct3", "chat": "https://open.bigmodel.cn/api/coding/paas/v4", "models": ["glm-5.4"]},
+            ]
+        }))
+        with (
+            patch.object(Path, "home", return_value=self.root),
+            patch.dict(os.environ, {
+                "HIS_DELIVER_MAX_THINKING_CHARS": "20000",
+                "HIS_DELIVER_ENGINEER_MAX_TOKENS": "16384",
+            }),
+        ):
+            reply, rec = models.invoke(
+                "engineer", "edit", {"a": 1}, required_model="glm-5.4", reasoning_effort="medium"
+            )
+            self.assertEqual(reply, {"edits": []})
+            self.assertEqual(rec["provider"], "acct2")
+            # Fixed-model finish=length must NOT poison global cooldowns.json
+            self.assertEqual(models.active_cooldowns(), {})
+            self.assertEqual(seen_bodies[0].get("reasoning_effort"), "medium")
+            self.assertEqual(seen_bodies[0].get("max_tokens"), 16384)
+
+            # Fixed-model retries all 3 same-model accounts before blocking (default max_timeout_retries=2)
+            three_err = models._RouteFailoverError("thinking", 0.0, timed_out=True, cooldown_family=True)
+            with patch.object(models, "_invoke_once", side_effect=[three_err, three_err, ({"edits": []}, {"model": "glm-5.4", "responses": ["x"], "receipt_mode": "magpie-ledger"})]) as send:
+                _, rec3 = models.invoke("engineer", "edit", {}, required_model="glm-5.4")
+            self.assertEqual(send.call_count, 3)
+            self.assertEqual(len(rec3["attempted"]), 2)
+
+    def test_health_routing_and_provider_slot_work_stealing(self):
+        import datetime
+
+        kimi_cfg = self.root / ".kimi-code/config.toml"
+        kimi_cfg.parent.mkdir(parents=True, exist_ok=True)
+        kimi_cfg.write_text(
+            '[providers.magpie]\nbase_url = "http://127.0.0.1:3425"\n'
+            '[models."magpie/zhipu/glm-5.4"]\nprovider = "magpie"\nmodel = "zhipu/glm-5.4"\n'
+            '[models."magpie/fastp/glm-5.4"]\nprovider = "magpie"\nmodel = "fastp/glm-5.4"\n'
+            '[models."magpie/kimi-code-cn/k3.1-pro"]\nprovider = "magpie"\nmodel = "kimi-code-cn/k3.1-pro"\n'
+        )
+        magpie_dir = self.root / ".config/magpie"
+        magpie_dir.mkdir(parents=True, exist_ok=True)
+        (magpie_dir / "providers.json").write_text(json.dumps({
+            "providers": [
+                {"id": "zhipu", "chat": "https://open.bigmodel.cn/api/coding/paas/v4", "models": ["glm-5.4"]},
+                {"id": "fastp", "chat": "https://open.bigmodel.cn/api/coding/paas/v4", "models": ["glm-5.4"]},
+                {"id": "kimi-code-cn", "chat": "https://api.kimi.com/coding/v1", "models": ["k3.1-pro"]},
+            ]
+        }))
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        rows = [
+            # zhipu: 1/4 ok (25%)
+            {"t": now_iso, "agent": "his-deliver", "provider": "zhipu", "model": "glm-5.4", "status": 200, "stop": "stop", "ms": 340000},
+            {"t": now_iso, "agent": "his-deliver", "provider": "zhipu", "model": "glm-5.4", "status": 499, "ms": 300000},
+            {"t": now_iso, "agent": "his-deliver", "provider": "zhipu", "model": "glm-5.4", "status": 499, "ms": 300000},
+            {"t": now_iso, "agent": "his-deliver", "provider": "zhipu", "model": "glm-5.4", "status": 429, "ms": 500},
+            # fastp: 4/4 ok (100%), plus ignored handed_on 403
+            {"t": now_iso, "agent": "his-deliver", "provider": "fastp", "model": "glm-5.4", "status": 403, "handed_on": True, "ms": 200},
+            {"t": now_iso, "agent": "his-deliver", "provider": "fastp", "model": "glm-5.4", "status": 200, "stop": "stop", "ms": 150000},
+            {"t": now_iso, "agent": "his-deliver", "provider": "fastp", "model": "glm-5.4", "status": 200, "stop": "stop", "ms": 160000},
+            {"t": now_iso, "agent": "his-deliver", "provider": "fastp", "model": "glm-5.4", "status": 200, "stop": "stop", "ms": 170000},
+            {"t": now_iso, "agent": "his-deliver", "provider": "fastp", "model": "glm-5.4", "status": 200, "stop": "stop", "ms": 180000},
+        ]
+        (magpie_dir / "usage.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+
+        with patch.object(Path, "home", return_value=self.root):
+            ranked = [models.route_alias(r) for r in models.available_routes("engineer")]
+            self.assertEqual(ranked[:2], ["magpie/fastp/glm-5.4", "magpie/zhipu/glm-5.4"])
+            self.assertEqual(ranked[2], "magpie/kimi-code-cn/k3.1-pro")
+            # Hold fastp's concurrency slot -> work-stealing picks idle zhipu immediately
+            held, ok = models._try_acquire_provider_slot("engineer", "fastp")
+            self.assertTrue(ok)
+            try:
+                picked = []
+
+                def fake_once(role, route, brief_text, ledger, timeout_sec):
+                    picked.append(models.route_alias(route))
+                    return {"edits": []}, {"model": route[1], "provider": route[0], "receipt_mode": "magpie-ledger", "responses": ["r1"]}
+
+                with (
+                    patch.object(models, "check_gateway", return_value="127.0.0.1:3425"),
+                    patch.object(models, "_invoke_once", side_effect=fake_once),
+                ):
+                    models.invoke("engineer", "edit", {}, required_model="glm-5.4")
+                self.assertEqual(picked, ["magpie/zhipu/glm-5.4"])
+            finally:
+                models._release_provider_slot(held)
+
+    def test_light_review_mode_skips_risk_and_r2_with_strict_receipts(self):
+        required = {"engineer": "glm-5.4", "reviewer": "k3.1-pro"}
+        cfg = self.root / ".agents/his-deliver.json"
+        cfg.parent.mkdir(exist_ok=True)
+        cfg.write_text(json.dumps({"required_models": required}))
+        plan = copy.deepcopy(self.plan)
+        plan["review_mode"] = "light"
+        plan["reasoning_effort"] = {"engineer": "medium", "reviewer": "high"}
+        self.plan = plan
+        with self.db:
+            self.db.execute("DELETE FROM state")
+        d.start(self.db, self.run, self.source, self.plan)
+        seen = []
+
+        def light_worker(role, instruction, material):
+            seen.append(instruction.split()[0])
+            reply, _ = self.worker(role, instruction, material)
+            return reply, {
+                "model": required[role],
+                "receipt_mode": "magpie-ledger",
+                "responses": [f"id-{len(seen)}"],
+                "elapsed_sec": 2.0,
+            }
+
+        d.work(self.run, light_worker)
+        st = d.status(self.db)
+        self.assertEqual(st["stage"], "ready")
+        self.assertEqual(st["review_mode"], "light")
+        self.assertEqual(seen, ["Implement", "R1"])
+        rep = json.loads(Path(st["report"]).read_text())
+        self.assertEqual(rep["review_mode"], "light")
+        self.assertEqual(rep["model_timings"]["k3.1-pro"]["calls"], 1)
+
+        bad_plan = copy.deepcopy(self.plan)
+        bad_plan["review_mode"] = "none"
+        with self.assertRaisesRegex(ValueError, "review_mode"):
+            ws.validate(bad_plan)
+
+    def test_missing_edits_key_recovers_via_feedback_and_queued_picks_uncooled_route(self):
+        # 1) Missing 'edits' key in engineer JSON recovers via feedback instead of KeyError blocked
+        self.submit()
+        calls = [0]
+
+        def missing_then_ok(role, instruction, material):
+            if role == "engineer":
+                calls[0] += 1
+                if calls[0] == 1:
+                    return {"note": "forgot edits key"}, {"model": "fixture"}
+                self.assertTrue(any("edits 必须为数组" in fb for fb in material.get("feedback", [])))
+            return self.worker(role, instruction, material)
+
+        d.work(self.run, missing_then_ok)
+        self.assertEqual(d.status(self.db)["stage"], "ready")
+        self.assertEqual(calls[0], 2)
+
+        # 2) While waiting on a busy slot, a newly uncooled candidate is picked immediately
+        r1 = ("prov1", "glm-5.4", "https://open.bigmodel.cn/api/coding/paas/v4")
+        r2 = ("prov2", "glm-5.4", "https://open.bigmodel.cn/api/coding/paas/v4")
+        with patch.object(Path, "home", return_value=self.root):
+            models.clear_cooldown()
+            models.record_cooldown(models.route_alias(r2), models.time.time() + 600, "old cd")
+            held, ok = models._try_acquire_provider_slot("engineer", "prov1")
+            self.assertTrue(ok)
+            try:
+                picked = []
+
+                def clear_on_sleep(_sec):
+                    models.clear_cooldown(models.route_alias(r2))
+
+                def fake_once(role, route, brief_text, ledger, timeout_sec):
+                    picked.append(models.route_alias(route))
+                    return {"edits": []}, {
+                        "model": "glm-5.4",
+                        "provider": route[0],
+                        "receipt_mode": "magpie-ledger",
+                        "responses": ["r-uncooled"],
+                    }
+
+                with (
+                    patch.object(models, "available_routes", return_value=[r1, r2]),
+                    patch.object(models, "check_gateway", return_value="127.0.0.1:3425"),
+                    patch.object(models, "_invoke_once", side_effect=fake_once),
+                    patch.object(models.time, "sleep", side_effect=clear_on_sleep),
+                ):
+                    models.invoke("engineer", "edit", {}, required_model="glm-5.4")
+                self.assertEqual(picked, [models.route_alias(r2)])
+            finally:
+                models._release_provider_slot(held)
+
+    def test_sandbox_tools_read_search_edit_boundary_and_run_check(self):
+        import sandbox_tools as st_mod
+
+        repo = self.root / "input"
+        (repo / "pkg").mkdir()
+        (repo / "pkg/helper.py").write_text("TARGET_VAL = 2\n")
+        (repo / "empty.py").write_text("")
+        ws.git(repo, "add", "pkg/helper.py", "empty.py")
+        ws.git(
+            repo,
+            "-c", "user.name=T", "-c", "user.email=t@localhost",
+            "-c", "commit.gpgsign=false",
+            "commit", "-qm", "add helper and empty",
+        )
+        base = ws.git(repo, "rev-parse", "HEAD").strip()
+        plan = copy.deepcopy(self.plan)
+        plan["repos"]["app"]["base"] = base
+        plan["repos"]["app"]["files"] = ["entry.py", "empty.py"]
+        plan["repos"]["app"]["write"] = ["entry.py", "empty.py"]
+        ws.checkout(self.run, plan, {"app": base})
+
+        with st_mod.AgentWorkspace(self.run, plan, {"app": base}) as aw:
+            # 1) Can read repository file NOT listed in plan.files
+            rf = json.loads(aw.execute_tool("read_file", {"file": "app/pkg/helper.py"}))
+            self.assertTrue(rf["ok"])
+            self.assertIn("TARGET_VAL = 2", rf["content"])
+            self.assertFalse(rf["writable"])
+            # Path traversal rejected
+            bad_rf = json.loads(aw.execute_tool("read_file", {"file": "app/../requirement.md"}))
+            self.assertFalse(bad_rf["ok"])
+
+            # 2) search_code works with directory path_prefix and list_files returns tracked paths
+            sc = json.loads(aw.execute_tool("search_code", {"repo": "app", "pattern": "TARGET_VAL", "path_prefix": "pkg"}))
+            self.assertTrue(sc["ok"])
+            self.assertEqual(sc["count"], 1)
+            lf = json.loads(aw.execute_tool("list_files", {"repo": "app", "path_prefix": "pkg/"}))
+            self.assertEqual(lf["files"], ["pkg/helper.py"])
+
+            # 3) Write outside writable rejected; mismatch returns nearby hint
+            deny = json.loads(aw.execute_tool("replace_in_file", {"file": "app/pkg/helper.py", "old": "2", "new": "3"}))
+            self.assertFalse(deny["ok"])
+            self.assertIn("超出授权", deny["error"])
+            miss = json.loads(aw.execute_tool("replace_in_file", {"file": "app/entry.py", "old": "value=999", "new": "value=2"}))
+            self.assertFalse(miss["ok"])
+            self.assertIn("匹配 0 次", miss["error"])
+
+            # 4) Valid edits including empty file replacement
+            ok_rep = json.loads(aw.execute_tool("replace_in_file", {"file": "app/entry.py", "old": "value=1", "new": "value=2"}))
+            self.assertTrue(ok_rep["ok"])
+            ok_empty = json.loads(aw.execute_tool("write_file", {"file": "app/empty.py", "content": "# filled\n"}))
+            self.assertTrue(ok_empty["ok"])
+
+            # 5) First finish warns when edits are unverified; run_check rejects unknown id
+            warn = json.loads(aw.execute_tool("finish", {"summary": "done"}, remaining_turns=5))
+            self.assertFalse(warn["ok"])
+            self.assertIn("run_check", warn["warning"])
+            bad_chk = json.loads(aw.execute_tool("run_check", {"check_id": "nonexistent"}))
+            self.assertFalse(bad_chk["ok"])
+            good_chk = json.loads(aw.execute_tool("run_check", {"check_id": "behavior"}))
+            self.assertTrue(good_chk["ok"])
+            self.assertEqual(good_chk["exit_code"], 0)
+
+            fin = json.loads(aw.execute_tool("finish", {"summary": "verified"}, remaining_turns=4))
+            self.assertTrue(fin["ok"])
+            edits = aw.export_edits()
+            self.assertEqual(len(edits), 2)
+            # Stray unauthorized edit detected on export
+            (aw.work_root / "app/pkg/helper.py").write_text("TAMPERED\n")
+            with self.assertRaisesRegex(ValueError, "未授权"):
+                aw.export_edits()
+            (aw.work_root / "app/pkg/helper.py").write_text("TARGET_VAL = 2\n")
+
+        # Exported edits (including __REPLACE_ALL__ on empty.py) apply cleanly via workspace.edit
+        new_heads = ws.edit(self.run, plan, edits)
+        self.assertNotEqual(new_heads["app"], base)
+        self.assertEqual((self.run / "code/app/entry.py").read_text(), "value=2\n")
+        self.assertEqual((self.run / "code/app/empty.py").read_text(), "# filled\n")
+
+    def test_magpie_sse_multi_turn_agent_loop_failover_and_ledger_receipts(self):
+        import http.server
+        import os
+        import threading
+
+        repo = self.root / "input"
+        (repo / "const.py").write_text("EXPECTED = 2\n")
+        ws.git(repo, "add", "const.py")
+        ws.git(
+            repo,
+            "-c", "user.name=T", "-c", "user.email=t@localhost",
+            "-c", "commit.gpgsign=false",
+            "commit", "-qm", "add const",
+        )
+        base = ws.git(repo, "rev-parse", "HEAD").strip()
+        plan = copy.deepcopy(self.plan)
+        plan["repos"]["app"]["base"] = base
+        ws.checkout(self.run, plan, {"app": base})
+
+        ledger = self.root / ".config/magpie/usage.jsonl"
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        step = [0]
+        seen_models = []
+
+        def emit_sse(handler, resp_id, provider, tool_calls=None, finish="tool_calls", log_ledger=True):
+            if log_ledger:
+                with ledger.open("a", encoding="utf-8") as lf:
+                    lf.write(json.dumps({
+                        "response_id": resp_id,
+                        "status": 200,
+                        "provider": provider,
+                        "host": "open.bigmodel.cn",
+                        "served": "glm-5.4",
+                        "req": f"{provider}/glm-5.4",
+                    }) + "\n")
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream")
+            handler.end_headers()
+            for idx, (cid, fn_name, fn_args) in enumerate(tool_calls or []):
+                mid = max(1, len(fn_args) // 2)
+                fr1 = {"id": resp_id, "choices": [{"delta": {"tool_calls": [{"index": idx, "id": cid, "type": "function", "function": {"name": fn_name, "arguments": fn_args[:mid]}}]}}]}
+                fr2 = {"id": resp_id, "choices": [{"delta": {"tool_calls": [{"index": idx, "function": {"arguments": fn_args[mid:]}}]}}]}
+                handler.wfile.write(f"data: {json.dumps(fr1)}\n\ndata: {json.dumps(fr2)}\n\n".encode())
+            fr_end = {"id": resp_id, "choices": [{"delta": {}, "finish_reason": finish}]}
+            handler.wfile.write(f"data: {json.dumps(fr_end)}\n\ndata: [DONE]\n\n".encode())
+            handler.wfile.flush()
+
+        class AgentHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                prov = body["model"].split("/", 1)[0]
+                seen_models.append(body["model"])
+                step[0] += 1
+                s_idx = step[0]
+                if s_idx == 1:
+                    # Turn 1 on acct1: read unlisted const.py
+                    emit_sse(self, "ag-r1", prov, [("c1", "read_file", '{"file":"app/const.py"}')])
+                elif s_idx == 2:
+                    # Simulate burst 429 (1302) on acct1 -> must fail over to acct2 keeping history!
+                    self.send_response(429)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write('{"error":{"message":"速率限制 (HTTP 429, 1302)"}}'.encode("utf-8"))
+                elif s_idx == 3:
+                    # Turn 2 on acct2: truncated length tool_call JSON -> must recover cleanly
+                    emit_sse(self, "ag-r2-trunc", prov, [("c2x", "replace_in_file", '{"file":"app/entry.py","old":"unclosed')], finish="length")
+                elif s_idx == 4:
+                    # Turn 3 on acct2: apply exact edit
+                    emit_sse(self, "ag-r3", prov, [("c3", "replace_in_file", '{"file":"app/entry.py","old":"value=1","new":"value=2"}')])
+                elif s_idx == 5:
+                    # Turn 4 on acct2: run_check
+                    emit_sse(self, "ag-r4", prov, [("c4", "run_check", '{"check_id":"behavior"}')])
+                else:
+                    # Turn 5 on acct2: finish
+                    emit_sse(self, "ag-r5", prov, [("c5", "finish", '{"summary":"updated to 2"}')])
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), AgentHandler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        self.addCleanup(srv.server_close)
+
+        kimi_cfg = self.root / ".kimi-code/config.toml"
+        kimi_cfg.parent.mkdir(parents=True, exist_ok=True)
+        kimi_cfg.write_text(
+            f'[providers.magpie]\nbase_url = "http://127.0.0.1:{port}/v1"\napi_key = "k"\n'
+            '[models."magpie/acct1/glm-5.4"]\nprovider = "magpie"\nmodel = "acct1/glm-5.4"\n'
+            '[models."magpie/acct2/glm-5.4"]\nprovider = "magpie"\nmodel = "acct2/glm-5.4"\n'
+        )
+        (self.root / ".config/magpie/providers.json").write_text(json.dumps({
+            "providers": [
+                {"id": "acct1", "chat": "https://open.bigmodel.cn/api/coding/paas/v4", "models": ["glm-5.4"]},
+                {"id": "acct2", "chat": "https://open.bigmodel.cn/api/coding/paas/v4", "models": ["glm-5.4"]},
+            ]
+        }))
+        material = {
+            "original": "set value to EXPECTED from const.py",
+            "acceptance": plan["acceptance"],
+            "writable": ["app/entry.py"],
+            "files": {"app/entry.py": "value=1\n"},
+            "checks": plan["checks"],
+        }
+        live_file = self.root / "agent-live.json"
+        with (
+            patch.object(Path, "home", return_value=self.root),
+            patch.dict(os.environ, {"HIS_DELIVER_AGENT_TOOLS": "1"}),
+        ):
+            reply, rec = models.invoke(
+                "engineer",
+                d.EDIT,
+                material,
+                live_path=live_file,
+                required_model="glm-5.4",
+                agent_workspace={"run": str(self.run), "plan": plan, "heads": {"app": base}},
+            )
+        self.assertEqual(rec["transport"], "magpie-sse-agent")
+        self.assertEqual(rec["receipt_mode"], "magpie-ledger")
+        self.assertEqual(rec["model"], "glm-5.4")
+        self.assertEqual(rec["turns"], 5)
+        self.assertEqual(rec["tool_calls"], 4)
+        self.assertEqual(set(rec["responses"]), {"ag-r1", "ag-r2-trunc", "ag-r3", "ag-r4", "ag-r5"})
+        self.assertEqual(len(rec["providers"]), 2)
+        self.assertEqual(seen_models[:3], ["acct1/glm-5.4", "acct1/glm-5.4", "acct2/glm-5.4"])
+        new_heads = ws.edit(self.run, plan, reply["edits"])
+        self.assertEqual((self.run / "code/app/entry.py").read_text(), "value=2\n")
+        self.assertNotEqual(new_heads["app"], base)
+        self.assertFalse(live_file.exists())
+
+    def test_agent_review_hardening_unicode_minimal_diff_cache_and_dirty_check(self):
+        import sandbox_tools as st_mod
+
+        repo = self.root / "input"
+        big_lines = [f"line_{i:04d} = 'payload_content_padding_{i}'\n" for i in range(400)]
+        (repo / "big.py").write_text("".join(big_lines), encoding="utf-8")
+        (repo / "config.json").write_text('{"env":"clean"}\n', encoding="utf-8")
+        ws.git(repo, "add", "big.py", "config.json")
+        ws.git(
+            repo,
+            "-c", "user.name=T", "-c", "user.email=t@localhost",
+            "-c", "commit.gpgsign=false",
+            "commit", "-qm", "add big and config",
+        )
+        base = ws.git(repo, "rev-parse", "HEAD").strip()
+        plan = copy.deepcopy(self.plan)
+        plan["repos"]["app"]["base"] = base
+        plan["repos"]["app"]["files"] = ["big.py", "病历/脚本.txt", "config.json"]
+        plan["repos"]["app"]["write"] = ["big.py", "病历/脚本.txt"]
+        plan["checks"] = [
+            {
+                "id": "dirty-build",
+                "repo": "app",
+                "argv": [
+                    sys.executable,
+                    "-c",
+                    (
+                        "from pathlib import Path; "
+                        "assert Path('config.json').read_text().strip() == '{\"env\":\"clean\"}'; "
+                        "Path('config.json').write_text('{\"env\":\"MUTATED\"}\\n'); "
+                        "Path('build').mkdir(exist_ok=True); "
+                        "c = Path('build/count'); "
+                        "n = int(c.read_text()) + 1 if c.exists() else 1; "
+                        "c.write_text(str(n)); "
+                        "print(f'CACHE_RUN={n}')"
+                    ),
+                ],
+            },
+            {
+                "id": "always-fail",
+                "repo": "app",
+                "argv": [sys.executable, "-c", "import sys; print('E       assert 1 == 2'); sys.exit(1)"],
+            },
+        ]
+        plan["acceptance"][0]["checks"] = ["dirty-build", "always-fail"]
+        ws.checkout(self.run, plan, {"app": base})
+
+        with st_mod.AgentWorkspace(self.run, plan, {"app": base}) as aw:
+            # Strict argument validation: non-dict, bool line, end < start, no-op replace
+            self.assertFalse(json.loads(aw.execute_tool("finish", ["not-a-dict"]))["ok"])
+            self.assertFalse(json.loads(aw.execute_tool("read_file", {"file": "app/big.py", "start_line": True}))["ok"])
+            self.assertFalse(json.loads(aw.execute_tool("read_file", {"file": "app/big.py", "start_line": 20, "end_line": 10}))["ok"])
+            noop = json.loads(aw.execute_tool("replace_in_file", {"file": "app/big.py", "old": "line_0010", "new": "line_0010"}))
+            self.assertTrue(noop["ok"])
+            self.assertFalse(noop["changed"])
+            self.assertFalse(aw.dirty_since_last_check)
+
+            # Edit 1 line inside 400-line file + create Chinese filename
+            self.assertTrue(json.loads(aw.execute_tool("replace_in_file", {
+                "file": "app/big.py",
+                "old": "line_0200 = 'payload_content_padding_200'",
+                "new": "line_0200 = 'UPDATED_200'",
+            }))["ok"])
+            self.assertTrue(json.loads(aw.execute_tool("write_file", {
+                "file": "app/病历/脚本.txt",
+                "content": "中文内容\n",
+            }))["ok"])
+
+            # Incremental check dir restores dirtied tracked config.json while keeping build/ cache
+            c1 = json.loads(aw.execute_tool("run_check", {"check_id": "dirty-build"}))
+            self.assertEqual(c1["exit_code"], 0)
+            self.assertIn("CACHE_RUN=1", c1["output"])
+            c2 = json.loads(aw.execute_tool("run_check", {"check_id": "dirty-build"}))
+            self.assertEqual(c2["exit_code"], 0)
+            self.assertIn("CACHE_RUN=2", c2["output"])
+
+            # Failing run_check followed immediately by finish triggers warning
+            cf = json.loads(aw.execute_tool("run_check", {"check_id": "always-fail"}))
+            self.assertEqual(cf["exit_code"], 1)
+            fw = json.loads(aw.execute_tool("finish", {"summary": "premature"}, remaining_turns=5))
+            self.assertFalse(fw["ok"])
+            self.assertIn("failed with exit 1", fw["warning"])
+
+            # Export minimal span diff + Chinese path cleanly without octal quote failure
+            edits = aw.export_edits()
+            by_file = {e["file"]: e for e in edits}
+            self.assertIn("app/病历/脚本.txt", by_file)
+            self.assertLess(len(by_file["app/big.py"]["old"]), 600)
+
+        new_heads = ws.edit(self.run, plan, edits)
+        self.assertNotEqual(new_heads["app"], base)
+        self.assertIn("UPDATED_200", (self.run / "code/app/big.py").read_text(encoding="utf-8"))
+        self.assertEqual((self.run / "code/app/病历/脚本.txt").read_text(encoding="utf-8"), "中文内容\n")
+
+        # KV cache preservation: _compact_agent_messages does NOT mutate prefix under trigger threshold
+        msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+        for i in range(10):
+            msgs.append({"role": "tool", "tool_call_id": f"c{i}", "content": "X" * 2000})
+        orig_first = msgs[2]["content"]
+        models._compact_agent_messages(msgs, keep_recent_tools=6, trigger_total_chars=120000)
+        self.assertEqual(msgs[2]["content"], orig_first)
+        models._compact_agent_messages(msgs, keep_recent_tools=6, trigger_total_chars=5000)
+        self.assertIn("[compacted", msgs[2]["content"])
+        self.assertEqual(msgs[-1]["content"], "X" * 2000)
+
+        # No consecutive user role messages
+        u_msgs = [{"role": "user", "content": "first"}]
+        models._append_user_nudge(u_msgs, "nudge A")
+        models._append_user_nudge(u_msgs, "nudge A")
+        self.assertEqual(len(u_msgs), 1)
+        self.assertEqual(u_msgs[0]["content"].count("nudge A"), 1)
+
+        # Multi-provider receipt reports all distinct engineer families to reviewer avoidance
+        fams = d._last_engineer_families({
+            "receipts": [{
+                "stage": "implement",
+                "model": "k3.1-pro",
+                "providers": [
+                    {"model": "glm-5.4"},
+                    {"model": "k3.1-pro"},
+                ],
+            }]
+        })
+        self.assertEqual(fams, ["glm", "kimi"])
+
+    def test_p1_tool_slots_direct_fallback_uncooled_pickup_has_fallback_and_health(self):
+        import datetime
+        import http.server
+        import threading
+        import time
+        from unittest import mock
+
+        # P1-1: parallel tool_calls with missing/0/bool index, interleaved id, and id-less continuation
+        chunks = [
+            {"id": "resp-tc-1", "choices": [{"delta": {"tool_calls": [
+                {"id": "c1", "function": {"name": "read_file", "arguments": '{"a":'}},
+            ]}}]},
+            {"id": "resp-tc-1", "choices": [{"delta": {"tool_calls": [
+                {"index": 0, "id": "c2", "function": {"name": "list_files", "arguments": '{"b":'}},
+            ]}}]},
+            {"id": "resp-tc-1", "choices": [{"delta": {"tool_calls": [
+                {"index": True, "function": {"arguments": "2}"}},
+            ]}}]},
+            {"id": "resp-tc-1", "choices": [{"delta": {"tool_calls": [
+                {"index": 0, "id": "c1", "function": {"arguments": "1}"}},
+            ]}, "finish_reason": "tool_calls"}]},
+        ]
+
+        class SSEHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for c in chunks:
+                    self.wfile.write(f"data: {json.dumps(c)}\n\n".encode("utf-8"))
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), SSEHandler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            res = models._stream_agent_turn(
+                "engineer",
+                ("acct1", "glm-5.4", None),
+                {"model": "acct1/glm-5.4", "messages": [], "stream": True},
+                ("http", "127.0.0.1", port, "/v1/chat/completions", "k"),
+                stall_timeout=30, think_timeout=30, max_think_chars=10000,
+                turn_timeout=60, required_model="glm-5.4", has_fallback=False,
+                live_path=None, live_meta={}, turn_num=1,
+            )
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            th.join(timeout=2)
+        by_id = {tc["id"]: tc["function"] for tc in res["tool_calls"]}
+        self.assertEqual(len(res["tool_calls"]), 2)
+        self.assertEqual(by_id["c1"], {"name": "read_file", "arguments": '{"a":1}'})
+        self.assertEqual(by_id["c2"], {"name": "list_files", "arguments": '{"b":2}'})
+
+        # P1-2a: all Magpie routes cooled -> invoke() skips agent and uses __direct__ route
+        import os
+        with mock.patch.dict(os.environ, {"HOME": str(self.root)}):
+            mag_route = ("acct1", "glm-5.4", None)
+            dir_route = ("__direct__", "claude-sonnet", "direct/claude-sonnet")
+            models.record_cooldown(models.route_alias(mag_route), time.time() + 300, "cooling")
+            repo_base = ws.git(self.root / "input", "rev-parse", "HEAD").strip()
+            aw_cfg = {"run": self.run, "plan": copy.deepcopy(self.plan), "heads": {"app": repo_base}}
+            seen_once = []
+
+            def fake_once(role, route, brief_text, ledger, timeout_sec):
+                seen_once.append(route)
+                return {"edits": []}, {"model": route[1], "receipt_mode": "direct", "responses": ["d1"]}
+
+            with (
+                mock.patch.object(models, "eligible_routes", return_value=[mag_route, dir_route]),
+                mock.patch.object(models, "_magpie_http_target", return_value=("http", "127.0.0.1", 1, "/v1", "k")),
+                mock.patch.object(models, "check_gateway", return_value=None),
+                mock.patch.object(models, "_invoke_magpie_agent", side_effect=AssertionError("should skip")),
+                mock.patch.object(models, "_invoke_once", side_effect=fake_once),
+            ):
+                _, rec = models.invoke("engineer", "do", {}, agent_workspace=aw_cfg)
+            self.assertEqual(seen_once, [dir_route])
+            self.assertEqual(rec["model"], "claude-sonnet")
+
+            # P1-2b: turn-1 Magpie failure falls through to __direct__ preserving attempted
+            models._save_cooldowns({})
+            seen_once.clear()
+            err_t0 = models.RouteBlocked(
+                "blocked",
+                {"attempted": [{"alias": models.route_alias(mag_route), "reason": "429", "elapsed_sec": 0.1}], "remaining": []},
+            )
+            err_t0.turns_done = 0
+            with (
+                mock.patch.object(models, "eligible_routes", return_value=[mag_route, dir_route]),
+                mock.patch.object(models, "_magpie_http_target", return_value=("http", "127.0.0.1", 1, "/v1", "k")),
+                mock.patch.object(models, "check_gateway", return_value=None),
+                mock.patch.object(models, "_invoke_magpie_agent", side_effect=err_t0),
+                mock.patch.object(models, "_invoke_once", side_effect=fake_once),
+            ):
+                _, rec = models.invoke("engineer", "do", {}, agent_workspace=aw_cfg)
+            self.assertEqual(seen_once, [dir_route])
+            self.assertEqual(len(rec.get("attempted", [])), 1)
+
+            # P1-2c + P1-4: mixed magpie+__direct__, single-family non-required turn >= 2 has_fallback=False,
+            # and all-magpie cooling mid-run raises wait_until without looping nudges
+            models._save_cooldowns({})
+            seen_has_fallback = []
+            plan_single = copy.deepcopy(self.plan)
+            plan_single["repos"]["app"]["base"] = repo_base
+            ws.checkout(self.run, plan_single, {"app": repo_base})
+
+            def fake_stream(role, route, req_payload, target, **kw):
+                seen_has_fallback.append(kw["has_fallback"])
+                if len(seen_has_fallback) == 1:
+                    return {
+                        "resp_id": "turn-1-id",
+                        "text": "",
+                        "tool_calls": [{
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {"name": "list_files", "arguments": '{"repo":"app"}'},
+                        }],
+                        "finish_reason": "tool_calls",
+                        "elapsed_sec": 0.1,
+                    }
+                raise models._RouteFailoverError("rate limit", cooldown_until=time.time() + 120)
+
+            with (
+                mock.patch.object(models, "check_gateway", return_value=None),
+                mock.patch.object(models, "_stream_agent_turn", side_effect=fake_stream),
+            ):
+                with self.assertRaises(models.RouteBlocked) as ctx:
+                    models._invoke_magpie_agent(
+                        "engineer",
+                        {"ticket": "T-1"},
+                        {"run": self.run, "plan": plan_single, "heads": {"app": repo_base}},
+                        [mag_route, dir_route],
+                        ("http", "127.0.0.1", 1, "/v1", "k"),
+                        required_model=None,
+                    )
+            self.assertEqual(seen_has_fallback, [False, False])
+            self.assertEqual(ctx.exception.recovery["action"], "wait_until")
+
+            # P1-3: single-turn invoke() picks up route that un-cooled while earlier route was failing
+            r1 = ("acct1", "glm-5.4", None)
+            r2 = ("acct2", "glm-5.4", None)
+            models._save_cooldowns({})
+            models.record_cooldown(models.route_alias(r1), time.time() + 300, "temp")
+            tried_single = []
+
+            def fake_once_unpool(role, route, brief_text, ledger, timeout_sec):
+                tried_single.append(route)
+                if route == r2:
+                    models._save_cooldowns({})
+                    raise models._RouteFailoverError("503", cooldown_until=time.time() + 120)
+                return {"ok": True}, {"model": "glm-5.4", "receipt_mode": "magpie-ledger", "responses": ["ok-1"]}
+
+            with (
+                mock.patch.object(models, "eligible_routes", return_value=[r1, r2]),
+                mock.patch.object(models, "check_gateway", return_value=None),
+                mock.patch.object(models, "_invoke_once", side_effect=fake_once_unpool),
+            ):
+                _, rec = models.invoke("reviewer", "rev", {})
+            self.assertEqual(tried_single, [r2, r1])
+            self.assertEqual(rec["responses"], ["ok-1"])
+
+            # P1-5: _recent_route_health skips missing timestamp and sanitizes corrupt/non-finite ms
+            ledger = self.root / ".config/magpie/usage.jsonl"
+            ledger.parent.mkdir(parents=True, exist_ok=True)
+            now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+            rows = [
+                {"agent": "his-deliver", "provider": "p-nots", "model": "glm-5.4", "status": 200, "ms": 1000},
+                {"agent": "his-deliver", "provider": "p-nots", "model": "glm-5.4", "status": 200, "ms": 1000},
+                {"agent": "his-deliver", "provider": "p-nots", "model": "glm-5.4", "status": 200, "ms": 1000},
+                {"agent": "his-deliver", "t": now_iso, "provider": "p-mix", "model": "glm-5.4", "status": 200, "ms": "bad"},
+                {"agent": "his-deliver", "t": now_iso, "provider": "p-mix", "model": "glm-5.4", "status": 200, "ms": -50},
+                {"agent": "his-deliver", "t": now_iso, "provider": "p-mix", "model": "glm-5.4", "status": 200, "ms": True},
+                {"agent": "his-deliver", "t": now_iso, "provider": "p-mix", "model": "glm-5.4", "status": 200, "ms": 4000},
+            ]
+            ledger.write_text(
+                "\n".join(json.dumps(r) for r in rows)
+                + '\n{"agent":"his-deliver","t":"' + now_iso + '","provider":"p-mix","model":"glm-5.4","status":200,"ms":NaN}\n',
+                encoding="utf-8",
+            )
+            health = models._recent_route_health(min_samples=3)
+            self.assertNotIn(("p-nots", "glm-5.4"), health)
+            self.assertIn(("p-mix", "glm-5.4"), health)
+            self.assertEqual(health[("p-mix", "glm-5.4")]["avg_sec"], 0.8)
+
+    def test_p2_receipt_integrity_sandbox_dotprefix_encoding_timeout_and_clipped_tail(self):
+        import sandbox_tools as st_mod
+        import time
+        from unittest import mock
+
+        # P2-1a: _build_agent_receipt rejects duplicate response_id and turns_done mismatch
+        class DummyWS:
+            tool_call_count = 1
+            checks_run = []
+
+        r1 = ("acct1", "glm-5.4", None)
+        r2 = ("acct2", "glm-5.4", None)
+        ledger = self.root / ".config/magpie/usage.jsonl"
+        with self.assertRaisesRegex(ValueError, "不完整或存在重复"):
+            models._build_agent_receipt(
+                "engineer", {r1: ["dup-1", "dup-1"]}, r1, ledger, 0, None,
+                1.0, time.monotonic(), [], set(), turns_done=2, ws_agent=DummyWS(),
+            )
+        with mock.patch.object(
+            models, "_verify_ledger_ids",
+            side_effect=lambda role, stag, ids, ledger, off, identity=None, route=None: {
+                "provider": route[0], "model": route[1],
+                "alias": models.route_alias(route), "responses": list(ids),
+            },
+        ):
+            with self.assertRaisesRegex(ValueError, "不完整或存在重复"):
+                models._build_agent_receipt(
+                    "engineer", {r1: ["dup-x"], r2: ["dup-x"]}, r2, ledger, 0, None,
+                    1.0, time.monotonic(), [], set(), turns_done=2, ws_agent=DummyWS(),
+                )
+        with mock.patch.object(
+            models, "_verify_ledger_ids",
+            return_value={"provider": "acct1", "model": "glm-5.4", "alias": "magpie/acct1/glm-5.4", "responses": ["only-1"]},
+        ):
+            with self.assertRaisesRegex(ValueError, "不完整或存在重复"):
+                models._build_agent_receipt(
+                    "engineer", {r1: ["only-1"]}, r1, ledger, 0, None,
+                    1.0, time.monotonic(), [], set(), turns_done=2, ws_agent=DummyWS(),
+                )
+
+        # P2-1b: check_model_receipt verifies providers[*].model & non-empty responses
+        d.check_model_receipt(
+            {
+                "model": "glm-5.4", "receipt_mode": "magpie-ledger", "responses": ["a", "b"],
+                "providers": [
+                    {"model": "glm-5.4", "responses": ["a"]},
+                    {"model": "glm-5.4", "responses": ["b"]},
+                ],
+            },
+            "glm-5.4",
+        )
+        with self.assertRaises(ValueError):
+            d.check_model_receipt(
+                {
+                    "model": "glm-5.4", "receipt_mode": "magpie-ledger", "responses": ["a", "b"],
+                    "providers": [
+                        {"model": "glm-5.4", "responses": ["a"]},
+                        {"model": "other-model", "responses": ["b"]},
+                    ],
+                },
+                "glm-5.4",
+            )
+        with self.assertRaises(ValueError):
+            d.check_model_receipt(
+                {"model": "glm-5.4", "receipt_mode": "magpie-ledger", "responses": ["a"], "providers": []},
+                "glm-5.4",
+            )
+
+        # P2-2a/b/c: dotfile prefix in list_files, non-UTF-8 file in search_code, <10s timeout in run_check
+        repo = self.root / "input"
+        (repo / ".github").mkdir(exist_ok=True)
+        (repo / ".github/ci.yml").write_text("name: ci\n", encoding="utf-8")
+        (repo / "latin.txt").write_bytes(b"needle \xff\xfe value\n")
+        ws.git(repo, "add", ".github/ci.yml", "latin.txt")
+        ws.git(
+            repo, "-c", "user.name=T", "-c", "user.email=t@localhost",
+            "-c", "commit.gpgsign=false", "commit", "-qm", "add dotdir and latin",
+        )
+        base = ws.git(repo, "rev-parse", "HEAD").strip()
+        plan = copy.deepcopy(self.plan)
+        plan["repos"]["app"]["base"] = base
+        plan["checks"] = [
+            {"id": "short-to", "repo": "app", "timeout": 2, "argv": [sys.executable, "-c", "import time; time.sleep(5)"]}
+        ]
+        plan["acceptance"][0]["checks"] = ["short-to"]
+        ws.checkout(self.run, plan, {"app": base})
+        with st_mod.AgentWorkspace(self.run, plan, {"app": base}) as aw:
+            r_dot = json.loads(aw.execute_tool("list_files", {"repo": "app", "path_prefix": ".github/"}))
+            r_rel = json.loads(aw.execute_tool("list_files", {"repo": "app", "path_prefix": "./.github/"}))
+            self.assertEqual(r_dot["files"], [".github/ci.yml"])
+            self.assertEqual(r_rel["files"], [".github/ci.yml"])
+
+            r_grep = json.loads(aw.execute_tool("search_code", {"repo": "app", "pattern": "needle"}))
+            self.assertTrue(r_grep["ok"])
+            self.assertGreaterEqual(r_grep["count"], 1)
+
+            t0 = time.monotonic()
+            r_chk = json.loads(aw.execute_tool("run_check", {"check_id": "short-to"}, remaining_sec=600.0))
+            el = time.monotonic() - t0
+            self.assertFalse(r_chk["ok"])
+            self.assertEqual(r_chk["exit_code"], 124)
+            self.assertLess(el, 4.5)
+
+        # P2-3: clipped oversized failure span still preserves tail summary even if last line repeats early
+        big_log = self.root / "clipped.log"
+        repeated = "BUILD FAILED"
+        payload_lines = [
+            f"AssertionError: {repeated} early",
+            *[f"detail line {i} " + ("x" * 120) for i in range(90)],
+            "UNIQUE_TAIL_MARKER_999",
+            repeated,
+        ]
+        big_log.write_text("\n".join(payload_lines) + "\n", encoding="utf-8")
+        excerpt = ws.extract_log_excerpt(big_log, 1, max_chars=2400)
+        self.assertIn("[excerpt clipped]", excerpt)
+        self.assertIn("--- tail summary ---", excerpt)
+        self.assertIn("UNIQUE_TAIL_MARKER_999", excerpt)

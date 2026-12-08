@@ -167,6 +167,16 @@ def with_workspace_models(root, plan):
 def check_model_receipt(receipt, expected):
     require(receipt.get("model") == expected and receipt.get("receipt_mode") == "magpie-ledger"
             and receipt.get("responses"), f"缺少指定模型 {expected} 的网关回执")
+    if "providers" in receipt:
+        provs = receipt["providers"]
+        require(
+            isinstance(provs, list) and bool(provs)
+            and all(
+                isinstance(p, dict) and p.get("model") == expected and p.get("responses")
+                for p in provs
+            ),
+            f"多路由网关回执包含非指定模型（期望 {expected}）",
+        )
 
 
 def submit(db, plan, expected, revision):
@@ -222,7 +232,24 @@ def start(db, run, source, plan):
     submit(db, plan, s["version"], s["revision"])
 
 
-def start_from_spec(db, run, spec, stage_id=None):
+def _with_review_mode(plan, light_review=False):
+    if light_review:
+        return dict(plan, review_mode="light")
+    return plan
+
+
+def _plan_reasoning_effort(plan, role):
+    eff = plan.get("reasoning_effort")
+    if isinstance(eff, str):
+        return eff.strip().lower() or None
+    if isinstance(eff, dict):
+        val = eff.get(role)
+        if isinstance(val, str):
+            return val.strip().lower() or None
+    return None
+
+
+def start_from_spec(db, run, spec, stage_id=None, light_review=False):
     """Render all pre-dispatch artifacts from one spec and start delivery."""
     _, issue_dir, run_stage = _run_layout(run)
     target_stage = stage_id or run_stage
@@ -238,9 +265,19 @@ def start_from_spec(db, run, spec, stage_id=None):
             f"spec 未定义 stage={target_stage}（可用: {', '.join(stage_map) or '无'}）",
         )
         st_info = stage_map[target_stage]
-        start(db, run, Path(st_info["snapshot"]), st_info["plan"])
+        start(
+            db,
+            run,
+            Path(st_info["snapshot"]),
+            _with_review_mode(st_info["plan"], light_review),
+        )
     else:
-        start(db, run, Path(rendered["files"]["snapshot"]), rendered["plan"])
+        start(
+            db,
+            run,
+            Path(rendered["files"]["snapshot"]),
+            _with_review_mode(rendered["plan"], light_review),
+        )
     return rendered
 
 
@@ -265,9 +302,19 @@ RECOVERABLE_EDIT_MARKERS = (
 
 def _last_engineer_families(s):
     for rec in reversed(s.get("receipts") or []):
-        if isinstance(rec, dict) and rec.get("stage") == "implement" and rec.get("model"):
-            fam = models.model_family(rec["model"])
-            return [fam] if fam and fam != "unknown" else []
+        if isinstance(rec, dict) and rec.get("stage") == "implement":
+            fams = []
+            for entry in rec.get("providers") or ():
+                if isinstance(entry, dict) and entry.get("model"):
+                    fam = models.model_family(entry["model"])
+                    if fam and fam != "unknown" and fam not in fams:
+                        fams.append(fam)
+            if rec.get("model"):
+                fam = models.model_family(rec["model"])
+                if fam and fam != "unknown" and fam not in fams:
+                    fams.append(fam)
+            if fams:
+                return fams
     return []
 
 
@@ -330,11 +377,13 @@ def _resolve_sql_checker():
     return None
 
 
-def _sql_gate_checks(run, plan):
+def _sql_gate_checks(run, plan, include_uncreated=False):
     sql_targets = []
     for repo_name, spec in plan["repos"].items():
         for rel in spec.get("write", []):
-            if str(rel).lower().endswith(".sql") and (run / "code" / repo_name / rel).is_file():
+            if str(rel).lower().endswith(".sql") and (
+                include_uncreated or (run / "code" / repo_name / rel).is_file()
+            ):
                 sql_targets.append((repo_name, str(rel)))
     if not sql_targets:
         return []
@@ -356,11 +405,12 @@ def _sql_gate_checks(run, plan):
     existing_ids = {c["id"] for c in plan.get("checks", [])}
     while check_id in existing_ids:
         check_id = f"_{check_id}"
-    return [{"id": check_id, "repo": anchor_repo, "argv": argv, "timeout": 120}]
+    return [{"id": check_id, "repo": anchor_repo, "argv": argv, "timeout": 120, "always_run": True}]
 
 
 def advance(run, s, call):
     phase, plan, heads = s["stage"], s["plan"], s["heads"]
+    review_mode = plan.get("review_mode") or "full"
     current(s)
     required = plan.get("required_models", {})
     checkout(run, plan, heads)
@@ -376,15 +426,28 @@ def advance(run, s, call):
         else:
             s["evidence"].extend(rows)
         if failed:
-            failure(s, [f"{e['check']} exit {e['exit']}: {e['tail']}" for e in failed])
+            ran_ids = {e["check"] for e in rows}
+            skipped_ids = [c["id"] for c in checks if c["id"] not in ran_ids]
+            findings = [f"{e['check']} exit {e['exit']}: {e['tail']}" for e in failed]
+            if skipped_ids:
+                findings.append(
+                    f"(fail-fast 已跳过后续 {len(skipped_ids)} 项检查: {', '.join(skipped_ids)}；请先修复上述失败)"
+                )
+            failure(s, findings)
         else:
             s["feedback"] = []
             s["stage"] = (
-                ("r1" if s["risk"] else "risk") if phase == "verify" else "ready"
+                ("r1" if (review_mode == "light" or s["risk"]) else "risk")
+                if phase == "verify"
+                else "ready"
             )
         if s["stage"] == "ready":
             if required:
-                required_stages = {"implement", "risk", "r1", "r2"}
+                required_stages = (
+                    {"implement", "r1"}
+                    if review_mode == "light"
+                    else {"implement", "risk", "r1", "r2"}
+                )
                 for rec in s["receipts"]:
                     stage = rec["stage"]
                     check_model_receipt(rec, required["engineer" if stage == "implement" else "reviewer"])
@@ -409,6 +472,7 @@ def advance(run, s, call):
                 "issue": s["issue"],
                 "revision": s["revision"],
                 "versions": heads,
+                "review_mode": review_mode,
                 "risk": s["risk"],
                 "acceptance": plan["acceptance"],
                 "checks": s["evidence"],
@@ -458,6 +522,14 @@ def advance(run, s, call):
     role = "engineer" if phase == "implement" else "reviewer"
     avoid_families = _last_engineer_families(s) if role == "reviewer" else None
     if call is None:
+        agent_ws = None
+        if phase == "implement":
+            agent_ws = {
+                "run": str(run),
+                "plan": plan,
+                "heads": heads,
+                "extra_checks": _sql_gate_checks(run, plan, include_uncreated=True),
+            }
         reply, receipt = models.dispatch(
             run / "dispatch" / str(s["version"]),
             role,
@@ -465,6 +537,8 @@ def advance(run, s, call):
             material,
             avoid_families=avoid_families,
             required_model=required.get(role),
+            reasoning_effort=_plan_reasoning_effort(plan, role),
+            agent_workspace=agent_ws,
         )
     else:
         reply, receipt = call(role, instruction, material)
@@ -476,7 +550,7 @@ def advance(run, s, call):
             s.update(stage="revision", reason=str(reply["revise"]))
         else:
             try:
-                s["heads"] = edit(run, plan, reply["edits"])
+                s["heads"] = edit(run, plan, reply.get("edits"))
             except ValueError as exc:
                 if any(marker in str(exc) for marker in RECOVERABLE_EDIT_MARKERS):
                     s["rounds"] += 1
@@ -495,7 +569,9 @@ def advance(run, s, call):
         if reply["verdict"] == "fix":
             failure(s, reply["findings"])
         else:
-            s["stage"] = "r2" if phase == "r1" else "recheck"
+            s["stage"] = (
+                "r2" if (phase == "r1" and review_mode != "light") else "recheck"
+            )
     return {"reply": reply, "receipt": receipt, "heads": s["heads"]}
 
 
@@ -703,6 +779,8 @@ def status(db):
         result["stage_id"] = s["stage_id"]
     if s.get("plan", {}).get("scope"):
         result["scope"] = s["plan"]["scope"]
+    if s.get("plan", {}).get("review_mode"):
+        result["review_mode"] = s["plan"]["review_mode"]
     warnings = scope_warnings(s.get("plan") or {})
     if warnings:
         result["warnings"] = warnings
@@ -725,6 +803,9 @@ def status(db):
                     started = live.get("started_at")
                     if isinstance(started, (int, float)):
                         live["elapsed_sec"] = max(0, int(now_ts - started))
+                    disp_started = live.get("dispatch_started_at")
+                    if isinstance(disp_started, (int, float)):
+                        live["total_elapsed_sec"] = max(0, int(now_ts - disp_started))
                     last_chunk = live.get("last_chunk_at")
                     if isinstance(last_chunk, (int, float)):
                         live["idle_sec"] = max(0, int(now_ts - last_chunk))
@@ -862,6 +943,7 @@ def main():
     p.add_argument("--reason", default="")
     p.add_argument("--write", action="store_true")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--light-review", action="store_true")
     p.add_argument("--expected-version", type=int)
     p.add_argument("--revision")
     p.add_argument("--timeout", type=int, default=1800)
@@ -952,14 +1034,25 @@ def main():
                                 "start 使用 --spec 时无需再传 --source/--plan",
                             )
                             start_from_spec(
-                                db, run, json.loads(args.spec.read_text()), stage_id=args.stage
+                                db,
+                                run,
+                                json.loads(args.spec.read_text()),
+                                stage_id=args.stage,
+                                light_review=args.light_review,
                             )
                         else:
                             require(
                                 args.source and args.plan,
                                 "start 需传 --spec，或同时传脱敏 --source 与 --plan",
                             )
-                            start(db, run, args.source, json.loads(args.plan.read_text()))
+                            start(
+                                db,
+                                run,
+                                args.source,
+                                _with_review_mode(
+                                    json.loads(args.plan.read_text()), args.light_review
+                                ),
+                            )
                     elif args.op == "submit":
                         require(
                             args.plan
@@ -969,7 +1062,9 @@ def main():
                         )
                         submit(
                             db,
-                            json.loads(args.plan.read_text()),
+                            _with_review_mode(
+                                json.loads(args.plan.read_text()), args.light_review
+                            ),
                             args.expected_version,
                             args.revision,
                         )
@@ -1013,11 +1108,15 @@ def main():
                         require(st_info is not None, f"spec 未定义 stage={args.stage}")
                         exp_source = str(Path(st_info["snapshot"]).resolve())
                         exp_rev = digest(st_info["snapshot_md"])
-                        exp_plan = with_workspace_models(root, st_info["plan"])
+                        exp_plan = with_workspace_models(
+                            root, _with_review_mode(st_info["plan"], args.light_review)
+                        )
                     else:
                         exp_source = str((issue_dir / "snapshot.md").resolve())
                         exp_rev = digest(preview["snapshot_md"])
-                        exp_plan = with_workspace_models(root, preview["plan"])
+                        exp_plan = with_workspace_models(
+                            root, _with_review_mode(preview["plan"], args.light_review)
+                        )
                     require(
                         exp_source == s["source"]
                         and exp_rev == s["revision"]
@@ -1039,7 +1138,12 @@ def main():
                         require(
                             args.plan
                             and s.get("plan")
-                            == with_workspace_models(root, json.loads(args.plan.read_text()))
+                            == with_workspace_models(
+                                root,
+                                _with_review_mode(
+                                    json.loads(args.plan.read_text()), args.light_review
+                                ),
+                            )
                             and (args.op == "start" or s["revision"] == args.revision),
                             "运行中，无法提交不同分析",
                         )
