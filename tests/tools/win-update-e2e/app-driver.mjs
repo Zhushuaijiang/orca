@@ -233,14 +233,20 @@ export async function ensureTerminal(page, { allowCreate = true, timeoutMs = 60_
 async function createWorkspaceFromSeededRepo(page, timeoutMs) {
   // Share one deadline across creation rather than reset each step’s budget.
   const deadline = Date.now() + timeoutMs
+  const composer = page.getByRole('dialog', { name: 'Create worktree' }).last()
+  const isComposerVisible = () => composer.isVisible().catch(() => false)
   const newWorkspace = page
     .getByRole(NEW_WORKSPACE_BUTTON.role, { name: NEW_WORKSPACE_BUTTON.name })
     .first()
-  if (!(await tryClickWithKnownOverlayRetry(page, newWorkspace, deadline - Date.now()))) {
+  if (
+    !(await isComposerVisible()) &&
+    !(await tryClickWithKnownOverlayRetry(page, newWorkspace, deadline - Date.now(), {
+      stopWhen: isComposerVisible
+    }))
+  ) {
     // Keep locator diagnostics without spending another full click timeout.
     await newWorkspace.click({ timeout: 1 })
   }
-  const composer = page.getByRole('dialog', { name: 'Create worktree' }).last()
   await composer.waitFor({ state: 'visible', timeout: Math.max(1, deadline - Date.now()) })
   // Match Create by prefix for appended shortcut hints; fall back to Ctrl+Enter.
   const created = await tryClickWithKnownOverlayRetry(
@@ -281,6 +287,17 @@ async function dismissKnownOverlays(page) {
       acted ||= clicked
     }
   }
+  const cardIntro = page.getByRole('complementary', { name: 'Try the new cards' }).first()
+  if (await cardIntro.isVisible().catch(() => false)) {
+    const dismissBtn = cardIntro.getByRole('button', { name: 'Not now' }).first()
+    if (await dismissBtn.isVisible().catch(() => false)) {
+      const clicked = await dismissBtn
+        .click({ timeout: 3_000 })
+        .then(() => true)
+        .catch(() => false)
+      acted ||= clicked
+    }
+  }
   for (const name of OVERLAY_DISMISS_LABELS) {
     const btn = page.getByRole('button', { name }).first()
     if (await btn.isVisible().catch(() => false)) {
@@ -294,9 +311,12 @@ async function dismissKnownOverlays(page) {
   return acted
 }
 
-async function tryClickWithKnownOverlayRetry(page, locator, timeoutMs) {
+async function tryClickWithKnownOverlayRetry(page, locator, timeoutMs, { stopWhen } = {}) {
   const deadline = Date.now() + timeoutMs
   do {
+    if (stopWhen && (await stopWhen())) {
+      return true
+    }
     const remainingMs = deadline - Date.now()
     if (remainingMs <= 0) {
       return false
@@ -308,10 +328,13 @@ async function tryClickWithKnownOverlayRetry(page, locator, timeoutMs) {
       if (page.isClosed()) {
         throw error
       }
+      if (stopWhen && (await stopWhen())) {
+        return true
+      }
       await dismissKnownOverlays(page)
     }
   } while (Date.now() < deadline)
-  return false
+  return stopWhen ? Boolean(await stopWhen()) : false
 }
 
 // Dismiss sequential feature tips/setup/update overlays best-effort so they cannot intercept terminal input.
