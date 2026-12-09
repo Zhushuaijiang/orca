@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import urllib.request
 
@@ -19,6 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("work_item_id")
     parser.add_argument("--content", default="")
     parser.add_argument("--content-file", default="")
+    parser.add_argument("--format-type", choices=["RICHTEXT", "MARKDOWN"], default="", help="Optional Yunxiao comment formatType")
     parser.add_argument("--organization-id", default="")
     parser.add_argument("--mcp-url", default="")
     parser.add_argument("--token-env", default="YUNXIAO_ACCESS_TOKEN")
@@ -149,15 +151,16 @@ def main() -> int:
             organization_id = str((payload or {}).get("lastOrganization") or (payload or {}).get("organizationId") or "")
         if not organization_id:
             organization_id = "64cc7343a0c93ee7446892d5"
-        result = client.call_tool(
-            "create_work_item_comment",
-            {
-                "organizationId": organization_id,
-                "workItemId": args.work_item_id.strip().upper(),
-                "content": content.strip(),
-            },
-            3,
-        )
+        raw_work_item_id = args.work_item_id.strip()
+        work_item_id = raw_work_item_id.upper() if re.fullmatch(r"[A-Za-z]+-\d+", raw_work_item_id) else raw_work_item_id
+        payload = {
+            "organizationId": organization_id,
+            "workItemId": work_item_id,
+            "content": content.strip(),
+        }
+        if args.format_type:
+            payload["formatType"] = args.format_type
+        result = client.call_tool("create_work_item_comment", payload, 3)
         print(json.dumps({"ok": True, "result": result}, ensure_ascii=False, indent=2))
         return 0
     except Exception as exc:

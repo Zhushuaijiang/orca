@@ -1,7 +1,7 @@
 # PostgreSQL 数据库变更 SQL 编写与平台拦截规范（研发参照版）
 
 > **适用范围**：本规范适用于提交至 CloudHIS 智能运维管理平台执行的所有 PostgreSQL 数据库变更脚本，以及所有 HIS/DFHIS 需求与缺陷的数据变更 SQL（云效「数据变更」字段、发布包 SQL、仓库 `sql/` 脚本）。  
-> **权威来源**：内网共享规范文档 `sql-release-developer-rules.md`（`http://192.168.1.10:18100/s/LBKLMHQaZJdWsz3?dir=/&editing=false&openfile=true`），门禁执行脚本 `../scripts/check_data_change.py`。  
+> **权威来源**：内网共享规范文档 `sql-release-developer-rules.md`（必读在线地址：`http://192.168.1.10:18100/s/iYe53rCGTZgzFFY?dir=/&editing=false&openfile=true`；程序直下原件：`http://192.168.1.10:18100/s/iYe53rCGTZgzFFY/download`），门禁执行脚本 `../scripts/check_data_change.py`。  
 > **执行原则**：命中下述**不规范 / 禁止类**规则的 SQL，将在导入解析阶段或执行阶段被平台拦截阻断，并在本地与云效门禁阶段直接 `exit 1` 阻断交付。请研发人员与 Agent 在编写、提测及发版前强制执行门检并逐条对照自检。
 
 ---

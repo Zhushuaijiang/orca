@@ -9,7 +9,9 @@ description: 编写、评审或回写 DFHIS/HIS/医共体需求的「数据变�
 1. **CloudHIS 智能运维管理平台硬门禁规范（2026-12-01 强制纳入）**：所有 HIS/DFHIS 相关需求凡涉及数据库变更（库表/字段/索引/约束/视图 DDL，或参数 `gy_canshu`、字典 `gy_daima`、菜单、规则等种子与数据修复 DML），**每个需求都必须强制通过 [《PostgreSQL 数据库变更 SQL 编写与平台拦截规范（研发参照版）》](references/sql-release-developer-rules.md)（规则 1.1 ~ 6.4，共 25 条）及门禁脚本 `scripts/check_data_change.py`（退出码必须为 0）**。2026-11-26 线上《SQL规则不通过清单》实证：大量工单在发版阶段命中平台硬拦截（高频集中在 **5.3 裸对象缺 `schema.` 前缀** 如 `gy_canshu` / `yb_*`、**4.5 带 `WHERE` 部分索引**、**4.6 同列序重复建索引与粘贴重复段**、**6.3.3 同列重复改两次类型**、**6.4 `DROP VIEW` 缺 `IF EXISTS` 或未与同视图 `CREATE VIEW` 紧邻成对**）。
 2. **云效字段内联与去复杂包裹规范（2026-10-22 / 2026-10-27 用户明确要求）**——「SQL 变更不要写这么复杂，正常的 DDL/DML 语句就行了，不要一个 begin/commit 里套很多个 SQL、SQL 里套存储过程套函数，就是很普通的 update 的语句，包裹的看不懂」；「云效里的数据变更最好不要放附件，直接放数据变更字段里」（DFHIS-31833 / 32047 / 31946 / 32300 / 32270 / 32099 / 32736 / 32724 / 32587 / 32171，近 2 个月扫描 1357 条整改 68 条，配方见第五节）。
 
-## 一、硬性规则（平台 1.1~6.4 + 云效交付双门禁）
+## 一、硬性规则
+
+> 2026-12-09 老板硬规则：改**每个云效需求**凡涉及 SQL/数据变更，**必先在线读取** `http://192.168.1.10:18100/s/iYe53rCGTZgzFFY?dir=/&editing=false&openfile=true`（程序直下原件 `http://192.168.1.10:18100/s/iYe53rCGTZgzFFY/download`）核对最新规则原文；在线不可达时回退本地镜像 `references/sql-release-developer-rules.md`，并在交付说明中如实注明未在线拉取。无数据变更的需求不涉及，有数据变更的需求必须在云效回写前强制跑通 `scripts/check_data_change.py`（`--file` 与 `--work-item` 双门禁退出码必须为 0）。发布包文件名另按规则 1.1 `版本号__序号__schema名.sql`。（平台 1.1~6.4 + 云效交付双门禁）
 
 完整正反例见 [references/sql-release-developer-rules.md](references/sql-release-developer-rules.md)，核心红线如下（任一违反均被 `check_data_change.py` 与运维平台直接拦截）：
 
@@ -309,7 +311,7 @@ python3 ~/.agents/skills/dfhis-data-change-sql/scripts/check_data_change.py self
 
 ## 七、关联
 
-- **CloudHIS 平台 SQL 拦截规范正本（规则 1.1 ~ 6.4）**：[references/sql-release-developer-rules.md](references/sql-release-developer-rules.md)。
+- **CloudHIS 平台 SQL 拦截规范正本（规则 1.1 ~ 6.4）**：必读在线规范 `http://192.168.1.10:18100/s/iYe53rCGTZgzFFY?dir=/&editing=false&openfile=true`（直下原件 `http://192.168.1.10:18100/s/iYe53rCGTZgzFFY/download`），本地镜像 [references/sql-release-developer-rules.md](references/sql-release-developer-rules.md)。
 - **强制门禁脚本与单测**：`scripts/check_data_change.py`、`tests/test_check_data_change.py`——`his-deliver`、`his-workflow-harness`、`yunxiao-requirement-archiver`、`requirement-delivery-flow` 全链路强制执行。
 - 云效字段/附件/评论/流转：`yunxiao-requirement-archiver`（`references/delivery-workflow.md`、`references/field-writeback-rules.md`；批量只读扫描的 API 事实与附件落盘纪律见该技能「批量只读扫描」节）。
 - 通用交付方法论：`requirement-delivery-flow`。

@@ -60,7 +60,16 @@ For todo-pool claims, the commit message is exactly the claim's full Yunxiao URL
 
 **为什么必须显式 refspec**：`prepare_local_worktree.py` 从本地克隆建需求分支时，分支 upstream 会被设为切基的 RC 基线——`git status -sb` 显示 `## feature-DFHIS-xxxx...origin/RC_2.16.1_250514`（DFHIS-33089 2026-11-08 实测）。此时裸 `git push` 会把需求提交推上共享 RC 线。正确做法：`git push -u origin feature-DFHIS-xxxx:feature-DFHIS-xxxx`（显式 refspec 顺带把 upstream 修正回需求分支），推送后 `git status -sb` 应显示 `...origin/feature-DFHIS-xxxx`。
 
-Do not push a shared RC branch. Do not change build definitions or a project-local API module to bypass unpublished shared contracts.
+Do not push a shared RC branch (except the explicitly authorized repositories below). Do not change build definitions or a project-local API module to bypass unpublished shared contracts.
+
+### 仓库直合例外：`qc-ai` 与 `df-web-vte`（2026-12-08 DFHIS-33472 用户授权）
+
+以下两仓获用户明确长期授权，**完成本地开发、验证与复核后直接合并推送目标主线/发布线**，不再仅停留在 `feature-DFHIS-*`（仍在隔离 worktree 中操作，禁止污染原始仓库目录；推送后均须 `git ls-remote` 回读确认远端 tip）：
+
+- **`qc-ai`**：直接合并推送到真实 GitLab 远端的 **`master`** 分支（推送前先跑 `git remote -v` 确认远端指向 GitLab 而非本地迁移 bundle）。
+- **`df-web-vte`**：将本需求净改动同时合并/cherry-pick 推送到 **16.1（`RC_2.16.1_250514`）** 与 **15.3（`release_2.15.3_250515`）** 两条分支（**不含** `release_2.15.3_SP20_*`，除非另行指定）；每条目标线整理为 1 条干净 commit（提交信息为云效工作项完整 URL，注意排除 `npm run build` 副作用自动改写的 `public/config.json`），使用显式 refspec 推送，严禁 force-push。
+- **云效字段与通知**：`服务端变更` / `客户端变更` 按实际交付分支逐行填写 `仓库：分支`（中文冒号、无空格、无哈希）；若本次推送属于正式发版合并且已完成独立复核，按 `dingtalk-group-notify` 发送群通知（未完成复核或仅预发演练时勿抢发）。
+- **其余 HIS 前后端仓**：维持默认红线，严禁直推共享 `RC_*` / `release_*` 分支。
 
 GitLab 网络、认证、显式推送和远端 SHA 回读统一使用 `gitlab-network-delivery`，本文件不维护第二份网络命令副本。云效侧只负责分支提交信息、推送后的服务端变更和评论回写。
 
@@ -103,11 +112,11 @@ Before the `开发测试` transition in step 4, apply the [development-test hand
 For reopened work, pass `--handoff-evidence /path/to/reopen-evidence.json` to `update_yunxiao_completion_fields.py`, or put the ledger at the requirement root as `handoff-evidence.json`. The script checks declared evidence before the transition and rejects incomplete handoffs; a successful check still requires review of evidence authenticity and coverage.
 
 1. **先写「数据变更」字段正文并跑门禁**（见上节），再处理其它交付物：UI 截图按需用 `upload_yunxiao_attachment.py` 上传并核对 name/size/id；SQL 脚本不再作为唯一载体放附件。
-2. Post a comment with `comment_yunxiao.py` containing repo, branch, commit, changed files, fix summary, test/build evidence, screenshot links when relevant, and the handoff path. Keep its returned comment ID so it can be excluded when resolving the last requirement commenter.
+2. Post a comment with `comment_yunxiao.py` containing repo, branch, commit, changed files, fix summary, test/build evidence, screenshot links when relevant, and the handoff path. **若开工阶段尚未按 `requirement-plain-brief` 上传脱敏大白话评论（全分页查 `list_work_item_comments`，按无右括号前缀 `【需求大白话解读` 及历史语义兜底检索均未命中，且未命中零写豁免），须先补发（使用 `--format-type MARKDOWN` 或直调 MCP `create_work_item_comment` 显式传 `formatType: "MARKDOWN"`；轻量豁免见该技能）**。Keep all auto-posted comment IDs so they can be excluded manually when resolving the last requirement commenter (`update_yunxiao_completion_fields.py` does not auto-filter them).
 3. Comment publishing is single-shot. Yunxiao has no comment-delete tool, so a re-send leaves a permanent duplicate. When the first run's output is truncated, swallowed by a pipe (`grep`/`tail`), or otherwise unclear, do **not** re-send to "find out" — first verify via a read-back (`list_work_item_comments`) whether the comment already exists, and only then decide. Redirect/tee the first run's output to a file inside that same command. Recurrence #10 (2026-10-20, DFHIS-32809): a tool-call response was truncated, judged failed, and re-sent, producing duplicate comments 23719101/23719210; same family as pipe-swallowed first runs. Even when the loaded copy of this skill lacks this rule, follow it.
 4. Read current custom fields before writing. For incremental deliveries use `--append-client`, `--append-server`, or `--append-data`; never replace existing entries with `无`.
 5. Resolve a suitable enabled developer under `yunxiao-contacts`. After verification, do not leave a `开发测试` item assigned to 竺帅江 or retain him as a participant. Prefer an eligible last requirement commenter; when comments are absent or that author is ineligible, autonomously choose another in-service developer from the directory, verify `ENABLED` plus `userId`, and do not stop merely to ask the user to choose. Run `update_yunxiao_completion_fields.py --handoff-assignee <chosenUserId>`; set only fields matching actual changes, preserve unrelated values, move to or keep `开发测试`, and require read-back of that same assignee, exactly one matching participant, and no 竺帅江 in either field. Explicit user recipient instructions take priority.
-5. Keep final acceptance separate from delivery. Before release use `code_pushed_pending_release_validation`; after release verify the deployed child bundle and UI. Missing post-release evidence does not erase completed code delivery, but it does block a claim of final production acceptance.
+6. Keep final acceptance separate from delivery. Before release use `code_pushed_pending_release_validation`; after release verify the deployed child bundle and UI. Missing post-release evidence does not erase completed code delivery, but it does block a claim of final production acceptance.
 
 Any failed comment, attachment, field update, or read-back leaves that closeout step incomplete. Report the exact error and remaining owner.
 

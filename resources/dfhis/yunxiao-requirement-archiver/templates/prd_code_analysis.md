@@ -13,6 +13,18 @@
 - Evidence updated at:
 - Contract updated at:
 
+### 需求意图与大白话（1 分钟看懂，详见 `requirement-plain-brief`）
+
+> 紧扣医院真实业务场景（科室/工作站、诊疗流转、异常兜底），禁出现裸表名、字段名、类名、接口路径与行号；正文含公式/字段清单时另附逐条白话解码表。本节为零术语首屏摘要，结构化规格展开见 `§4`，仅真正阻断项进入 `§1.1`（最多 1-3 个）。
+
+- **一句话定性**：
+- **1. 现场遇到什么麻烦（业务场景 + 脱敏数字样例 + 后果）**：
+- **2. 为什么现在会这样**：
+- **3. 这次想改成什么样（上下游变化 / 开关档位 / 兜底 / 先不管）**：
+- **4. 验收怎么看算改好**：
+- **5. 明显笔误 vs 真要拍板的 1-3 句话（附推荐答案）**：
+- **云效大白话评论台账**：`commentId=` / `description_sha256=`（或 `草稿未发（命中零写豁免）`）
+
 ### 1.1 Blocking Questions
 
 Ask only questions whose answers change implementation, acceptance criteria, rollout, data/API behavior, or UI workflow. Prefer 1-3 options with a recommended choice. If status is `ready_to_build`, write `None` and remove placeholder question rows. If status is `needs_clarification`, include 1-3 blocking questions only.
@@ -303,6 +315,7 @@ For frontend repositories, record the selected Node version and package manager 
 ## 10. Developer Checklist
 
 - [ ] Confirm archive quality and source evidence.
+- [ ] Complete jargon-free plain-language brief & 5-category errata scan per `requirement-plain-brief` (and for modification-authorized non-exempt Yunxiao items, deduplicate with full pagination, sanitize 400 glyphs, post Markdown comment, read back, and record `commentId` + `description_sha256`).
 - [ ] Confirm Requirement Contract status is `ready_to_build` before code edits.
 - [ ] Record answers to blocking questions in the decision ledger.
 - [ ] Confirm all impacted repositories exist locally or record missing repositories.

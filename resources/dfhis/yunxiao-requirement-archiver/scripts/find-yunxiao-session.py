@@ -34,11 +34,16 @@ import subprocess
 import sys
 
 HOME = pathlib.Path.home()
-ARCHIVE_ROOT = pathlib.Path("/Users/jijiguowangdemac/workspace/yunxiao")
+ARCHIVE_ROOT = pathlib.Path(
+    os.environ.get("YUNXIAO_WORKSPACE")
+    or os.environ.get("ARCHIVE_WORKSPACE_PATH")
+    or (HOME / "workspace" / "yunxiao")
+).expanduser()
 
-def load_archive_meta(req_id):
+def load_archive_meta(req_id, archive_root=None):
     """Read .session-meta.json and .session-history.jsonl from the archive dir."""
-    req_dir = ARCHIVE_ROOT / req_id
+    root = pathlib.Path(archive_root) if archive_root else ARCHIVE_ROOT
+    req_dir = root / req_id
     results = []
     meta_path = req_dir / ".session-meta.json"
     hist_path = req_dir / ".session-history.jsonl"
@@ -64,10 +69,11 @@ def load_archive_meta(req_id):
     return results
 
 
-def scan_live_sessions(req_id):
+def scan_live_sessions(req_id, archive_root=None):
     """Scan agent stores for sessions whose cwd/title mentions the ID."""
     results = []
-    req_dir_str = str(ARCHIVE_ROOT / req_id)
+    root = pathlib.Path(archive_root) if archive_root else ARCHIVE_ROOT
+    req_dir_str = str(root / req_id)
 
     # Codex — metadata match OR full-content match. DFHIS-31984's real work
     # session ran with cwd = workspace root, so only the content scan finds it.
@@ -225,11 +231,18 @@ def main():
     parser = argparse.ArgumentParser(description="Find sessions for a DFHIS requirement ID")
     parser.add_argument("req_id", help="e.g. DFHIS-31967")
     parser.add_argument("--json", action="store_true", help="Emit raw JSON")
+    parser.add_argument(
+        "--archive-root",
+        type=pathlib.Path,
+        default=ARCHIVE_ROOT,
+        help="Yunxiao requirement archive root (defaults to $YUNXIAO_WORKSPACE or ~/workspace/yunxiao)",
+    )
     args = parser.parse_args()
 
     req_id = args.req_id.upper()
-    archive_meta = load_archive_meta(req_id)
-    live = scan_live_sessions(req_id)
+    archive_root = args.archive_root.expanduser()
+    archive_meta = load_archive_meta(req_id, archive_root=archive_root)
+    live = scan_live_sessions(req_id, archive_root=archive_root)
 
     # Combine: live/content matches first, archive-meta LAST — archive entries
     # record the archive-script caller's session, not the work session
