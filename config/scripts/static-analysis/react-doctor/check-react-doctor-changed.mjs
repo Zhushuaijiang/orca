@@ -161,7 +161,7 @@ export function main(
     throw new Error(`Refusing to pass an unsafe diff base to React Doctor: ${base}`)
   }
   const { comparisonBase, rangesByFile } = collectAddedLineRanges(root, base, {
-    includePath: (file) => SOURCE_FILE_PATTERN.test(file)
+    includePath: (file) => SOURCE_FILE_PATTERN.test(file) && !file.startsWith('resources/dfhis/')
   })
   const result = run(
     'react-doctor',

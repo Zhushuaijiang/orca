@@ -5,7 +5,6 @@ import { BROWSER_HANDLER_GROUPS } from '../browser/browser-handler-groups'
 import { JIRA_HANDLER_GROUP } from '../jira/jira-handler-group'
 import { LINEAR_HANDLER_GROUP } from '../linear/linear-handler-group'
 import { YUNXIAO_HANDLER_GROUP } from '../yunxiao/yunxiao-handler-group'
-import { AUXILIARY_HANDLER_GROUP } from '../auxiliary/auxiliary-handler-group'
 import { REFERENCE_HANDLER_GROUP } from '../references/reference-handler-group'
 import { SERVE_PAIRING_HANDLER_GROUPS } from '../server/serve-pairing-handler-groups'
 import { PLUGIN_HANDLER_GROUPS } from '../plugins/plugin-handler-groups'
@@ -24,7 +23,11 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
   LINEAR_HANDLER_GROUP,
   YUNXIAO_HANDLER_GROUP,
   REFERENCE_HANDLER_GROUP,
-  AUXILIARY_HANDLER_GROUP,
+  {
+    name: 'auxiliary',
+    keys: ['auxiliary run', 'auxiliary route', 'auxiliary auto', 'auxiliary history'],
+    load: async () => (await import('../auxiliary/auxiliary.js')).AUXILIARY_HANDLERS
+  },
   {
     name: 'core',
     keys: ['claude-teams', 'open', 'serve', 'status'],
