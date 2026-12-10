@@ -15,8 +15,10 @@ Tools exposed:
   6. todesk_fetch_file        Lossless small-file pull over clipboard (Base64 + SHA-256 + size/path guard)
   7. todesk_exec_powershell   Universal PowerShell 5.1 escape hatch (+ passive capture + utf8_native)
   8. todesk_cleanup           Wipe remote `$global:*` session tokens/headers and verify LEFT=0
+  9. todesk_dismiss_disconnect_dialog  Safely dismiss embedded ToDesk disconnect modal inside a terminal window
 """
 import base64
+import collections
 import concurrent.futures
 import hashlib
 import json
@@ -29,6 +31,8 @@ import tempfile
 import threading
 import time
 
+sys.dont_write_bytecode = True
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
@@ -39,7 +43,7 @@ import pscheck  # noqa: E402
 import todesk_exec  # noqa: E402
 
 SERVER_NAME = 'his-remote-ops'
-SERVER_VERSION = '2.0.0'
+SERVER_VERSION = '2.1.0'
 SUPPORTED_PROTOCOLS = ('2025-06-18', '2025-03-26', '2024-11-05')
 DEFAULT_PROTOCOL = '2024-11-05'
 
@@ -69,6 +73,176 @@ SECRET_LINE_MASK_RE = re.compile(
     r'(?im)^([^\r\n]*?(?:password|passwd|secret|token|access[-_]?key|private[-_]?key|'
     r'api[-_]?key|app[-_]?secret|sm4[-_]?key|aes[-_]?key|sign[-_]?key|jwt[-_]?key)\s*[:=]\s*).*$'
 )
+
+MAX_PROCESS_SECRETS = 256
+MAX_FUZZY_SECRET_LEN = 128
+
+PLACEHOLDER_SECRET_WORDS = frozenset({
+    'none', 'null', 'nil', 'n/a', 'na', 'true', 'false', '无', '暂无', '空',
+    '-', '--', '---', '***', '***redacted***', 'your_password', 'your-password',
+    'changeme', 'todo', 'tbd', 'unknown', 'empty', 'undefined',
+})
+
+COMMON_SYSTEM_WORDS = frozenset({
+    'system', 'public', 'server', 'status', 'select', 'insert', 'update', 'delete',
+    'create', 'return', 'result', 'object', 'string', 'number', 'config', 'docker',
+    'oracle', 'client', 'master', 'branch', 'window', 'screen', 'target', 'source',
+    'header', 'footer', 'record', 'detail', 'report', 'script', 'module', 'plugin',
+    'logger', 'router', 'helper', 'worker', 'driver', 'postgresql', 'powershell',
+    'application', 'connection', 'localhost', 'exception', 'production', 'development',
+    'datasource', 'skywalking', 'authorized', 'password', 'username', 'database',
+    'service', 'default', 'timeout', 'success', 'failure', 'warning', 'message',
+    'command', 'session', 'channel', 'process', 'network', 'request', 'response',
+    'content', 'version', 'running', 'stopped', 'pending', 'enabled', 'disabled',
+    'cleanup', 'testing', 'staging', 'primary', 'replica', 'cluster', 'namespace',
+})
+
+PROTECTED_STRUCTURAL_KEYS = frozenset({
+    'ok', 'stage', 'error_code', 'errorCode', 'transport_used', 'backend_used',
+    'backend_reason', 'fallback_from', 'fallback_reason', 'ocrEngine', 'hostOs',
+    'sha256', 'remoteSha256', 'supportedTransports', 'supportedBackends',
+    'deliveryMethod', 'effectState', 'unverifiableReason', 'reason', 'offScreenState',
+    'window_id', 'windowId', 'pid', 'ocrOk', 'endMarkerSeen', 'passivePolls',
+    'delivery_verified', 'chunkCount', 'disconnectedDialogDetected', 'connected',
+    'dismissed', 'clickPerformed', 'windowClosedAfterDismiss', 'ready',
+    'screenCaptureAccess', 'accessibilityAccess', 'screenLocked', 'exitCode',
+    'bytes', 'redacted', 'passiveCaptureOnly', 'hasSecret', 'readback_used',
+})
+
+# Directional OCR lookalike map (NO backslash inside character classes; NO global re.IGNORECASE)
+_OCR_CONFUSABLES = {
+    '0': r'[0Oo]', 'O': r'[0Oo]', 'o': r'[0Oo]',
+    '1': r'[1lI|!]', 'l': r'[1lI|!]', 'I': r'[1lI|!]', '|': r'[1lI|!]', '!': r'[1lI|!]',
+    '2': r'[2zZ]', 'z': r'[2zZ]', 'Z': r'[2zZ]',
+    '5': r'[5Ss]', 'S': r'[5Ss]', 's': r'[5Ss]',
+    '6': r'[6b]', 'b': r'[6bB]',
+    '8': r'[8B]', 'B': r'[8Bb]',
+    '9': r'[9gq]', 'g': r'[9gGq]', 'G': r'[9gGq]', 'q': r'[9gqQ]', 'Q': r'[9gqQ]',
+}
+
+
+def _is_placeholder_secret(value):
+    if not isinstance(value, str):
+        return True
+    s = value.strip()
+    if len(s) < 2:
+        return True
+    if s.lower() in PLACEHOLDER_SECRET_WORDS:
+        return True
+    if set(s) <= {'*', '-', '_', '.', ' '}:
+        return True
+    return False
+
+
+def _compile_ocr_fuzzy_pattern(sec):
+    """Compile a linear-time (zero ReDoS) OCR-lookalike regex for eligible secrets.
+
+    False-positive guards (P1-5 / P2-3):
+      - `len < 6` or `len > 128`: exact-only (returns None; never truncates >128).
+      - `sec.lower() in COMMON_SYSTEM_WORDS | PLACEHOLDER_SECRET_WORDS`: exact-only.
+      - Pure digits require `len >= 10`.
+      - Pure letters require `len >= 8` (blocks 6-7 char TitleCase words like `System`/`Public`/`Server`/`Status`/`Select`).
+      - Length `6..7` requires at least 1 digit or 1 symbol, plus alnum word boundaries.
+      - Optional `' ?'` inserted ONLY between two non-space chars when `len >= 8` and `>= 2` char classes.
+    Returns `(compiled_regex, allow_space_slack)` or `None`.
+    """
+    if not isinstance(sec, str) or len(sec) < 6 or len(sec) > MAX_FUZZY_SECRET_LEN:
+        return None
+    low = sec.lower()
+    if low in COMMON_SYSTEM_WORDS or low in PLACEHOLDER_SECRET_WORDS:
+        return None
+
+    has_lower = any('a' <= ch <= 'z' for ch in sec)
+    has_upper = any('A' <= ch <= 'Z' for ch in sec)
+    has_digit = any('0' <= ch <= '9' for ch in sec)
+    has_sym = any((not ch.isalnum() and not ch.isspace()) for ch in sec)
+    is_pure_alpha = all(ch.isalpha() for ch in sec)
+    is_pure_digit = all(ch.isdigit() for ch in sec)
+    num_classes = int(has_lower) + int(has_upper) + int(has_digit) + int(has_sym)
+
+    if is_pure_digit:
+        if len(sec) < 10:
+            return None
+    elif is_pure_alpha:
+        if len(sec) < 8:
+            return None
+    elif len(sec) in (6, 7):
+        if not (has_digit or has_sym):
+            return None
+
+    allow_space_slack = (len(sec) >= 8 and num_classes >= 2)
+    parts = []
+    for idx, ch in enumerate(sec):
+        if idx > 0 and allow_space_slack and (not sec[idx - 1].isspace()) and (not ch.isspace()):
+            parts.append(' ?')
+        if ch in _OCR_CONFUSABLES:
+            parts.append(_OCR_CONFUSABLES[ch])
+        elif ch.isascii() and ch.isalpha():
+            parts.append(f'[{ch.lower()}{ch.upper()}]')
+        else:
+            parts.append(re.escape(ch))
+
+    prefix = ''
+    suffix = ''
+    if len(sec) <= 9 or is_pure_alpha or is_pure_digit:
+        if sec[0].isalnum():
+            prefix = r'(?<![A-Za-z0-9_])'
+        if sec[-1].isalnum():
+            suffix = r'(?![A-Za-z0-9_])'
+
+    try:
+        return re.compile(prefix + ''.join(parts) + suffix), allow_space_slack
+    except re.error:
+        return None
+
+
+class ProcessSecretRegistry:
+    """Thread-safe, memory-only (zero disk/log) LRU cache of secrets loaded in this MCP server process."""
+
+    def __init__(self, max_entries=MAX_PROCESS_SECRETS):
+        self._lock = threading.Lock()
+        self._max_entries = max(16, int(max_entries))
+        self._entries = collections.OrderedDict()
+
+    def register(self, secrets_iter, min_len=4):
+        if not secrets_iter:
+            return
+        if isinstance(secrets_iter, str):
+            secrets_iter = [secrets_iter]
+        with self._lock:
+            for raw in secrets_iter:
+                if not isinstance(raw, str) or len(raw) < min_len:
+                    continue
+                if _is_placeholder_secret(raw):
+                    continue
+                if raw in self._entries:
+                    self._entries.move_to_end(raw)
+                else:
+                    self._entries[raw] = _compile_ocr_fuzzy_pattern(raw)
+                    while len(self._entries) > self._max_entries:
+                        self._entries.popitem(last=False)
+
+    def snapshot(self):
+        with self._lock:
+            items = list(self._entries.items())
+        items.sort(key=lambda kv: len(kv[0]), reverse=True)
+        return items
+
+    def clear(self):
+        with self._lock:
+            self._entries.clear()
+
+    def __len__(self):
+        with self._lock:
+            return len(self._entries)
+
+
+_PROCESS_SECRET_REGISTRY = ProcessSecretRegistry()
+
+
+def clear_process_secret_cache():
+    """Clear the in-memory process secret redaction registry (for test isolation)."""
+    _PROCESS_SECRET_REGISTRY.clear()
 
 
 def ps_ascii_string_expr(text):
@@ -124,20 +298,48 @@ def collect_secrets_from_md(env_md_path):
             svcs = env_runner.parse_hospital_env_md(os.path.expanduser(env_md_path))
             for v in svcs.values():
                 sec = v.get('secret', '')
-                if sec and len(sec) >= 2:
+                if sec and len(sec) >= 2 and not _is_placeholder_secret(sec):
                     secrets_list.append(sec)
         except Exception:
             pass
+    if secrets_list:
+        _PROCESS_SECRET_REGISTRY.register(secrets_list, min_len=4)
     return secrets_list
 
 
-def redact_text(text, secrets_list):
+def redact_text(text, secrets_list=None):
     if not text:
         return ''
-    out = text
-    for sec in secrets_list:
-        if sec and len(sec) >= 2:
+    out = str(text)
+    merged = {}
+    for sec, compiled in _PROCESS_SECRET_REGISTRY.snapshot():
+        merged[sec] = compiled
+    for sec in (secrets_list or []):
+        if isinstance(sec, str) and len(sec) >= 2 and not _is_placeholder_secret(sec):
+            if sec not in merged:
+                merged[sec] = _compile_ocr_fuzzy_pattern(sec)
+
+    ordered = sorted(merged.items(), key=lambda kv: len(kv[0]), reverse=True)
+
+    # Pass 1: exact matches (longest first)
+    for sec, _compiled in ordered:
+        if sec in out:
             out = out.replace(sec, '***REDACTED***')
+
+    # Pass 2: linear OCR-lookalike fuzzy matches (longest first)
+    for sec, compiled in ordered:
+        if compiled is None:
+            continue
+        pat, allow_space_slack = compiled
+        if allow_space_slack:
+            sec_len = len(sec)
+            out = pat.sub(
+                lambda m, sl=sec_len: '***REDACTED***' if (len(m.group(0)) - sl) <= 2 else m.group(0),
+                out,
+            )
+        else:
+            out = pat.sub('***REDACTED***', out)
+
     out = re.sub(r'(?i)(Authorization\s*[:=]\s*(?:Basic|Bearer)\s+)[A-Za-z0-9._+/=-]{6,}', r'\1***REDACTED***', out)
     out = re.sub(r'(?i)(accessToken=)[^&\s\'"]+', r'\1***REDACTED***', out)
     # Scrub accidental command-not-found echo if a secret was ever pasted onto a raw prompt
@@ -145,10 +347,29 @@ def redact_text(text, secrets_list):
     return out
 
 
-def redact_text_lines(text, secrets_list):
-    """Apply both known-secret redaction and generic key/password line masking (for text_redact file pulls)."""
+def redact_text_lines(text, secrets_list=None):
+    """Apply both known-secret + process-cache fuzzy redaction and generic key/password line masking."""
     scrubbed = redact_text(text, secrets_list)
     return SECRET_LINE_MASK_RE.sub(r'\1***REDACTED***', scrubbed)
+
+
+def scrub_payload_recursive(obj, secrets_list=None):
+    """Recursively scrub all string values in an MCP tool result dict/list, skipping structural keys."""
+    if isinstance(obj, str):
+        return redact_text(obj, secrets_list)
+    if isinstance(obj, list):
+        return [scrub_payload_recursive(item, secrets_list) for item in obj]
+    if isinstance(obj, tuple):
+        return [scrub_payload_recursive(item, secrets_list) for item in obj]
+    if isinstance(obj, dict):
+        cleaned = {}
+        for k, v in obj.items():
+            if k in PROTECTED_STRUCTURAL_KEYS:
+                cleaned[k] = v
+            else:
+                cleaned[k] = scrub_payload_recursive(v, secrets_list)
+        return cleaned
+    return obj
 
 
 def extract_clean_ocr_block(ocr_text, run_tag=None):
@@ -221,6 +442,37 @@ def _make_capture_prefix(prefix_tag):
     return os.path.join(artifact_dir, f'{prefix_tag}_{stamp}')
 
 
+def compute_ocr_subprocess_timeout(ps1_content, wait_ms=5000, secret_value=None):
+    """Dynamic subprocess timeout >= worst lock wait + secret handshake + chunked paste + remote wait."""
+    wait_int = max(0, int(wait_ms))
+    desktop_lock_to = todesk_exec._get_desktop_ops_lock_timeout_sec()
+    try:
+        payload_bytes = ps1_content.encode('utf-8') if isinstance(ps1_content, str) else bytes(ps1_content or b'')
+        est_units = todesk_exec.build_ps_delivery_units(payload_bytes)['unit_count']
+    except Exception:
+        est_units = 10
+    return max(
+        90,
+        int(desktop_lock_to) + (16 if secret_value else 0) + max(4, int(est_units) * 2) + (wait_int // 1000) + 15,
+    )
+
+
+def _make_disconnect_result(transport_used, backend_used, window_id, disc_info, secrets_to_scrub=None):
+    return {
+        'ok': False,
+        'stage': 'session_disconnected',
+        'error_code': 'TODESK_SESSION_DISCONNECTED',
+        'disconnectedDialogDetected': True,
+        'delivery_verified': False,
+        'transport_used': transport_used,
+        'backend_used': backend_used,
+        **(({'window_id': int(window_id)}) if window_id is not None else {}),
+        'matchedDialogText': redact_text((disc_info or {}).get('matchedMessage', ''), secrets_to_scrub),
+        'error': 'TODESK_SESSION_DISCONNECTED: ToDesk disconnect modal detected on target terminal window.',
+        'actionHint': '请先调用 todesk_dismiss_disconnect_dialog 清理内嵌断连弹窗，再重新连接远程终端。',
+    }
+
+
 def _background_capture_and_ocr(
     pid,
     window_id,
@@ -230,18 +482,40 @@ def _background_capture_and_ocr(
     run_tag=None,
     max_passive_polls=3,
     initial_wait_ms=0,
+    baseline=None,
+    command_text='',
+    driver_unverifiable=False,
+    secret_bearing=False,
+    verify_delivery=False,
 ):
     """Capture a single ToDesk terminal window via `cua-driver` background screenshot and run native OCR.
 
     Runs completely OUTSIDE `desktop_ops_lock`. Always removes all temporary PNGs in `finally`.
+    Enforces disconnect modal detection and 3-priority delivery-effect verification (eliminates false-positive ok:true).
     """
     secrets_to_scrub = list(secrets_to_scrub or [])
     out_prefix = _make_capture_prefix('bgcap')
     created_pngs = []
 
+    def _capture_and_ocr_once(suffix_tag):
+        prefix = out_prefix if not suffix_tag else f'{out_prefix}_{suffix_tag}'
+        term_png = f'{prefix}_term.png'
+        big_png = f'{prefix}_term_big.png'
+        created_pngs.extend([term_png, big_png])
+        todesk_exec.cua_background_capture_png(
+            pid=pid,
+            window_id=window_id,
+            session_id=session_id,
+            term_png=term_png,
+            big_png=big_png,
+            secrets_to_scrub=secrets_to_scrub,
+        )
+        target_img = big_png if os.path.isfile(big_png) else term_png
+        return native_ocr.recognize_image(target_img)
+
     try:
         polls = 0
-        ocr = {'ok': False, 'engine': 'unknown', 'text': ''}
+        ocr = {'ok': False, 'engine': 'unknown', 'text': '', 'boxes': []}
         cleaned_text = ''
         has_end = False
 
@@ -250,19 +524,8 @@ def _background_capture_and_ocr(
             wait_this = int(initial_wait_ms) if attempt == 0 else 2500
             if wait_this > 0:
                 time.sleep(wait_this / 1000.0)
-            prefix = out_prefix if attempt == 0 else f'{out_prefix}_p{attempt}'
-            term_png = f'{prefix}_term.png'
-            big_png = f'{prefix}_term_big.png'
-            created_pngs.extend([term_png, big_png])
             try:
-                todesk_exec.cua_background_capture_png(
-                    pid=pid,
-                    window_id=window_id,
-                    session_id=session_id,
-                    term_png=term_png,
-                    big_png=big_png,
-                    secrets_to_scrub=secrets_to_scrub,
-                )
+                ocr = _capture_and_ocr_once('' if attempt == 0 else f'p{attempt}')
             except Exception as exc:
                 if attempt == 0:
                     return {
@@ -271,21 +534,100 @@ def _background_capture_and_ocr(
                         'transport_used': 'ocr',
                         'backend_used': 'cua_background',
                         'window_id': int(window_id),
+                        'delivery_verified': False,
                         'error': redact_text(str(exc), secrets_to_scrub),
                     }
                 break
 
-            target_img = big_png if os.path.isfile(big_png) else term_png
-            ocr = native_ocr.recognize_image(target_img)
+            disc = todesk_exec.detect_disconnect_dialog(ocr.get('text', ''), ocr_boxes=ocr.get('boxes'))
+            if disc.get('detected'):
+                return _make_disconnect_result('ocr', 'cua_background', window_id, disc, secrets_to_scrub)
+
             cleaned_text, has_end = extract_clean_ocr_block(ocr.get('text', ''), run_tag=run_tag)
             if attempt > 0:
                 polls = attempt
             if not expect_end_marker or has_end:
                 break
 
+        # Delivery-effect verification whenever verify_delivery=True (even if baseline is None) or baseline present
+        effect_state = None
+        delivery_verified = None
+        if verify_delivery or baseline is not None:
+            eff = todesk_exec.evaluate_delivery_effect(
+                baseline=baseline,
+                post_ocr=ocr,
+                run_tag=run_tag,
+                expect_end_marker=expect_end_marker,
+                command_text=command_text,
+                driver_unverifiable=driver_unverifiable,
+            )
+            if eff['effect_state'] == 'no_effect':
+                # Mandatory >= 600ms confirmation re-capture before declaring zero-injection `no_effect`
+                time.sleep(todesk_exec.DELIVERY_NO_EFFECT_RECHECK_SEC)
+                try:
+                    ocr_re = _capture_and_ocr_once('recheck')
+                    ocr = ocr_re
+                    cleaned_text, has_end = extract_clean_ocr_block(ocr.get('text', ''), run_tag=run_tag)
+                    eff = todesk_exec.evaluate_delivery_effect(
+                        baseline=baseline,
+                        post_ocr=ocr,
+                        run_tag=run_tag,
+                        expect_end_marker=expect_end_marker,
+                        command_text=command_text,
+                        driver_unverifiable=driver_unverifiable,
+                    )
+                except Exception:
+                    pass
+
+            effect_state = eff['effect_state']
+            delivery_verified = bool(eff.get('delivery_verified', False))
+            safe_text = redact_text(cleaned_text or ocr.get('text', ''), secrets_to_scrub)
+            ocr_ok = bool(ocr.get('ok'))
+
+            if effect_state == 'disconnected':
+                return _make_disconnect_result('ocr', 'cua_background', window_id, eff.get('disconnect'), secrets_to_scrub)
+            if effect_state == 'no_effect':
+                return {
+                    'ok': False,
+                    'stage': 'delivery_no_effect',
+                    'error_code': 'DELIVERY_NO_EFFECT',
+                    'effectState': 'no_effect',
+                    'delivery_verified': False,
+                    'transport_used': 'ocr',
+                    'backend_used': 'cua_background',
+                    'window_id': int(window_id),
+                    'ocrOk': ocr_ok,
+                    'ocrEngine': ocr.get('engine', 'unknown'),
+                    'endMarkerSeen': has_end,
+                    'passivePolls': polls,
+                    'terminalText': safe_text,
+                    'error': 'DELIVERY_NO_EFFECT: Screen OCR remained identical before and after background delivery (input likely swallowed).',
+                }
+            if effect_state == 'unverifiable':
+                return {
+                    'ok': False,
+                    'stage': 'delivery_unverifiable',
+                    'error_code': 'DELIVERY_UNVERIFIABLE',
+                    'effectState': 'unverifiable',
+                    'unverifiableReason': eff.get('reason', 'unverifiable'),
+                    'delivery_verified': False,
+                    'transport_used': 'ocr',
+                    'backend_used': 'cua_background',
+                    'window_id': int(window_id),
+                    'ocrOk': ocr_ok,
+                    'ocrEngine': ocr.get('engine', 'unknown'),
+                    'endMarkerSeen': has_end,
+                    'passivePolls': polls,
+                    'terminalText': safe_text,
+                    'error': (
+                        f"DELIVERY_UNVERIFIABLE ({eff.get('reason', 'unverifiable')}): "
+                        'Delivery outcome could not be verified cleanly; refusing automatic replay to prevent duplicate execution.'
+                    ),
+                }
+
         safe_text = redact_text(cleaned_text or ocr.get('text', ''), secrets_to_scrub)
         ocr_ok = bool(ocr.get('ok'))
-        return {
+        out_ok = {
             'ok': True,
             'transport_used': 'ocr',
             'backend_used': 'cua_background',
@@ -296,6 +638,11 @@ def _background_capture_and_ocr(
             'passivePolls': polls,
             'terminalText': safe_text,
         }
+        if delivery_verified is not None:
+            out_ok['delivery_verified'] = delivery_verified
+        if effect_state:
+            out_ok['effectState'] = effect_state
+        return out_ok
     finally:
         _cleanup_capture_files(created_pngs)
 
@@ -308,6 +655,7 @@ def _passive_capture_and_ocr(
     run_tag=None,
     max_passive_polls=3,
     initial_wait_ms=0,
+    secret_bearing=False,
 ):
     """Capture the current ToDesk terminal window passively (zero clicks/keystrokes) and OCR it."""
     secrets_to_scrub = list(secrets_to_scrub or [])
@@ -317,7 +665,7 @@ def _passive_capture_and_ocr(
     try:
         polls = 0
         target_img = None
-        ocr = {'ok': False, 'engine': 'unknown', 'text': ''}
+        ocr = {'ok': False, 'engine': 'unknown', 'text': '', 'boxes': []}
         cleaned_text = ''
         has_end = False
 
@@ -359,6 +707,10 @@ def _passive_capture_and_ocr(
             p_raw = f'{prefix}_term.png'
             target_img = p_big if os.path.isfile(p_big) else p_raw
             ocr = native_ocr.recognize_image(target_img)
+            disc = todesk_exec.detect_disconnect_dialog(ocr.get('text', ''), ocr_boxes=ocr.get('boxes'))
+            if disc.get('detected'):
+                _cleanup_capture_files(created_pngs)
+                return _make_disconnect_result('ocr', 'foreground', window_id, disc, secrets_to_scrub)
             cleaned_text, has_end = extract_clean_ocr_block(ocr.get('text', ''), run_tag=run_tag)
             if attempt > 0:
                 polls = attempt
@@ -367,7 +719,7 @@ def _passive_capture_and_ocr(
 
         safe_text = redact_text(cleaned_text or ocr.get('text', ''), secrets_to_scrub)
         ocr_ok = bool(ocr.get('ok'))
-        if ocr_ok:
+        if ocr_ok or secret_bearing:
             _cleanup_capture_files(created_pngs)
         return {
             'ok': True,
@@ -378,7 +730,7 @@ def _passive_capture_and_ocr(
             'passivePolls': polls,
             'terminalText': safe_text,
             **(({'window_id': int(window_id)}) if window_id is not None else {}),
-            **(({'debugScreenshotPath': target_img}) if not ocr_ok and target_img else {}),
+            **(({'debugScreenshotPath': target_img}) if (not ocr_ok and not secret_bearing and target_img) else {}),
         }
     except Exception:
         _cleanup_capture_files(created_pngs)
@@ -398,10 +750,12 @@ def _execute_ps_ocr_only(
     max_passive_polls=3,
     utf8_native=False,
 ):
-    """Legacy zero-config foreground path: paste PowerShell via Cmd+V/Ctrl+V -> screenshot -> native OS OCR."""
+    """Foreground OCR path: paste PowerShell via Cmd+V/Ctrl+V (single or chunked) -> screenshot -> native OS OCR."""
     secrets_to_scrub = list(secrets_to_scrub or [])
+    secret_bearing = bool(secret_value)
     out_prefix = _make_capture_prefix('cap')
     created_pngs = []
+    keep_debug_png = False
 
     try:
         with tempfile.TemporaryDirectory() as td:
@@ -432,36 +786,79 @@ def _execute_ps_ocr_only(
                 env['_DFHIS_MCP_SEC'] = secret_value
                 cmd.extend(['--secret-env', '_DFHIS_MCP_SEC'])
 
-            proc_timeout = max(60, (wait_int // 1000) + 35)
+            proc_timeout = compute_ocr_subprocess_timeout(ps1_content, wait_ms=wait_int, secret_value=secret_value)
             res = subprocess.run(cmd, env=env, capture_output=True, encoding='utf-8', errors='replace', timeout=proc_timeout)
             created_pngs.extend([f'{out_prefix}_term.png', f'{out_prefix}_term_big.png'])
             if res.returncode != 0:
-                err_msg = redact_text((res.stderr or res.stdout).strip(), secrets_to_scrub)
-                _cleanup_capture_files(created_pngs)
-                return {
+                raw_err = (res.stderr or res.stdout).strip()
+                err_msg = redact_text(raw_err, secrets_to_scrub)
+                stage_m = re.search(r'\bSTAGE=([a-z0-9_]+)\b', raw_err)
+                stage_val = stage_m.group(1) if stage_m else 'todesk_exec'
+                out_err = {
                     'ok': False,
-                    'stage': 'todesk_exec',
+                    'stage': stage_val,
                     'transport_used': 'ocr',
                     'backend_used': 'foreground',
+                    'delivery_verified': False,
                     **(({'window_id': int(window_id)}) if window_id is not None else {}),
                     'error': err_msg or f'todesk_exec exited with code {res.returncode}',
                 }
+                if stage_val == 'session_disconnected' or 'TODESK_SESSION_DISCONNECTED' in raw_err:
+                    out_err['stage'] = 'session_disconnected'
+                    out_err['error_code'] = 'TODESK_SESSION_DISCONNECTED'
+                    out_err['disconnectedDialogDetected'] = True
+                    out_err['actionHint'] = '请先调用 todesk_dismiss_disconnect_dialog 清理内嵌断连弹窗，再重新连接远程终端。'
+                elif stage_val == 'secret_handshake_timeout':
+                    out_err['error_code'] = 'SECRET_PROMPT_NOT_READY'
+                elif stage_val == 'secret_handshake_failed':
+                    out_err['error_code'] = 'SECRET_PROMPT_ERROR'
+                elif stage_val == 'secret_load_timeout':
+                    out_err['error_code'] = 'SECRET_LOAD_UNCONFIRMED'
+                elif stage_val == 'secret_load_failed':
+                    out_err['error_code'] = 'TD_SEC_EMPTY_INPUT' if 'TD_SEC_EMPTY_INPUT' in raw_err else 'SECRET_LOAD_FAILED'
+                elif stage_val == 'target_window_occluded':
+                    out_err['error_code'] = 'TARGET_WINDOW_OCCLUDED'
+                elif stage_val == 'raise_window_failed':
+                    out_err['error_code'] = 'TARGET_WINDOW_RAISE_FAILED'
+                elif stage_val == 'chunk_delivery_interrupted':
+                    out_err['error_code'] = 'CHUNK_DELIVERY_INTERRUPTED'
+                return out_err
+
+            stdout_meta = res.stdout or ''
+            base_ok_m = re.search(r'\bBASELINE_OK=(true|false)\b', stdout_meta)
+            base_sha_m = re.search(r'\bBASELINE_SHA256=([0-9a-f]{64})\b', stdout_meta)
+            base_cnt_m = re.search(r'\bBASELINE_LINE_COUNT=(\d+)\b', stdout_meta)
+            base_lh_m = re.search(r'\bBASELINE_LINE_HASHES=([0-9a-f,]*)\b', stdout_meta)
+            chunk_m = re.search(r'\bCHUNK_COUNT=(\d+)\b', stdout_meta)
+            fg_baseline = None
+            if base_ok_m and base_ok_m.group(1) == 'true' and base_sha_m:
+                lh_raw = base_lh_m.group(1) if base_lh_m else ''
+                lh_list = [h for h in lh_raw.split(',') if len(h) == 12] if lh_raw else []
+                fg_baseline = {
+                    'ocr_ok': True,
+                    'sha256': base_sha_m.group(1),
+                    'lines': [],
+                    'line_count': int(base_cnt_m.group(1)) if base_cnt_m else len(lh_list),
+                    'line_hashes': lh_list,
+                }
+            fg_chunk_count = int(chunk_m.group(1)) if chunk_m else 1
 
         big_img = f'{out_prefix}_term_big.png'
         raw_img = f'{out_prefix}_term.png'
         target_img = big_img if os.path.isfile(big_img) else raw_img
 
         ocr = native_ocr.recognize_image(target_img)
+        disc = todesk_exec.detect_disconnect_dialog(ocr.get('text', ''), ocr_boxes=ocr.get('boxes'))
+        if disc.get('detected'):
+            return _make_disconnect_result('ocr', 'foreground', window_id, disc, secrets_to_scrub)
         cleaned_text, has_end = extract_clean_ocr_block(ocr.get('text', ''), run_tag=run_tag)
 
-        polls = 0
-        while expect_end_marker and not has_end and polls < max_passive_polls:
-            polls += 1
-            poll_prefix = f'{out_prefix}_p{polls}'
+        def _passive_cap_fg(poll_tag, wait_ms_cap):
+            poll_prefix = f'{out_prefix}_{poll_tag}'
             cap_cmd = [
                 sys.executable, '-I', '-X', 'utf8',
                 os.path.join(SCRIPT_DIR, 'todesk_exec.py'),
-                'capture', poll_prefix, '--auto-window', '--wait-ms', '2500',
+                'capture', poll_prefix, '--auto-window', '--wait-ms', str(int(wait_ms_cap)),
             ]
             if window_id is not None:
                 cap_cmd.extend(['--window-id', str(int(window_id))])
@@ -471,32 +868,127 @@ def _execute_ps_ocr_only(
             cap_res = subprocess.run(cap_cmd, env=poll_env, capture_output=True, encoding='utf-8', errors='replace', timeout=25)
             created_pngs.extend([f'{poll_prefix}_term.png', f'{poll_prefix}_term_big.png'])
             if cap_res.returncode != 0:
-                break
+                return None, None
             p_big = f'{poll_prefix}_term_big.png'
             p_raw = f'{poll_prefix}_term.png'
-            target_img = p_big if os.path.isfile(p_big) else p_raw
-            ocr = native_ocr.recognize_image(target_img)
+            img = p_big if os.path.isfile(p_big) else p_raw
+            return img, native_ocr.recognize_image(img)
+
+        polls = 0
+        while expect_end_marker and not has_end and polls < max_passive_polls:
+            polls += 1
+            img_p, ocr_p = _passive_cap_fg(f'p{polls}', 2500)
+            if ocr_p is None:
+                break
+            target_img = img_p
+            ocr = ocr_p
+            disc = todesk_exec.detect_disconnect_dialog(ocr.get('text', ''), ocr_boxes=ocr.get('boxes'))
+            if disc.get('detected'):
+                return _make_disconnect_result('ocr', 'foreground', window_id, disc, secrets_to_scrub)
             cleaned_text, has_end = extract_clean_ocr_block(ocr.get('text', ''), run_tag=run_tag)
+
+        effect_state = None
+        delivery_verified = None
+        if fg_baseline is not None:
+            eff = todesk_exec.evaluate_delivery_effect(
+                baseline=fg_baseline,
+                post_ocr=ocr,
+                run_tag=run_tag,
+                expect_end_marker=expect_end_marker,
+                command_text=ps1_content,
+                driver_unverifiable=False,
+            )
+            if eff['effect_state'] == 'no_effect':
+                img_re, ocr_re = _passive_cap_fg('recheck', int(todesk_exec.DELIVERY_NO_EFFECT_RECHECK_SEC * 1000))
+                if ocr_re is not None:
+                    target_img = img_re
+                    ocr = ocr_re
+                    cleaned_text, has_end = extract_clean_ocr_block(ocr.get('text', ''), run_tag=run_tag)
+                    eff = todesk_exec.evaluate_delivery_effect(
+                        baseline=fg_baseline,
+                        post_ocr=ocr,
+                        run_tag=run_tag,
+                        expect_end_marker=expect_end_marker,
+                        command_text=ps1_content,
+                        driver_unverifiable=False,
+                    )
+            effect_state = eff['effect_state']
+            delivery_verified = bool(eff.get('delivery_verified', False))
+            if effect_state == 'disconnected':
+                return _make_disconnect_result('ocr', 'foreground', window_id, eff.get('disconnect'), secrets_to_scrub)
+            if effect_state == 'no_effect':
+                return {
+                    'ok': False,
+                    'stage': 'delivery_no_effect',
+                    'error_code': 'DELIVERY_NO_EFFECT',
+                    'effectState': 'no_effect',
+                    'delivery_verified': False,
+                    'transport_used': 'ocr',
+                    'backend_used': 'foreground',
+                    **(({'window_id': int(window_id)}) if window_id is not None else {}),
+                    'chunkCount': fg_chunk_count,
+                    'ocrOk': bool(ocr.get('ok')),
+                    'ocrEngine': ocr.get('engine', 'unknown'),
+                    'endMarkerSeen': has_end,
+                    'passivePolls': polls,
+                    'terminalText': redact_text(cleaned_text or ocr.get('text', ''), secrets_to_scrub),
+                    'error': 'DELIVERY_NO_EFFECT: Foreground terminal OCR remained identical before and after delivery.',
+                }
+            if effect_state == 'unverifiable':
+                ocr_ok_u = bool(ocr.get('ok'))
+                if (not ocr_ok_u) and (not secret_bearing) and target_img and os.path.isfile(target_img):
+                    keep_debug_png = True
+                return {
+                    'ok': False,
+                    'stage': 'delivery_unverifiable',
+                    'error_code': 'DELIVERY_UNVERIFIABLE',
+                    'effectState': 'unverifiable',
+                    'unverifiableReason': eff.get('reason', 'unverifiable'),
+                    'delivery_verified': False,
+                    'transport_used': 'ocr',
+                    'backend_used': 'foreground',
+                    **(({'window_id': int(window_id)}) if window_id is not None else {}),
+                    'chunkCount': fg_chunk_count,
+                    'ocrOk': ocr_ok_u,
+                    'ocrEngine': ocr.get('engine', 'unknown'),
+                    'endMarkerSeen': has_end,
+                    'passivePolls': polls,
+                    'terminalText': redact_text(cleaned_text or ocr.get('text', ''), secrets_to_scrub),
+                    **(({'debugScreenshotPath': target_img}) if keep_debug_png else {}),
+                    'error': (
+                        f"DELIVERY_UNVERIFIABLE ({eff.get('reason', 'unverifiable')}): "
+                        'Foreground delivery outcome could not be verified cleanly; refusing automatic replay.'
+                    ),
+                }
 
         safe_text = redact_text(cleaned_text or ocr.get('text', ''), secrets_to_scrub)
         ocr_ok = bool(ocr.get('ok'))
-        if ocr_ok:
-            _cleanup_capture_files(created_pngs)
-        return {
+        # Fault 1 invariant: secret-bearing runs NEVER keep debug PNGs or expose debugScreenshotPath
+        if (not ocr_ok) and (not secret_bearing) and target_img and os.path.isfile(target_img):
+            keep_debug_png = True
+        out_ok = {
             'ok': True,
             'transport_used': 'ocr',
             'backend_used': 'foreground',
             **(({'window_id': int(window_id)}) if window_id is not None else {}),
+            'chunkCount': fg_chunk_count,
             'ocrOk': ocr_ok,
             'ocrEngine': ocr.get('engine', 'unknown'),
             'endMarkerSeen': has_end,
             'passivePolls': polls,
             'terminalText': safe_text,
-            **(({'debugScreenshotPath': target_img}) if not ocr_ok else {}),
+            **(({'debugScreenshotPath': target_img}) if keep_debug_png else {}),
         }
-    except Exception:
-        _cleanup_capture_files(created_pngs)
-        raise
+        if delivery_verified is not None:
+            out_ok['delivery_verified'] = delivery_verified
+        if effect_state:
+            out_ok['effectState'] = effect_state
+        return out_ok
+    finally:
+        if keep_debug_png:
+            _cleanup_capture_files([fp for fp in created_pngs if fp != target_img])
+        else:
+            _cleanup_capture_files(created_pngs)
 
 
 def execute_ps_and_ocr(
@@ -556,6 +1048,8 @@ def execute_ps_and_ocr(
     secrets_to_scrub = list(extra_secrets or [])
     if secret_value and len(secret_value) >= 2:
         secrets_to_scrub.append(secret_value)
+    if secrets_to_scrub:
+        _PROCESS_SECRET_REGISTRY.register(secrets_to_scrub, min_len=4)
 
     if mode == 'qrun' and secret_value:
         return {
@@ -682,6 +1176,7 @@ def execute_ps_and_ocr(
                                 secret_var='sec',
                                 utf8_native=utf8_native,
                                 secrets_to_scrub=secrets_to_scrub,
+                                expected_window=verified_win,
                             )
 
                     # desktop_ops_lock is NOW RELEASED before waiting or background OCR!
@@ -690,10 +1185,25 @@ def execute_ps_and_ocr(
                             return {
                                 'ok': False,
                                 'stage': 'screen_locked',
+                                'error_code': 'SCREEN_IS_LOCKED',
+                                'delivery_verified': False,
                                 'transport_used': mode,
                                 'backend_used': 'cua_background',
                                 'window_id': target_wid,
                                 'error': 'SCREEN_IS_LOCKED',
+                            }
+                        if deliv.get('stage') == 'session_disconnected' or deliv.get('disconnectedDialogDetected'):
+                            return {
+                                'ok': False,
+                                'stage': 'session_disconnected',
+                                'error_code': 'TODESK_SESSION_DISCONNECTED',
+                                'disconnectedDialogDetected': True,
+                                'delivery_verified': False,
+                                'transport_used': mode,
+                                'backend_used': 'cua_background',
+                                'window_id': target_wid,
+                                'error': redact_text(deliv.get('error', 'TODESK_SESSION_DISCONNECTED'), secrets_to_scrub),
+                                'actionHint': '请先调用 todesk_dismiss_disconnect_dialog 清理内嵌断连弹窗，再重新连接远程终端。',
                             }
                         if deliv.get('pre_return_refusal') and not deliv.get('return_dispatched'):
                             refusal_reason = deliv.get('refusal_reason') or 'cua_background_refused'
@@ -722,15 +1232,38 @@ def execute_ps_and_ocr(
                                 )
                             return {
                                 'ok': False,
-                                'stage': 'cua_background_refused',
+                                'stage': deliv.get('stage') or 'cua_background_refused',
+                                'error_code': deliv.get('error_code') or refusal_reason.upper(),
+                                'delivery_verified': False,
                                 'transport_used': mode,
                                 'backend_used': 'cua_background',
                                 'window_id': target_wid,
                                 'backend_reason': refusal_reason,
                                 'error': redact_text(deliv.get('error', 'cua_background refused'), secrets_to_scrub),
                             }
+                        # Explicit Fail-Closed delivery abort stages (NEVER fall through to ok:true OCR!)
+                        if deliv.get('stage') in (
+                            'secret_handshake_timeout',
+                            'secret_handshake_failed',
+                            'secret_load_timeout',
+                            'secret_load_failed',
+                            'chunk_delivery_interrupted',
+                            'bg_delivery_failed',
+                        ):
+                            return {
+                                'ok': False,
+                                'stage': deliv['stage'],
+                                'error_code': deliv.get('error_code') or deliv['stage'].upper(),
+                                'delivery_verified': False,
+                                'transport_used': mode,
+                                'backend_used': 'cua_background',
+                                'window_id': target_wid,
+                                **(({'chunkCount': deliv['chunk_count']}) if deliv.get('chunk_count') else {}),
+                                'error': redact_text(deliv.get('error', 'Background delivery aborted'), secrets_to_scrub),
+                            }
 
                     # Wait & background capture+OCR strictly outside desktop_ops_lock
+                    driver_unver = bool((not deliv.get('ok')) and deliv.get('return_dispatched'))
                     ocr_res = _background_capture_and_ocr(
                         pid=target_pid,
                         window_id=target_wid,
@@ -740,7 +1273,46 @@ def execute_ps_and_ocr(
                         run_tag=run_tag,
                         max_passive_polls=max_passive_polls,
                         initial_wait_ms=max(0, int(wait_ms)),
+                        baseline=deliv.get('baseline'),
+                        command_text=ps1_content,
+                        driver_unverifiable=driver_unver,
+                        secret_bearing=bool(secret_value),
+                        verify_delivery=True,
                     )
+                    # Strict 6-condition single auto-fallback to foreground ONLY on proven zero-injection `delivery_no_effect`
+                    can_fallback_fg = (
+                        ocr_res.get('stage') == 'delivery_no_effect'
+                        and (not driver_unver)
+                        and req_backend == 'auto'
+                        and (not secret_value)
+                        and (not deliv.get('chunked'))
+                        and int(deliv.get('chunk_count') or 1) <= 1
+                        and mode != 'qrun'
+                    )
+                    if can_fallback_fg:
+                        return _execute_foreground_under_window_lock(
+                            ps1_content=ps1_content,
+                            mode=mode,
+                            secret_value=secret_value,
+                            window_title=window_title,
+                            window_id=target_wid,
+                            wait_ms=wait_ms,
+                            activate=activate,
+                            secrets_to_scrub=secrets_to_scrub,
+                            expect_end_marker=expect_end_marker,
+                            run_tag=run_tag,
+                            max_passive_polls=max_passive_polls,
+                            utf8_native=utf8_native,
+                            max_chars=max_chars,
+                            timeout_sec=timeout_sec,
+                            btn_x=btn_x,
+                            btn_y=btn_y,
+                            shell=shell,
+                            backend_reason='bg_delivery_no_effect',
+                            fallback_from='cua_background',
+                            fallback_reason='bg_delivery_no_effect',
+                        )
+
                     ocr_res['backend_used'] = 'cua_background'
                     ocr_res['window_id'] = target_wid
                     ocr_res['transport_used'] = 'qrun' if mode == 'qrun' else 'ocr'
@@ -749,7 +1321,9 @@ def execute_ps_and_ocr(
                     ocr_res['backend_reason'] = route.get('backend_reason', 'cua_background_ready')
                     if deliv.get('delivery_method'):
                         ocr_res['deliveryMethod'] = deliv['delivery_method']
-                    if not deliv.get('ok') and deliv.get('return_dispatched'):
+                    if deliv.get('chunk_count'):
+                        ocr_res['chunkCount'] = int(deliv['chunk_count'])
+                    if driver_unver:
                         ocr_res['deliveryWarning'] = redact_text(
                             deliv.get('error', 'Return dispatched with unverifiable status; did not replay.'),
                             secrets_to_scrub,
@@ -884,13 +1458,20 @@ def _execute_foreground_under_window_lock(
                 fallback_reason,
             )
         if not clip_res.get('ok'):
+            err_clip = {
+                'ok': False,
+                'stage': clip_res.get('stage', 'clipboard_exec'),
+                'transport_used': mode,
+                'delivery_verified': False,
+                'error': redact_text(clip_res.get('error', 'Clipboard execution failed'), secrets_to_scrub),
+            }
+            if clip_res.get('error_code'):
+                err_clip['error_code'] = clip_res['error_code']
+            if clip_res.get('disconnectedDialogDetected'):
+                err_clip['disconnectedDialogDetected'] = True
+                err_clip['actionHint'] = '请先调用 todesk_dismiss_disconnect_dialog 清理内嵌断连弹窗，再重新连接远程终端。'
             return _decorate_foreground_result(
-                {
-                    'ok': False,
-                    'stage': clip_res.get('stage', 'clipboard_exec'),
-                    'transport_used': mode,
-                    'error': redact_text(clip_res.get('error', 'Clipboard execution failed'), secrets_to_scrub),
-                },
+                err_clip,
                 window_id,
                 backend_reason,
                 fallback_from,
@@ -898,14 +1479,18 @@ def _execute_foreground_under_window_lock(
             )
         safe_text = redact_text(clip_res.get('output', ''), secrets_to_scrub)
         _, has_end = extract_clean_ocr_block(safe_text, run_tag=run_tag)
+        ok_clip = {
+            'ok': True,
+            'transport_used': mode,
+            'delivery_verified': True,
+            'exitCode': int(clip_res.get('exitCode', 0)),
+            'endMarkerSeen': has_end if expect_end_marker else True,
+            'terminalText': safe_text,
+        }
+        if clip_res.get('chunkCount'):
+            ok_clip['chunkCount'] = int(clip_res['chunkCount'])
         return _decorate_foreground_result(
-            {
-                'ok': True,
-                'transport_used': mode,
-                'exitCode': int(clip_res.get('exitCode', 0)),
-                'endMarkerSeen': has_end if expect_end_marker else True,
-                'terminalText': safe_text,
-            },
+            ok_clip,
             window_id,
             backend_reason,
             fallback_from,
@@ -936,7 +1521,7 @@ def _execute_foreground_under_window_lock(
                     restore_clipboard=True,
                 )
             except ValueError as exc:
-                if '7900' in str(exc):
+                if '7900' in str(exc) or 'MAX_CHUNK_COUNT' in str(exc):
                     wrapper_size_limit = True
                 else:
                     return _decorate_foreground_result(
@@ -989,14 +1574,18 @@ def _execute_foreground_under_window_lock(
     if clip_res.get('ok'):
         safe_text = redact_text(clip_res.get('output', ''), secrets_to_scrub)
         _, has_end = extract_clean_ocr_block(safe_text, run_tag=run_tag)
+        ok_auto = {
+            'ok': True,
+            'transport_used': 'clipboard',
+            'delivery_verified': True,
+            'exitCode': int(clip_res.get('exitCode', 0)),
+            'endMarkerSeen': has_end if expect_end_marker else True,
+            'terminalText': safe_text,
+        }
+        if clip_res.get('chunkCount'):
+            ok_auto['chunkCount'] = int(clip_res['chunkCount'])
         return _decorate_foreground_result(
-            {
-                'ok': True,
-                'transport_used': 'clipboard',
-                'exitCode': int(clip_res.get('exitCode', 0)),
-                'endMarkerSeen': has_end if expect_end_marker else True,
-                'terminalText': safe_text,
-            },
+            ok_auto,
             window_id,
             backend_reason,
             fallback_from,
@@ -1012,18 +1601,28 @@ def _execute_foreground_under_window_lock(
             run_tag=run_tag,
             max_passive_polls=max_passive_polls,
             initial_wait_ms=0,
+            secret_bearing=bool(secret_value),
         )
         ocr_res['fallback_from'] = 'clipboard'
         ocr_res['fallback_reason'] = 'clipboard_timeout'
+        if clip_res.get('chunkCount'):
+            ocr_res['chunkCount'] = int(clip_res['chunkCount'])
         return _decorate_foreground_result(ocr_res, window_id, backend_reason)
 
+    err_auto = {
+        'ok': False,
+        'stage': clip_res.get('stage', 'clipboard_exec'),
+        'transport_used': 'clipboard',
+        'delivery_verified': False,
+        'error': redact_text(clip_res.get('error', 'Auto transport failed'), secrets_to_scrub),
+    }
+    if clip_res.get('error_code'):
+        err_auto['error_code'] = clip_res['error_code']
+    if clip_res.get('disconnectedDialogDetected'):
+        err_auto['disconnectedDialogDetected'] = True
+        err_auto['actionHint'] = '请先调用 todesk_dismiss_disconnect_dialog 清理内嵌断连弹窗，再重新连接远程终端。'
     return _decorate_foreground_result(
-        {
-            'ok': False,
-            'stage': clip_res.get('stage', 'clipboard_exec'),
-            'transport_used': 'clipboard',
-            'error': redact_text(clip_res.get('error', 'Auto transport failed'), secrets_to_scrub),
-        },
+        err_auto,
         window_id,
         backend_reason,
         fallback_from,
@@ -1101,7 +1700,7 @@ function ConvertFrom-SecureToPlainAndClear([string]$varName) {{
 }}
 
 $runTag = '{run_tag}'
-Clear-Host
+try {{ Clear-Host }} catch {{}}
 try {{
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     W ('BEGIN ' + $runTag + ' LOKI_QUERY')
@@ -1213,7 +1812,7 @@ function ConvertFrom-SecureToPlainAndClear([string]$varName) {{
 }}
 
 $runTag = '{run_tag}'
-Clear-Host
+try {{ Clear-Host }} catch {{}}
 try {{
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     W ('BEGIN ' + $runTag + ' NACOS_GET')
@@ -1408,7 +2007,7 @@ function Invoke-SW([string]$query, $variables) {{
     return $obj
 }}
 
-Clear-Host
+try {{ Clear-Host }} catch {{}}
 try {{
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Write-Output ('BEGIN ' + $runTag + ' SW_QUERY')
@@ -1662,6 +2261,13 @@ TOOLS = [
                 },
                 'window_id': WINDOW_ID_PROP,
                 'backend': BACKEND_PROP,
+                'check_session_health': {
+                    'type': 'boolean',
+                    'description': (
+                        'Optional read-only check for embedded ToDesk disconnect modals on active terminal windows '
+                        '(defaults to true on macOS when <=4 legal windows and Screen Recording is granted; false on Windows).'
+                    ),
+                },
             },
         },
     },
@@ -2006,10 +2612,66 @@ TOOLS = [
             },
         },
     },
+    {
+        'name': 'todesk_dismiss_disconnect_dialog',
+        'description': (
+            'Safely dismiss an embedded ToDesk disconnect modal ("安全提示：连接已断开 / 确定") inside a '
+            'ToDesk Remote Terminal window. Enforces Fail-Closed pre-check + in-lock latest-frame TOCTOU '
+            'verification, clicks the verified confirm button at most once, and verifies dismissal.'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'window_title': {
+                    'type': 'string',
+                    'description': 'Optional ToDesk terminal window title filter.',
+                },
+                'window_id': WINDOW_ID_PROP,
+                'backend': BACKEND_PROP,
+            },
+        },
+    },
 ]
 
 
 # ---------------- Tool Execution Handlers ----------------
+
+def _probe_window_disconnect_health(win, timeout_sec=2.0):
+    """Read-only, zero-click disconnect modal check for one terminal window.
+
+    Writes temporary PNG strictly under `_ensure_private_capture_dir()` (0o700), deletes unconditionally
+    in `finally`, and NEVER returns raw OCR text.
+    """
+    wid = int(win.get('windowId', 0) or 0)
+    if wid <= 0:
+        return {'checked': False, 'disconnected': False}
+    prefix = _make_capture_prefix('health')
+    raw_png = f'{prefix}_win.png'
+    created = [raw_png]
+    try:
+        if os.name == 'nt':
+            rect = (int(win.get('x', 0)), int(win.get('y', 0)), int(win.get('width', 0)), int(win.get('height', 0)))
+            if rect[2] <= 0 or rect[3] <= 0:
+                return {'checked': False, 'disconnected': False}
+            todesk_exec._win_capture_rect(rect, raw_png, raw_png)
+        else:
+            sc = subprocess.run(
+                ['screencapture', '-x', '-o', '-l', str(wid), raw_png],
+                stderr=subprocess.DEVNULL,
+                timeout=max(0.5, min(float(timeout_sec), 2.5)),
+            )
+            if sc.returncode != 0 or not os.path.isfile(raw_png):
+                return {'checked': False, 'disconnected': False}
+        ocr = native_ocr.recognize_image(raw_png, timeout_sec=max(0.5, float(timeout_sec)))
+        if not ocr.get('ok'):
+            return {'checked': False, 'disconnected': False}
+        disc = todesk_exec.detect_disconnect_dialog(ocr.get('text', ''), ocr_boxes=ocr.get('boxes'))
+        return {'checked': True, 'disconnected': bool(disc.get('detected'))}
+    except Exception:
+        return {'checked': False, 'disconnected': False}
+    finally:
+        _cleanup_capture_files(created)
+
 
 def handle_todesk_status(args):
     try:
@@ -2020,39 +2682,84 @@ def handle_todesk_status(args):
             'screenLocked': False,
             'frontmostApp': 'unsupported',
             'windows': [],
+            'offScreenWindows': [],
             'preflightNote': str(exc),
         }
     wins = data.get('windows', [])
     legal_wins = todesk_exec.list_legal_terminal_windows(wins)
-    terminal_windows = [
-        {
-            'windowId': int(w.get('windowId', 0) or 0),
+    offscreen_terms = todesk_exec.list_offscreen_terminal_windows(data.get('offScreenWindows', []), wins)
+
+    # Fault 4: Optional read-only disconnect health check (macOS <=4 windows default True; Windows default False)
+    explicit_health = args.get('check_session_health') if 'check_session_health' in args else None
+    if explicit_health is None:
+        do_health = bool(
+            sys.platform == 'darwin'
+            and data.get('screenCaptureAccess')
+            and not data.get('screenLocked')
+            and 0 < len(legal_wins) <= 4
+        )
+    else:
+        do_health = bool(explicit_health and data.get('screenCaptureAccess') and not data.get('screenLocked'))
+
+    health_by_wid = {}
+    if do_health:
+        budget_deadline = time.monotonic() + 4.0
+        for w in legal_wins:
+            rem = budget_deadline - time.monotonic()
+            if rem <= 0.35:
+                break
+            wid = int(w.get('windowId', 0) or 0)
+            health_by_wid[wid] = _probe_window_disconnect_health(w, timeout_sec=min(2.0, rem))
+
+    disconnected_wids = {
+        wid for wid, h in health_by_wid.items() if h.get('disconnected')
+    }
+    terminal_windows = []
+    for w in legal_wins:
+        wid = int(w.get('windowId', 0) or 0)
+        is_disc = wid in disconnected_wids
+        terminal_windows.append({
+            'windowId': wid,
             'pid': int(w.get('pid', 0) or 0),
             'title': str(w.get('title', '')),
             'axMain': bool(w.get('axMain', False)),
             'width': int(w.get('width', 0) or 0),
             'height': int(w.get('height', 0) or 0),
-        }
-        for w in legal_wins
-    ]
+            'connected': not is_disc,
+            'disconnectedDialogDetected': is_disc,
+        })
 
     want_wid = args.get('window_id')
     want_title = args.get('window_title')
     target_err = None
     best = None
+    best_disconnected = False
     if want_wid is not None or (want_title is not None and str(want_title).strip()):
         try:
-            best = todesk_exec.resolve_target_window_from_list(
+            cand = todesk_exec.resolve_target_window_from_list(
                 wins,
                 window_title=want_title,
                 window_id=want_wid,
             )
+            if int(cand.get('windowId', 0) or 0) in disconnected_wids:
+                best_disconnected = True
+                best = None
+                target_err = (
+                    f"TODESK_SESSION_DISCONNECTED: Target terminal window {cand.get('windowId')} "
+                    'displays an embedded ToDesk disconnect modal.'
+                )
+            else:
+                best = cand
         except Exception as exc:
             target_err = str(exc)
     else:
-        best = todesk_exec.select_best_window(wins, None)
+        connected_wins = [w for w in wins if int(w.get('windowId', 0) or 0) not in disconnected_wids]
+        best = todesk_exec.select_best_window(connected_wins, None)
+        if best is None and disconnected_wids:
+            best_disconnected = True
 
     cua_bg = todesk_exec.probe_cua_background_status(check_recording=True)
+    ready = bool(data.get('screenCaptureAccess') and not data.get('screenLocked') and best)
     result = {
         'hostOs': 'windows' if os.name == 'nt' else sys.platform,
         'screenCaptureAccess': data.get('screenCaptureAccess'),
@@ -2061,15 +2768,27 @@ def handle_todesk_status(args):
         'frontmostApp': data.get('frontmostApp'),
         'todeskWindows': wins,
         'terminalWindows': terminal_windows,
+        'offScreenTerminalWindows': offscreen_terms,
         'cuaBackground': cua_bg,
         'selectedTerminalWindow': best,
         'window_id': int(best['windowId']) if best else None,
         'supportedTransports': ['auto', 'clipboard', 'qrun', 'ocr'] if sys.platform == 'darwin' else ['auto', 'clipboard', 'ocr'],
         'supportedBackends': ['auto', 'cua_background', 'foreground'] if sys.platform == 'darwin' else ['auto', 'foreground'],
-        'ready': bool(data.get('screenCaptureAccess') and not data.get('screenLocked') and best),
+        'ready': ready,
     }
     if target_err:
         result['targetWindowError'] = target_err
+    if not ready:
+        if best_disconnected:
+            result['reason'] = 'session_disconnected'
+            result['actionHint'] = (
+                '当前 ToDesk 远程终端窗口存在「连接已断开」内嵌弹窗；请先调用 todesk_dismiss_disconnect_dialog 清理弹窗并重新连接。'
+            )
+        elif not terminal_windows and offscreen_terms:
+            result['reason'] = 'window_in_other_space_or_minimized'
+            result['actionHint'] = (
+                '检测到 ToDesk 远程终端窗口位于其它桌面空间（Space）或已最小化；请先切回该窗口所在桌面/取消最小化后再执行。'
+            )
     if best:
         result['safeGeometry'] = todesk_exec.compute_safe_geometry(best)
 
@@ -2080,11 +2799,13 @@ def handle_todesk_status(args):
             result['hospitalEnvError'] = f'File not found: {expanded}'
         else:
             svcs = env_runner.parse_hospital_env_md(expanded)
+            collect_secrets_from_md(expanded)
             redacted = {}
             for k, v in svcs.items():
                 d = dict(v)
                 if 'secret' in d:
-                    d['hasSecret'] = bool(d.pop('secret'))
+                    raw_sec = d.pop('secret')
+                    d['hasSecret'] = bool(raw_sec and not _is_placeholder_secret(raw_sec))
                 redacted[k] = d
             result['hospitalServices'] = redacted
     return result, False
@@ -2168,6 +2889,7 @@ def handle_todesk_pg_readonly(args):
     if not route.get('ok'):
         return route['error'], True
 
+    run_tag = _make_run_tag()
     with tempfile.TemporaryDirectory() as td:
         ps1_out = os.path.join(td, 'pg_ro.ps1')
         cmd = [
@@ -2177,6 +2899,7 @@ def handle_todesk_pg_readonly(args):
             '--user', pg['user'],
             '--dbname', str(args.get('dbname', 'df_his')),
             '--max-rows', str(min(max(1, int(args.get('max_rows', 12))), 50)),
+            '--run-tag', run_tag,
             '--out', ps1_out,
         ]
         if route['raw_output']:
@@ -2198,6 +2921,7 @@ def handle_todesk_pg_readonly(args):
         wait_ms=args.get('wait_ms', 5500),
         extra_secrets=collect_secrets_from_md(md_path),
         expect_end_marker=True,
+        run_tag=run_tag,
         transport=transport,
         utf8_native=True,
         _precomputed_route=route,
@@ -2499,6 +3223,8 @@ def handle_todesk_cleanup(args):
         }, True
     with open(CLEANUP_TEMPLATE, 'r', encoding='ascii') as f:
         ps1 = f.read()
+    run_tag = _make_run_tag()
+    ps1 = ps1.replace("$runTag = Get-Date -Format 'HHmmss'", f"$runTag = '{run_tag}'", 1)
     res = execute_ps_and_ocr(
         ps1_content=ps1,
         secret_value=None,
@@ -2507,8 +3233,18 @@ def handle_todesk_cleanup(args):
         backend=args.get('backend', 'auto'),
         wait_ms=2200,
         expect_end_marker=True,
+        run_tag=run_tag,
         max_passive_polls=1,
         transport=transport,
+    )
+    return res, not res.get('ok', False)
+
+
+def handle_todesk_dismiss_disconnect_dialog(args):
+    res = todesk_exec.dismiss_disconnect_dialog_on_window(
+        window_title=args.get('window_title'),
+        window_id=args.get('window_id'),
+        backend=args.get('backend', 'auto'),
     )
     return res, not res.get('ok', False)
 
@@ -2522,11 +3258,13 @@ TOOL_DISPATCH = {
     'todesk_fetch_file': handle_todesk_fetch_file,
     'todesk_exec_powershell': handle_todesk_exec_powershell,
     'todesk_cleanup': handle_todesk_cleanup,
+    'todesk_dismiss_disconnect_dialog': handle_todesk_dismiss_disconnect_dialog,
 }
 
 
 def format_tool_result(payload, is_error):
-    text = json.dumps(payload, ensure_ascii=False, indent=2) if isinstance(payload, dict) else str(payload)
+    scrubbed = scrub_payload_recursive(payload)
+    text = json.dumps(scrubbed, ensure_ascii=False, indent=2) if isinstance(scrubbed, dict) else str(scrubbed)
     return {
         'content': [{'type': 'text', 'text': text}],
         'isError': bool(is_error),
@@ -2774,17 +3512,25 @@ def run_selftest():
             rejected = True
         assert rejected, f'Expected blocked path to fail: {blocked}'
 
-    # 4. Verify strict schema rules (no top-level `oneOf` without `type`, and all 8 tools expose `window_id` + `backend`)
-    assert len(TOOLS) == 8, f'Expected 8 MCP tools, got {len(TOOLS)}'
+    # 4. Verify strict schema rules (no top-level `oneOf` without `type`, and all 9 tools expose `window_id` + `backend`)
+    assert len(TOOLS) == 9, f'Expected 9 MCP tools, got {len(TOOLS)}'
     for tool in TOOLS:
         props = tool['inputSchema'].get('properties', {})
         assert 'window_id' in props and 'backend' in props, f'Missing window_id/backend in {tool["name"]}'
         for prop_name, prop_schema in props.items():
             assert 'type' in prop_schema and 'oneOf' not in prop_schema, f'Non-strict property {tool["name"]}.{prop_name}'
 
-    # 5. Verify secret redaction & utf8_native auto-detection
-    scrubbed = redact_text('pw=Ab1! url=http://x?accessToken=eyJ123 Authorization: Basic YWRtaW46MTIzNDU2Nzg=', ['Ab1!'])
-    assert 'Ab1!' not in scrubbed and 'eyJ123' not in scrubbed and 'YWRtaW46MTIzNDU2Nzg=' not in scrubbed
+    # 5. Verify secret redaction (exact + process cache + OCR fuzzy + placeholder/TitleCase guards) & utf8_native
+    clear_process_secret_cache()
+    _PROCESS_SECRET_REGISTRY.register(['None', 'null', '无', 'System', 'Ab1!0589'])
+    scrubbed = redact_text(
+        'pw=Ab1!0589 ocr=Abl1O5B9 sys=system col=None url=http://x?accessToken=eyJ123 Authorization: Basic YWRtaW46MTIzNDU2Nzg=',
+        [],
+    )
+    assert 'Ab1!0589' not in scrubbed and 'Abl1O5B9' not in scrubbed
+    assert 'sys=system' in scrubbed and 'col=None' in scrubbed
+    assert 'eyJ123' not in scrubbed and 'YWRtaW46MTIzNDU2Nzg=' not in scrubbed
+    clear_process_secret_cache()
     assert resolve_utf8_native('node -v') is True
     assert resolve_utf8_native('Get-Date') is False
     assert resolve_utf8_native('node -v', explicit=False) is False
@@ -2835,14 +3581,18 @@ def run_selftest():
         lines = [json.loads(ln) for ln in proc.stdout.decode('utf-8').splitlines() if ln.strip()]
         assert len(lines) == 3, f'Expected 3 responses, got {len(lines)}: {lines}'
         assert lines[0]['result']['serverInfo']['name'] == SERVER_NAME
+        assert lines[0]['result']['serverInfo']['version'] == '2.1.0'
         tool_names = [t['name'] for t in lines[1]['result']['tools']]
+        assert len(tool_names) == 9
         assert 'todesk_skywalking_query' in tool_names and 'todesk_fetch_file' in tool_names
+        assert 'todesk_dismiss_disconnect_dialog' in tool_names
         status_text = lines[2]['result']['content'][0]['text']
         assert 'super_secret_pw' not in status_text and 'pg_secret_pw' not in status_text
         status_obj = json.loads(status_text)
         assert status_obj['hospitalServices']['loki']['hasSecret'] is True
         assert status_obj['hospitalServices']['skywalking']['url'] == 'http://10.0.0.15:28080'
         assert isinstance(status_obj.get('terminalWindows'), list)
+        assert isinstance(status_obj.get('offScreenTerminalWindows'), list)
         assert isinstance(status_obj.get('cuaBackground'), dict)
         assert set(('available', 'version', 'permissionsOk', 'recordingActive', 'reason')).issubset(
             status_obj['cuaBackground'].keys()

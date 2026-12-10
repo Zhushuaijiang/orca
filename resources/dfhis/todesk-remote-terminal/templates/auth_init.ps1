@@ -2,10 +2,11 @@ $ErrorActionPreference = 'Stop'
 
 # Reusable zero-echo authentication initializer for ToDesk remote PowerShell 5.1 sessions.
 # Workflow:
-#   Step A (run once to open masked prompt):
-#     $global:sec = Read-Host -AsSecureString 'InputSecret'
-#   Step B (from local Mac, inject secret via paste-secret env var -- NEVER in script or argv!):
-#     DFHIS_SECRET_INPUT="$SECRET" python3 -I scripts/todesk_exec.py paste-secret --env-var DFHIS_SECRET_INPUT --auto-window
+#   Step A (handled automatically by `todesk_exec.py` / `his-remote-ops` MCP):
+#     Auto-branches on `[Console]::IsInputRedirected`: real consoles use `Read-Host -AsSecureString`,
+#     while redirected-pipe Windows ToDesk terminals use `[Console]::In.ReadLine()` + immediate
+#     `ConvertTo-SecureString -AsPlainText -Force` + triple screen clear (`Clear-Host` + scroll + ANSI).
+#   Step B (manual CLI fallback): inject secret via `paste-secret --env-var` -- NEVER in script or argv!
 #   Step C (customize endpoint URL / username below and run this script via run-ps):
 #     Builds $global:lokiHeaders / $global:nacosAccessToken / $global:hisAuthHeaders in memory,
 #     immediately disposes $global:sec + zeroes unmanaged BSTR, and verifies connectivity without echoing secrets.
@@ -73,7 +74,7 @@ function Initialize-NacosAuth([string]$baseUrl, [string]$username, [string]$secV
 }
 
 $runTag = Get-Date -Format 'HHmmss'
-Clear-Host
+try { Clear-Host } catch { }
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     W ('BEGIN ' + $runTag + ' AUTH_INIT_READY')

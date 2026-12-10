@@ -13,8 +13,8 @@ description: 全编码 Agent 通用受控本机桌面 Computer Use MCP（`deskto
 
 | 场景 | 必须使用的工具 | 严禁越界行为 |
 | :--- | :--- | :--- |
-| **ToDesk 远程终端内操作**（查 Loki / PG 只读 / Nacos / SkyWalking / 拉小文件 / 跑 PowerShell / 凭据清理） | **`his-remote-ops`**（`todesk_*`） | **严禁**用 `desktop-cua` 向 ToDesk 远程终端窗口执行任何交互操作（协议代理硬拦截并返回「终端内操作请使用 `his-remote-ops` 工具」） |
-| **ToDesk 外围 GUI 操作**（主窗口搜索设备别名、点击「远程终端」按钮、关闭断连/重连提示弹窗） | **`desktop-cua`** | 打开远程终端窗口后立即移交 `his-remote-ops`，不在 `run_steps` 中串接面向终端的隐式输入 |
+| **ToDesk 远程终端内操作**（查 Loki / PG 只读 / Nacos / SkyWalking / 拉小文件 / 跑 PowerShell / 凭据清理 / **清理远程终端窗口内嵌的「安全提示：连接已断开 / 确定」模态框**） | **`his-remote-ops`**（`todesk_*`，内嵌断连弹窗专用 `todesk_dismiss_disconnect_dialog`） | **严禁**用 `desktop-cua` 向 ToDesk 远程终端窗口执行任何交互操作（含终端内嵌断连弹窗；`cua_mcp_guard.py` 协议级防绕过零削弱，硬拦截并返回「终端内操作请使用 `his-remote-ops` 工具」） |
+| **ToDesk 外围 GUI 操作**（主窗口搜索设备别名、点击「远程终端」按钮、关闭 ToDesk 主窗/独立外围的断连或重连提示窗） | **`desktop-cua`** | 打开远程终端窗口后立即移交 `his-remote-ops`，不在 `run_steps` 中串接面向终端的隐式输入；若断连弹窗内嵌在远程终端窗口内，交由 `his-remote-ops` 的 `todesk_dismiss_disconnect_dialog` 处理 |
 | **本机原生桌面应用**（Electron / macOS AppKit / Windows Win32 & UIA 客户端、系统弹窗等） | **`desktop-cua`** | 优先后台语义交互，避免抢焦点、抢鼠标 |
 | **Web 页面浏览、测试、截图与表单交互** | **内置浏览器工具 / Orca Browser / Playwright** | `desktop-cua` 协议层默认剔除全部 `browser_*` 工具，禁止拿桌面 GUI 点网页 |
 

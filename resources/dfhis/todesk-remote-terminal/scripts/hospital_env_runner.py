@@ -24,6 +24,7 @@ import os
 import re
 import subprocess
 import sys
+sys.dont_write_bytecode = True
 import tempfile
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -168,7 +169,7 @@ function ConvertFrom-SecureToPlainAndClear([string]$varName) {{
 }}
 
 $runTag = Get-Date -Format 'HHmmss'
-Clear-Host
+try {{ Clear-Host }} catch {{ }}
 try {{
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     W ('BEGIN ' + $runTag + ' LOKI_INIT')
@@ -236,7 +237,7 @@ function ConvertFrom-SecureToPlainAndClear([string]$varName) {{
     }}
 }}
 $runTag = Get-Date -Format 'HHmmss'
-Clear-Host
+try {{ Clear-Host }} catch {{ }}
 try {{
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     W ('BEGIN ' + $runTag + ' NACOS_INIT')
@@ -433,6 +434,8 @@ def build_parser():
 
 
 if __name__ == '__main__':
+    if '--selftest' in sys.argv[1:]:
+        sys.exit(cmd_selftest(None))
     parser = build_parser()
     parsed = parser.parse_args()
     sys.exit(parsed.func(parsed))

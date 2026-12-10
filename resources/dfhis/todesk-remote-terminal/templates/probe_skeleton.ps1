@@ -57,7 +57,7 @@ function Invoke-LokiQuery([string]$logql, [DateTimeOffset]$startDto, [DateTimeOf
 }
 
 $runTag = Get-Date -Format 'HHmmss'
-Clear-Host
+try { Clear-Host } catch { }
 try {
     W ('BEGIN ' + $runTag + ' PS=' + $PSVersionTable.PSVersion.ToString())
     # Put read-only diagnostic logic here; store multi-row results in $global:pageBuf and print <= 18 lines per run

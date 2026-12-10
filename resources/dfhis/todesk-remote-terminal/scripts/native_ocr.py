@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 import sys
+sys.dont_write_bytecode = True
 import tempfile
 
 IS_MAC = (sys.platform == 'darwin')
@@ -34,9 +35,11 @@ let url = URL(fileURLWithPath: imgPath)
 
 struct BoxItem {
     let text: String
-    let minX: Double
+    let x: Double
+    let y: Double
+    let w: Double
+    let h: Double
     let midY: Double
-    let height: Double
 }
 
 var items: [BoxItem] = []
@@ -47,13 +50,19 @@ let req = VNRecognizeTextRequest { request, error in
     for obs in results {
         guard let top = obs.topCandidates(1).first else { continue }
         let b = obs.boundingBox
-        // Vision coordinates have origin at bottom-left; convert midY to top-down [0, 1]
+        // Vision coordinates have origin at bottom-left; convert to top-left normalized [0, 1]
+        let normX = max(0.0, min(1.0, Double(b.origin.x)))
+        let normY = max(0.0, min(1.0, 1.0 - Double(b.origin.y + b.size.height)))
+        let normW = max(0.0, min(1.0 - normX, Double(b.size.width)))
+        let normH = max(0.0, min(1.0 - normY, Double(b.size.height)))
         let topDownMidY = 1.0 - Double(b.origin.y + b.size.height * 0.5)
         items.append(BoxItem(
             text: top.string,
-            minX: Double(b.origin.x),
-            midY: topDownMidY,
-            height: Double(b.size.height)
+            x: normX,
+            y: normY,
+            w: normW,
+            h: normH,
+            midY: topDownMidY
         ))
     }
 }
@@ -71,18 +80,18 @@ do {
 
 // Group observations into horizontal lines (top-to-bottom, then left-to-right)
 items.sort { a, b in
-    if abs(a.midY - b.midY) > max(a.height, b.height) * 0.45 {
+    if abs(a.midY - b.midY) > max(a.h, b.h) * 0.45 {
         return a.midY < b.midY
     }
-    return a.minX < b.minX
+    return a.x < b.x
 }
 
 var lines: [[BoxItem]] = []
 for item in items {
     if var lastLine = lines.last {
         let avgY = lastLine.map { $0.midY }.reduce(0.0, +) / Double(lastLine.count)
-        let avgH = lastLine.map { $0.height }.reduce(0.0, +) / Double(lastLine.count)
-        if abs(item.midY - avgY) <= max(item.height, avgH) * 0.52 {
+        let avgH = lastLine.map { $0.h }.reduce(0.0, +) / Double(lastLine.count)
+        if abs(item.midY - avgY) <= max(item.h, avgH) * 0.52 {
             lastLine.append(item)
             lines[lines.count - 1] = lastLine
             continue
@@ -92,8 +101,20 @@ for item in items {
 }
 
 let outLines: [String] = lines.map { row in
-    let sorted = row.sorted { $0.minX < $1.minX }
+    let sorted = row.sorted { $0.x < $1.x }
     return sorted.map { $0.text }.joined(separator: " ")
+}
+
+let outBoxes: [[String: Any]] = lines.flatMap { row in
+    row.sorted { $0.x < $1.x }.map { item in
+        [
+            "text": item.text,
+            "x": (item.x * 1_000_000).rounded() / 1_000_000,
+            "y": (item.y * 1_000_000).rounded() / 1_000_000,
+            "w": (item.w * 1_000_000).rounded() / 1_000_000,
+            "h": (item.h * 1_000_000).rounded() / 1_000_000
+        ]
+    }
 }
 
 let payload: [String: Any] = [
@@ -101,6 +122,7 @@ let payload: [String: Any] = [
     "engine": "macos-vision",
     "lineCount": outLines.count,
     "lines": outLines,
+    "boxes": outBoxes,
     "text": outLines.joined(separator: "\n")
 ]
 if let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
@@ -155,21 +177,116 @@ if ($null -eq $engine) {
 }
 
 $ocrResult = Await-WinRt ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+$imgW = [double]$bitmap.PixelWidth
+$imgH = [double]$bitmap.PixelHeight
+if ($imgW -le 0) { $imgW = 1.0 }
+if ($imgH -le 0) { $imgH = 1.0 }
 $lines = @()
+$boxes = @()
 foreach ($ln in $ocrResult.Lines) {
     # Remove artificial spaces inserted between CJK characters by WinRT OCR while preserving ASCII spaces
     $txt = ($ln.Text -replace '(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])', '')
     $lines += [string]$txt
+    $words = @($ln.Words | Sort-Object { [double]$_.BoundingRect.X })
+    if ($words.Count -eq 0) { continue }
+    $cluster = @($words[0])
+    for ($wi = 1; $wi -lt $words.Count; $wi++) {
+        $prev = $cluster[$cluster.Count - 1]
+        $cur = $words[$wi]
+        $avgH = ($cluster | ForEach-Object { [double]$_.BoundingRect.Height } | Measure-Object -Average).Average
+        if ($avgH -le 1.0) { $avgH = 12.0 }
+        $gap = [double]$cur.BoundingRect.X - ([double]$prev.BoundingRect.X + [double]$prev.BoundingRect.Width)
+        if ($gap -gt (1.8 * $avgH)) {
+            $cText = (($cluster | ForEach-Object { [string]$_.Text }) -join ' ') -replace '(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])', ''
+            $minX = ($cluster | ForEach-Object { [double]$_.BoundingRect.X } | Measure-Object -Minimum).Minimum
+            $minY = ($cluster | ForEach-Object { [double]$_.BoundingRect.Y } | Measure-Object -Minimum).Minimum
+            $maxR = ($cluster | ForEach-Object { [double]$_.BoundingRect.X + [double]$_.BoundingRect.Width } | Measure-Object -Maximum).Maximum
+            $maxB = ($cluster | ForEach-Object { [double]$_.BoundingRect.Y + [double]$_.BoundingRect.Height } | Measure-Object -Maximum).Maximum
+            $boxes += @{
+                text = [string]$cText
+                x = [Math]::Round([Math]::Max(0.0, [Math]::Min(1.0, $minX / $imgW)), 6)
+                y = [Math]::Round([Math]::Max(0.0, [Math]::Min(1.0, $minY / $imgH)), 6)
+                w = [Math]::Round([Math]::Max(0.0, [Math]::Min(1.0, ($maxR - $minX) / $imgW)), 6)
+                h = [Math]::Round([Math]::Max(0.0, [Math]::Min(1.0, ($maxB - $minY) / $imgH)), 6)
+            }
+            $cluster = @($cur)
+        } else {
+            $cluster += $cur
+        }
+    }
+    if ($cluster.Count -gt 0) {
+        $cText = (($cluster | ForEach-Object { [string]$_.Text }) -join ' ') -replace '(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])', ''
+        $minX = ($cluster | ForEach-Object { [double]$_.BoundingRect.X } | Measure-Object -Minimum).Minimum
+        $minY = ($cluster | ForEach-Object { [double]$_.BoundingRect.Y } | Measure-Object -Minimum).Minimum
+        $maxR = ($cluster | ForEach-Object { [double]$_.BoundingRect.X + [double]$_.BoundingRect.Width } | Measure-Object -Maximum).Maximum
+        $maxB = ($cluster | ForEach-Object { [double]$_.BoundingRect.Y + [double]$_.BoundingRect.Height } | Measure-Object -Maximum).Maximum
+        $boxes += @{
+            text = [string]$cText
+            x = [Math]::Round([Math]::Max(0.0, [Math]::Min(1.0, $minX / $imgW)), 6)
+            y = [Math]::Round([Math]::Max(0.0, [Math]::Min(1.0, $minY / $imgH)), 6)
+            w = [Math]::Round([Math]::Max(0.0, [Math]::Min(1.0, ($maxR - $minX) / $imgW)), 6)
+            h = [Math]::Round([Math]::Max(0.0, [Math]::Min(1.0, ($maxB - $minY) / $imgH)), 6)
+        }
+    }
 }
 $out = @{
     ok = $true
     engine = 'windows-winrt-ocr'
     lineCount = $lines.Count
     lines = $lines
+    boxes = $boxes
     text = ($lines -join "`n")
 }
-$out | ConvertTo-Json -Compress -Depth 4
+$out | ConvertTo-Json -Compress -Depth 5
 '''
+
+
+def macos_vision_bbox_to_top_left(origin_x, origin_y, width, height):
+    """Convert Apple Vision bottom-left normalized bounding box to top-left [0, 1] box."""
+    x = max(0.0, min(1.0, float(origin_x)))
+    y = max(0.0, min(1.0, 1.0 - (float(origin_y) + float(height))))
+    w = max(0.0, min(1.0 - x, float(width)))
+    h = max(0.0, min(1.0 - y, float(height)))
+    return {'x': round(x, 6), 'y': round(y, 6), 'w': round(w, 6), 'h': round(h, 6)}
+
+
+def cluster_ocr_words_to_boxes(words, img_w, img_h, gap_ratio=1.8):
+    """Split same-line OCR words into spatial clusters so adjacent buttons never merge."""
+    import re
+    w_f = float(img_w) if float(img_w or 0) > 0 else 1.0
+    h_f = float(img_h) if float(img_h or 0) > 0 else 1.0
+    ordered = sorted((words or []), key=lambda item: float(item.get('x', 0.0)))
+    if not ordered:
+        return []
+
+    def _emit_cluster(cluster):
+        raw_text = ' '.join(str(it.get('text', '')).strip() for it in cluster if str(it.get('text', '')).strip())
+        c_text = re.sub(r'(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])', '', raw_text)
+        min_x = min(float(it.get('x', 0.0)) for it in cluster)
+        min_y = min(float(it.get('y', 0.0)) for it in cluster)
+        max_r = max(float(it.get('x', 0.0)) + float(it.get('w', 0.0)) for it in cluster)
+        max_b = max(float(it.get('y', 0.0)) + float(it.get('h', 0.0)) for it in cluster)
+        return {
+            'text': c_text,
+            'x': round(max(0.0, min(1.0, min_x / w_f)), 6),
+            'y': round(max(0.0, min(1.0, min_y / h_f)), 6),
+            'w': round(max(0.0, min(1.0, (max_r - min_x) / w_f)), 6),
+            'h': round(max(0.0, min(1.0, (max_b - min_y) / h_f)), 6),
+        }
+
+    clusters = [[ordered[0]]]
+    for cur in ordered[1:]:
+        prev_cluster = clusters[-1]
+        prev = prev_cluster[-1]
+        avg_h = sum(float(it.get('h', 0.0)) for it in prev_cluster) / float(len(prev_cluster))
+        if avg_h <= 1.0:
+            avg_h = 12.0
+        gap = float(cur.get('x', 0.0)) - (float(prev.get('x', 0.0)) + float(prev.get('w', 0.0)))
+        if gap > float(gap_ratio) * avg_h:
+            clusters.append([cur])
+        else:
+            prev_cluster.append(cur)
+    return [_emit_cluster(cl) for cl in clusters]
 
 
 def _macos_cached_binary():
@@ -210,8 +327,8 @@ def _macos_cached_binary():
     return None
 
 
-def recognize_image(image_path):
-    """Run native OS OCR on `image_path` and return dict `{ok, engine, lineCount, lines, text}`."""
+def recognize_image(image_path, timeout_sec=None):
+    """Run native OS OCR on `image_path` and return dict `{ok, engine, lineCount, lines, boxes, text}`."""
     abs_path = os.path.abspath(image_path)
     if not os.path.isfile(abs_path):
         return {
@@ -220,15 +337,28 @@ def recognize_image(image_path):
             'error': f'Image file not found: {abs_path}',
             'lineCount': 0,
             'lines': [],
+            'boxes': [],
             'text': '',
         }
 
     if IS_MAC:
         bin_path = _macos_cached_binary()
-        if bin_path:
-            res = subprocess.run([bin_path, abs_path], capture_output=True, text=True, timeout=20)
-        else:
-            res = subprocess.run(['swift', '-e', MACOS_OCR_SWIFT, abs_path], capture_output=True, text=True, timeout=30)
+        mac_to = float(timeout_sec) if timeout_sec is not None else (20.0 if bin_path else 30.0)
+        try:
+            if bin_path:
+                res = subprocess.run([bin_path, abs_path], capture_output=True, text=True, timeout=mac_to)
+            else:
+                res = subprocess.run(['swift', '-e', MACOS_OCR_SWIFT, abs_path], capture_output=True, text=True, timeout=mac_to)
+        except subprocess.TimeoutExpired:
+            return {
+                'ok': False,
+                'engine': 'macos-vision',
+                'error': f'macos-vision OCR timed out after {mac_to}s',
+                'lineCount': 0,
+                'lines': [],
+                'boxes': [],
+                'text': '',
+            }
         if res.returncode != 0:
             return {
                 'ok': False,
@@ -236,22 +366,37 @@ def recognize_image(image_path):
                 'error': (res.stderr or res.stdout).strip(),
                 'lineCount': 0,
                 'lines': [],
+                'boxes': [],
                 'text': '',
             }
-        return json.loads(res.stdout.strip())
+        parsed = json.loads(res.stdout.strip())
+        parsed.setdefault('boxes', [])
+        return parsed
 
     if IS_WINDOWS:
+        win_to = float(timeout_sec) if timeout_sec is not None else 25.0
         with tempfile.TemporaryDirectory() as td:
             ps_path = os.path.join(td, 'win_ocr.ps1')
             with open(ps_path, 'w', encoding='utf-8-sig') as f:
                 f.write(WINDOWS_OCR_PS1)
-            res = subprocess.run(
-                ['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps_path, abs_path],
-                capture_output=True,
-                encoding='utf-8',
-                errors='replace',
-                timeout=25,
-            )
+            try:
+                res = subprocess.run(
+                    ['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps_path, abs_path],
+                    capture_output=True,
+                    encoding='utf-8',
+                    errors='replace',
+                    timeout=win_to,
+                )
+            except subprocess.TimeoutExpired:
+                return {
+                    'ok': False,
+                    'engine': 'windows-winrt-ocr',
+                    'error': f'windows-winrt-ocr timed out after {win_to}s',
+                    'lineCount': 0,
+                    'lines': [],
+                    'boxes': [],
+                    'text': '',
+                }
             if res.returncode != 0:
                 return {
                     'ok': False,
@@ -259,9 +404,12 @@ def recognize_image(image_path):
                     'error': (res.stderr or res.stdout).strip(),
                     'lineCount': 0,
                     'lines': [],
+                    'boxes': [],
                     'text': '',
                 }
-            return json.loads(res.stdout.strip())
+            parsed = json.loads(res.stdout.strip())
+            parsed.setdefault('boxes', [])
+            return parsed
 
     return {
         'ok': False,
@@ -269,6 +417,7 @@ def recognize_image(image_path):
         'error': f'Native OCR requires macOS or Windows (got {sys.platform})',
         'lineCount': 0,
         'lines': [],
+        'boxes': [],
         'text': '',
     }
 
@@ -327,6 +476,19 @@ $bmp.Dispose()
 
 
 def cmd_selftest(_args):
+    # Verify normalized Y-axis flip & WinRT word cluster splitting helpers
+    flipped = macos_vision_bbox_to_top_left(0.25, 0.15, 0.30, 0.10)
+    assert flipped == {'x': 0.25, 'y': 0.75, 'w': 0.3, 'h': 0.1}, f'Unexpected Vision flip: {flipped}'
+    clusters = cluster_ocr_words_to_boxes(
+        [
+            {'text': '取消', 'x': 200, 'y': 300, 'w': 60, 'h': 24},
+            {'text': '确定', 'x': 420, 'y': 300, 'w': 60, 'h': 24},
+        ],
+        img_w=800,
+        img_h=600,
+    )
+    assert len(clusters) == 2 and clusters[0]['text'] == '取消' and clusters[1]['text'] == '确定', f'Unexpected clusters: {clusters}'
+
     with tempfile.TemporaryDirectory() as td:
         png = os.path.join(td, 'ocr_test.png')
         if not _make_selftest_png(png):
@@ -336,11 +498,17 @@ def cmd_selftest(_args):
         assert out.get('ok'), f'OCR failed: {out}'
         txt = out.get('text', '')
         assert 'BEGIN' in txt and '404' in txt and 'END' in txt, f'Unexpected OCR text: {txt!r}'
-        print('NATIVE_OCR_SELFTEST_OK', json.dumps({'engine': out['engine'], 'lines': out['lines']}, ensure_ascii=False))
+        boxes = out.get('boxes', [])
+        assert isinstance(boxes, list) and len(boxes) >= 3, f'Expected >=3 OCR boxes, got {boxes}'
+        for bx in boxes:
+            assert 0.0 <= bx['x'] <= 1.0 and 0.0 <= bx['y'] <= 1.0 and bx['w'] >= 0.0 and bx['h'] >= 0.0
+        print('NATIVE_OCR_SELFTEST_OK', json.dumps({'engine': out['engine'], 'lines': out['lines'], 'boxCount': len(boxes)}, ensure_ascii=False))
     return 0
 
 
 def main():
+    if '--selftest' in sys.argv[1:]:
+        sys.exit(cmd_selftest(None))
     p = argparse.ArgumentParser(description='Cross-platform native OS OCR for ToDesk terminal captures')
     sub = p.add_subparsers(dest='subcmd', required=True)
 

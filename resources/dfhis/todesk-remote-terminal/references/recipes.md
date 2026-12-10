@@ -143,7 +143,7 @@ python3 -I "$SKILL_DIR/scripts/pscheck.py" "$TMPDIR/pg_probe.ps1"
 
 ---
 
-## 6. `--utf8-native` 编码与 `QRUN` 排障速查
+## 6. 常见现场故障与 `--utf8-native` / `QRUN` 排障速查
 
 1. **远端调用 `node.exe` / `python.exe` / `curl.exe` 输出中文乱码**：
    - 在 `todesk_exec_powershell` 中开启 `utf8_native: true`（或省略时由服务端自动检测关键字开启），CLI 中加 `--utf8-native`，确保同时设置 `[Console]::OutputEncoding = [Text.Encoding]::UTF8` 与 `$OutputEncoding = [Text.Encoding]::UTF8`。
@@ -152,3 +152,16 @@ python3 -I "$SKILL_DIR/scripts/pscheck.py" "$TMPDIR/pg_probe.ps1"
 3. **macOS 上 `Cmd+V` 粘贴无反应与 `QRUN` 边界**：
    - 部分 macOS ToDesk 版本会过滤外部合成键盘事件，按 [SKILL.md](../SKILL.md) 配置一次性 `QRUN` 按钮后，对**无密排查与文件拉取**（`todesk_exec_powershell`、`todesk_skywalking_query`、`todesk_fetch_file`）传 `transport: "qrun"` 即可绕开；若 `QRUN` 按钮不在默认偏移 `(62, 16)`，调整 `btn_x` / `btn_y` 参数。
    - 携密工具（`todesk_loki_query`、`todesk_pg_readonly`、`todesk_nacos_get`）及 `todesk_cleanup` 明确禁用 `qrun`，统一使用 `auto` / `clipboard` / `ocr`。
+4. **Windows 重定向管道终端（`[Console]::IsInputRedirected -eq $true`）下携密或清屏异常**：
+   - `todesk_exec.py` Step 1 已自动按 `[Console]::IsInputRedirected` 分流（重定向管道走 `[Console]::In.ReadLine()` + `ConvertTo-SecureString` + 三重清屏 + `[Console]::Out.Flush()`，真控制台保持 `Read-Host -AsSecureString`），所有内建脚本与模板均将 `Clear-Host` 包裹在 `try { Clear-Host } catch {}` 中。自定义脚本若需清屏也务必写 `try { Clear-Host } catch {}`。
+   - 若返回 `stage="secret_handshake_timeout"`（`SECRET_PROMPT_NOT_READY`），说明远端终端未回显 `TD_SEC_READY_<nonce>`（常见于卡死/未就绪/被占用），程序已 Fail-Closed 阻断 Step 2 密文粘贴；先用 `todesk_exec_powershell(passive_capture_only=true)` 检查终端状态。
+5. **命中内嵌断连弹窗（`stage="session_disconnected"` / `TODESK_SESSION_DISCONNECTED`）**：
+   - `todesk_status` 与全部执行/回读路径会自动识别终端窗口内的「安全提示：连接已断开 / 确定」模态框并立即 Fail-Closed 阻止盲投命令或密文。
+   - **清理方式**：调用 **`todesk_dismiss_disconnect_dialog(window_id=<wid>)`**（严禁用 `desktop-cua` 点击远程终端窗）；若后台单击后弹窗仍在且返回 `stage="dismiss_verification_failed"`，按 `actionHint` 显式传 `backend="foreground"` 再执行一次；若点击后复核 OCR 失败则返回 `stage="dismiss_verification_unverifiable"`（`DISMISS_POST_OCR_FAILED`，Fail-Closed 不循环点击，先被动截屏确认窗口状态）；清理完毕后再由 `desktop-cua` 在 ToDesk 主窗重新打开该设备的远程终端。
+6. **返回 `stage="delivery_no_effect"` / `stage="delivery_unverifiable"`（防假阳性与防重放）**：
+   - `delivery_no_effect`（`DELIVERY_NO_EFFECT`）：表示二次确认前后终端规范化 OCR 完全零变化且无执行标记（常见于 macOS 非前台窗口吞键）。`backend="auto"` 下仅非携密单块会在确认零注入后自动降级前台一次；若在携密 Step 3 或显式 `backend="cua_background"` 下出现，改传 `backend="foreground"` 重试即可（不会误报 `ok:true`）。
+   - `delivery_unverifiable`（`DELIVERY_UNVERIFIABLE`）：表示出现半截残影、清屏命令 `pre==post`、OCR 失败或驱动超时，按防重放铁律**严禁自动重放**；先调用 `todesk_exec_powershell(passive_capture_only=true)` 确认现场结果再决定是否手动重跑。
+7. **`todesk_status` 报 `reason="window_in_other_space_or_minimized"`**：
+   - 说明存在合法 ToDesk 远程终端窗但位于其它 macOS 桌面 Space 或已最小化，窗口信息见 `offScreenTerminalWindows[]`。切回对应桌面空间或取消最小化后再调 `todesk_status` 确认 `ready=true`。
+8. **超长脚本分块投递与 `__td_ck` 残留清理**：
+   - 单行包装超过 `1,200` 字符的探针（如 `todesk_pg_readonly`、`todesk_loki_query`、`cred_cleanup.ps1`）会自动分块存入 `$global:__td_ck[i]`（每块 `<= 760` 字符）并在末块核验块数/长度/SHA-256 后纯 `Remove-Variable` 清理。若中途断连或前台失焦返回 `CHUNK_DELIVERY_INTERRUPTED`，恢复连接后执行一次 `todesk_cleanup` 即可彻底清空残留 `$global:__td_*` 并核验 `LEFT=0`。

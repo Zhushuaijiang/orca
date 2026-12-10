@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+sys.dont_write_bytecode = True
 
 ALLOWED_PREFIX_RE = re.compile(r'^\s*(SELECT|WITH|SHOW|EXPLAIN|VALUES)\b', re.IGNORECASE)
 FORBIDDEN_SQL_RE = re.compile(
@@ -286,9 +287,16 @@ def build_node_pg_client(host, port, user, dbname, validated_queries, capped_max
     return NODE_PG_CLIENT_TEMPLATE.replace('__CFG_JSON__', cfg_json)
 
 
-def build_ps1(host, port, user, dbname, sql_list, max_rows, secret_var, raw_output=False):
+def build_ps1(host, port, user, dbname, sql_list, max_rows, secret_var, raw_output=False, run_tag=None):
     if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', secret_var):
         raise ValueError(f'Invalid secret_var name: {secret_var!r}')
+    if run_tag is not None:
+        tag_str = str(run_tag).strip()
+        if not re.match(r'^[A-Za-z0-9_-]{1,32}$', tag_str):
+            raise ValueError(f'Invalid run_tag: {run_tag!r}')
+        run_tag_stmt = f"$runTag='{tag_str}'"
+    else:
+        run_tag_stmt = "$runTag=Get-Date -Format 'HHmmss'"
     validated_queries = [validate_readonly_sql(q) for q in sql_list]
     capped_max_rows = max(1, min(int(max_rows), 50))
 
@@ -316,8 +324,8 @@ $bp=[IntPtr]::Zero
 try{{$bp=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($sv.Value);return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bp)}}
 finally{{if($bp -ne [IntPtr]::Zero){{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bp)}};try{{$sv.Value.Dispose()}}catch{{}};Remove-Variable -Scope Global -Name $v -Force -ErrorAction SilentlyContinue}}
 }}
-$runTag=Get-Date -Format 'HHmmss'
-Clear-Host
+{run_tag_stmt}
+try{{Clear-Host}}catch{{}}
 try{{
 Write-Output('BEGIN '+$runTag+' PG_RO')
 $env:PG_PASS=ConvertFrom-SecureToPlainAndClear '{secret_var}'
@@ -362,6 +370,7 @@ def main():
     p.add_argument('--max-rows', type=int, default=8, help='Max rows printed per query (default: 8)')
     p.add_argument('--secret-var', default='sec', help='Global SecureString variable name (default: sec)')
     p.add_argument('--raw-output', action='store_true', help='Emit full lines without 84-char OCR chunk wrapping')
+    p.add_argument('--run-tag', help='Optional explicit per-call BEGIN/END run tag')
     p.add_argument('--out', required=True, help='Output .ps1 file path')
     args = p.parse_args()
 
@@ -374,6 +383,7 @@ def main():
         args.max_rows,
         args.secret_var,
         raw_output=args.raw_output,
+        run_tag=args.run_tag,
     )
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, 'w', encoding='ascii', newline='\n') as f:

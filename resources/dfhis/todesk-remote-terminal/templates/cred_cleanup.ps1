@@ -13,19 +13,20 @@ function Out-C([string]$tag, [string]$s, [int]$maxLines) {
 }
 
 $runTag = Get-Date -Format 'HHmmss'
-Clear-Host
+try { Clear-Host } catch { }
 try {
     Write-Output ('BEGIN ' + $runTag + ' CLEANUP_OK')
     $explicitRemove = @(
         'sec', 'LokiSecure', 'NacosSecure', 'DbSecure', 'PgSecure', 'KsSecure', 'PortalSecure',
         'lokiBase', 'lokiDsId', 'lokiHeaders', 'headers', 'hisAuthHeaders',
         'nacosBase', 'nacosAccessToken', 'nacosConfigText',
-        'pgHost', 'pgConn', 'basic', 'cred', 'plain', 'tok', 'token', 'loginResp', 'pageBuf'
+        'pgHost', 'pgConn', 'basic', 'cred', 'plain', 'tok', 'token', 'loginResp', 'pageBuf',
+        '__td_ck', '__td_p', '__td_j', '__td_r', '__td_l'
     )
     $allBefore = @(Get-Variable -Scope Global)
     $targets = @($allBefore | Where-Object {
         ($explicitRemove -contains $_.Name) -or
-        ($_.Name -match '^(?i)(dfhis|probe|ops|loki|nacos|pg|hisAuth)') -or
+        ($_.Name -match '^(?i)(__td_|dfhis|probe|ops|loki|nacos|pg|hisAuth)') -or
         ($_.Name -match '(?i)(secret|passw|cred|token|bearer|cookie|jwt)')
     })
     $removedNames = @()
@@ -39,7 +40,7 @@ try {
     $afterVars = @(Get-Variable -Scope Global)
     $remainingSuspect = @(
         $afterVars |
-        Where-Object { $_.Name -match '(?i)(secret|passw|cred|token|loki|nacos|pg|hisAuth|bearer|jwt)' } |
+        Where-Object { $_.Name -match '(?i)(secret|passw|cred|token|loki|nacos|pg|hisAuth|bearer|jwt|__td_)' } |
         ForEach-Object { $_.Name } |
         Sort-Object -Unique
     )
