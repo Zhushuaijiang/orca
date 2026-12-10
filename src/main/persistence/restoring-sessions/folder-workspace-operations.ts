@@ -141,6 +141,7 @@ export class FolderWorkspacePersistenceOperations {
         | 'smartAt'
         | 'lastTerminalUseAt'
         | 'diffComments'
+        | 'requirementReviews'
         | 'externalConversations'
       >
     > &
@@ -254,6 +255,9 @@ export class FolderWorkspacePersistenceOperations {
     }
     if (updates.diffComments !== undefined || updates.deliveredDiffCommentSnapshots !== undefined) {
       workspace.diffComments = applyDiffCommentWrite(workspace.diffComments, updates)
+    }
+    if (updates.requirementReviews !== undefined) {
+      workspace.requirementReviews = updates.requirementReviews
     }
     if (updates.externalConversations !== undefined) {
       workspace.externalConversations = updates.externalConversations

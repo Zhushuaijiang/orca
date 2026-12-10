@@ -23,6 +23,7 @@ export type ComposerModalData = {
   }
   directSetup?: DirectWorkItemSetupRequest
   prefilledName?: string
+  initialPrompt?: string
   initialRepoId?: string
   initialEphemeralVmRecipeId?: string
   initialProjectGroupId?: string

@@ -1,3 +1,4 @@
+import { resolveAiVaultSessionWorktreeInfo } from '../session-list/ai-vault-session-worktree'
 import { getAiVaultResumeWorkspaceWslDistro } from '@/lib/agent-session/resume/history/ai-vault-resume-shell'
 import { canResumeAiVaultSessionOnTarget } from '../../../../../../shared/ai-vault/resume/ai-vault-resume-target'
 import {
@@ -41,13 +42,25 @@ export type AiVaultSessionLaunchTarget =
   | { status: 'ready'; worktreeId: string }
 
 export function resolveAiVaultSessionLaunchTarget(args: {
+  session?: AiVaultSession
   sessionFilePath: string | null
   sessionExecutionHostId?: AiVaultSession['executionHostId'] | null
   activeWorktreeId: string | null
   targetWorktreeId?: string
   targetState: AiVaultSessionResumeTargetState
 }): AiVaultSessionLaunchTarget {
-  const targetWorktreeId = args.targetWorktreeId ?? args.activeWorktreeId
+  const sessionWorktreeId =
+    args.session && !args.targetWorktreeId
+      ? resolveAiVaultSessionWorktreeInfo({
+          session: args.session,
+          repos: args.targetState.repos,
+          worktrees: Object.values(selectWorktreesByRepo(args.targetState))
+            .flat()
+            .filter((worktree) => !worktree.isArchived),
+          activeWorktreeId: args.activeWorktreeId
+        })?.worktreeId
+      : null
+  const targetWorktreeId = args.targetWorktreeId ?? sessionWorktreeId ?? args.activeWorktreeId
   if (
     !targetWorktreeId ||
     !isKnownAiVaultResumeWorkspaceTarget(args.targetState, targetWorktreeId)

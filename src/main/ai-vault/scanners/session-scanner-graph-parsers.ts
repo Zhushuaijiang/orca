@@ -40,7 +40,11 @@ import {
   extractContentText,
   extractMessageText
 } from '../parsing/session-scanner-text-normalization'
-import { tokenTotal } from '../parsing/session-scanner-token-values'
+import {
+  addTokenUsage,
+  tokenTotal,
+  tokenUsageFromRecord
+} from '../parsing/session-scanner-token-values'
 
 type ParserSessionOptions = {
   executionHostId?: ExecutionHostId
@@ -255,6 +259,7 @@ function consumeMessageGraphRecordLine(state: MessageGraphParseState, line: stri
     } else {
       accumulator.model = extractString(message?.model) ?? accumulator.model
       accumulator.totalTokens += tokenTotal(message?.usage)
+      addTokenUsage(accumulator, accumulator.model, tokenUsageFromRecord(message?.usage))
     }
     addSessionContent(accumulator, role, message?.content, record.timestamp)
   }

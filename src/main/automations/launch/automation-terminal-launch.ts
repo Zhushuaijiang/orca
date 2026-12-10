@@ -1,3 +1,4 @@
+import type { AgentLaunchPreferences } from '../../../shared/agent-session/lifecycle/operations/agent-session-host-authority'
 import { automationTerminalLaunchInputs } from '../../../shared/automations/launch/automation-launch-setup'
 import { getRepoExecutionHostId } from '../../../shared/execution-host/execution-host'
 // Automations observe PTYs, so launch terminal agents regardless of the chat default.
@@ -37,6 +38,8 @@ export async function launchAutomationTerminalAgent(
     run: Pick<AutomationRun, 'id' | 'title' | 'scheduledFor' | 'trigger'>
     target: AutomationRepoRunTarget
     runs: readonly AutomationRun[]
+    /** Model/effort overrides for this launch (fork Yunxiao downgrade). */
+    launchPreferences?: AgentLaunchPreferences
     gate: AutomationLaunchGate
   }
 ): Promise<AutomationTerminalAgentLaunch> {
@@ -82,7 +85,8 @@ export async function launchAutomationTerminalAgent(
         const { startupPrompt: _prompt, ...create } = buildAutomationWorktreeCreateArgs({
           automation,
           run,
-          repo: target.repo
+          repo: target.repo,
+          launchPreferences: request.launchPreferences
         })
         let startupTerminalCreation: RuntimeTerminalCreate | undefined
         const created = await runtime.createManagedWorktree({

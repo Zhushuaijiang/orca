@@ -1,5 +1,8 @@
 import type { StateCreator } from 'zustand'
 import type { AppState } from '../../types'
+import { getAgentResumeArgv } from '../../../../../shared/agent-launch/startup/agent-resume-argv'
+import type { SleepingAgentSessionRecord } from '../../../../../shared/agent-session/lifecycle/agent-session-resume'
+import type { ClosedTerminalTabSnapshot } from '../../terminals/tabs/recently-closed-terminal-tabs'
 
 export type RecentlyClosedTabKind = 'terminal' | 'browser' | 'editor'
 
@@ -32,6 +35,42 @@ export type RecentlyClosedTabsSlice = {
    *  so Cmd+Shift+T pops true cross-type MRU (Chrome/Ghostty semantics). */
   recentlyClosedTabKindsByWorktree: Record<string, RecentlyClosedTabKind[]>
   reopenClosedTab: (worktreeId: string) => boolean
+  takeRecentlyClosedAgentSessions: (worktreeId: string) => SleepingAgentSessionRecord[] | null
+}
+
+export function hasRestorableAgentSession(
+  snapshot: ClosedTerminalTabSnapshot | undefined
+): boolean {
+  return Boolean(snapshot?.agentSessions?.some(isRestorableAgentSessionRecord))
+}
+
+function isRestorableAgentSessionRecord(record: SleepingAgentSessionRecord): boolean {
+  return (
+    record.automaticResumeBlockedBy === undefined &&
+    getAgentResumeArgv(
+      record.agent,
+      record.providerSession,
+      record.launchConfig?.ompResumeFilePath
+    ) !== null
+  )
+}
+
+function removeTerminalKindAtSnapshotIndex(
+  kinds: RecentlyClosedTabKind[],
+  snapshotIndex: number
+): RecentlyClosedTabKind[] {
+  let terminalIndex = 0
+  const kindIndex = kinds.findIndex((kind) => {
+    if (kind !== 'terminal') {
+      return false
+    }
+    if (terminalIndex === snapshotIndex) {
+      return true
+    }
+    terminalIndex += 1
+    return false
+  })
+  return kindIndex === -1 ? kinds : [...kinds.slice(0, kindIndex), ...kinds.slice(kindIndex + 1)]
 }
 
 export const createRecentlyClosedTabsSlice: StateCreator<
@@ -72,5 +111,31 @@ export const createRecentlyClosedTabsSlice: StateCreator<
         return true
       }
     }
+  },
+
+  takeRecentlyClosedAgentSessions: (worktreeId) => {
+    let sessions: SleepingAgentSessionRecord[] | null = null
+    set((s) => {
+      const stack = s.recentlyClosedTerminalTabsByWorktree[worktreeId] ?? []
+      const snapshotIndex = stack.findIndex(hasRestorableAgentSession)
+      if (snapshotIndex === -1) {
+        return s
+      }
+      sessions = (stack[snapshotIndex]?.agentSessions ?? []).filter(isRestorableAgentSessionRecord)
+      return {
+        recentlyClosedTerminalTabsByWorktree: {
+          ...s.recentlyClosedTerminalTabsByWorktree,
+          [worktreeId]: [...stack.slice(0, snapshotIndex), ...stack.slice(snapshotIndex + 1)]
+        },
+        recentlyClosedTabKindsByWorktree: {
+          ...s.recentlyClosedTabKindsByWorktree,
+          [worktreeId]: removeTerminalKindAtSnapshotIndex(
+            s.recentlyClosedTabKindsByWorktree[worktreeId] ?? [],
+            snapshotIndex
+          )
+        }
+      }
+    })
+    return sessions
   }
 })

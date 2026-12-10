@@ -113,6 +113,32 @@ const telemetryAssignBrowserExtensionsBannerApi: PreloadApi['telemetryAssignBrow
 const telemetryGetConsentStateApi: PreloadApi['telemetryGetConsentState'] = () =>
   ipcRenderer.invoke('telemetry:getConsentState')
 
+// Fork-only bridges; the contracts stay inline in ./api-types until upstream absorbs them.
+const yunxiaoApi: PreloadApi['yunxiao'] = {
+  listWorkItems: (args) => ipcRenderer.invoke('yunxiao:listWorkItems', args),
+  createRequirement: (args) => ipcRenderer.invoke('yunxiao:createRequirement', args),
+  listRequirementFieldOptions: () => ipcRenderer.invoke('yunxiao:listRequirementFieldOptions'),
+  archiveRequirement: (args) => ipcRenderer.invoke('yunxiao:archiveRequirement', args),
+  getWorkItemDetail: (args) => ipcRenderer.invoke('yunxiao:getWorkItemDetail', args),
+  updateWorkItemDescription: (args) =>
+    ipcRenderer.invoke('yunxiao:updateWorkItemDescription', args),
+  listTodoPool: () => ipcRenderer.invoke('yunxiao:listTodoPool'),
+  addTodoPoolItems: (args) => ipcRenderer.invoke('yunxiao:addTodoPoolItems', args),
+  updateTodoPoolItem: (args) => ipcRenderer.invoke('yunxiao:updateTodoPoolItem', args),
+  removeTodoPoolItem: (id) => ipcRenderer.invoke('yunxiao:removeTodoPoolItem', id)
+}
+
+const dfhisEnvironmentApi: PreloadApi['dfhisEnvironment'] = {
+  getConfig: () => ipcRenderer.invoke('dfhisEnvironment:getConfig'),
+  check: () => ipcRenderer.invoke('dfhisEnvironment:check'),
+  install: (config) => ipcRenderer.invoke('dfhisEnvironment:install', config)
+}
+
+const agentSessionApi: PreloadApi['agentSession'] = {
+  findLockHolders: (sessionId) => ipcRenderer.invoke('agentSession:findLockHolders', sessionId),
+  killLockHolder: (pid) => ipcRenderer.invoke('agentSession:killLockHolder', pid)
+}
+
 const api = {
   app: appApi,
   orcaProfiles: orcaProfilesApi,
@@ -144,6 +170,7 @@ const api = {
   bitbucket: bitbucketApi,
   linear: linearApi,
   jira: jiraApi,
+  yunxiao: yunxiaoApi,
   starNag: starNagApi,
   telemetryTrack: telemetryTrackApi,
   telemetrySetOptIn: telemetrySetOptInApi,
@@ -176,6 +203,7 @@ const api = {
   slackHandOff: slackHandOffApi,
   avatarGeneration: avatarGenerationApi,
   skills: skillsApi,
+  dfhisEnvironment: dfhisEnvironmentApi,
   pet: petApi,
   appIcon: appIconApi,
   browser: browserApi,
@@ -198,6 +226,7 @@ const api = {
   openCodeUsage: openCodeUsageApi,
   museUsage: museUsageApi,
   aiVault: aiVaultApi,
+  agentSession: agentSessionApi,
   nativeChat: nativeChatApi,
   runtime: runtimeApi,
   runtimeEnvironments: runtimeEnvironmentsApi,

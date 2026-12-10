@@ -1,3 +1,4 @@
+import type { AuxiliaryTaskId } from '../../shared/auxiliary-model-types'
 import type { GenerationArgument } from '../../shared/source-control/ai/generation/generation-argument'
 import type { ProviderChild } from '../provider-process/provider-child'
 import type { ChildProcess } from 'node:child_process'
@@ -48,6 +49,7 @@ export type RemoteCommitMessageExecResult = {
 }
 
 export type TextGenerationOperation =
+  | `auxiliary:${AuxiliaryTaskId}`
   | 'commit-message'
   | 'pull-request-fields'
   | 'branch-name'
@@ -57,7 +59,16 @@ export type TextGenerationOperation =
   | 'dictation-cleanup'
 
 export type CommitMessageGenerationTarget =
-  | { kind: 'local'; cwd: string; env?: NodeJS.ProcessEnv; wslDistro?: string; laneId?: string }
+  | {
+      kind: 'local'
+      cwd: string
+      env?: NodeJS.ProcessEnv
+      wslDistro?: string
+      laneId?: string
+      prepareAgentEnv?: (
+        agentId: string
+      ) => Promise<{ ok: true; env?: NodeJS.ProcessEnv } | { ok: false; error: string }>
+    }
   | {
       kind: 'remote'
       cwd: string

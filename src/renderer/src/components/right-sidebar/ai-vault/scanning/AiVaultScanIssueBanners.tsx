@@ -5,9 +5,9 @@ import type {
 } from '../../../../../../shared/ai-vault/contracts/ai-vault-types'
 import {
   aiVaultScanIssueKey,
-  aiVaultScanNoticeIssues,
   blockingAiVaultScanIssue,
-  skippedAiVaultTranscriptIssues
+  skippedAiVaultTranscriptIssues,
+  summarizeAiVaultScanNotices
 } from '../../../../../../shared/ai-vault/scanning/ai-vault-scan-issue-state'
 import { useTranslate } from '@/i18n/use-translate'
 import { aiVaultScanIssueDisplayText } from './ai-vault-scan-issue-copy'
@@ -39,9 +39,14 @@ export function AiVaultScanIssueBanners({
   const blocking = blockingAiVaultScanIssue(scanResult)
   const skipped = skippedAiVaultTranscriptIssues(scanResult)
 
-  const notices = aiVaultScanNoticeIssues(scanResult)
+  const { oversizedSessionCount, otherNotices, otherNoticesDropped } =
+    summarizeAiVaultScanNotices(scanResult)
   const reasons = skippedTranscriptReasons(skipped)
-  const hasNoticeRows = notices.length > 0 || skipped.length > 0
+  const hasNoticeRows =
+    oversizedSessionCount > 0 ||
+    otherNotices.length > 0 ||
+    otherNoticesDropped > 0 ||
+    skipped.length > 0
 
   return (
     <>
@@ -56,7 +61,16 @@ export function AiVaultScanIssueBanners({
           data-testid="ai-vault-scan-notices"
           className="scrollbar-sleek max-h-24 shrink-0 overflow-y-auto"
         >
-          {notices.map((issue) => (
+          {oversizedSessionCount > 0 ? (
+            <div className="border-b border-sidebar-border px-3 py-1.5 text-[11px] text-muted-foreground">
+              {t(
+                'auto.components.right.sidebar.AiVaultPanel.oversizedRecordSessions',
+                '{{count}} sessions had oversized transcript records skipped (kept to the first 10 MiB)',
+                { count: oversizedSessionCount }
+              )}
+            </div>
+          ) : null}
+          {otherNotices.map((issue) => (
             <div
               key={aiVaultScanIssueKey(issue)}
               className={`border-b border-sidebar-border px-3 py-1.5 text-[11px] ${
@@ -66,6 +80,15 @@ export function AiVaultScanIssueBanners({
               {aiVaultScanIssueDisplayText(issue)}
             </div>
           ))}
+          {otherNoticesDropped > 0 ? (
+            <div className="border-b border-sidebar-border px-3 py-1.5 text-[11px] text-muted-foreground">
+              {t(
+                'auto.components.right.sidebar.AiVaultPanel.moreNotices',
+                '…and {{count}} more notices',
+                { count: otherNoticesDropped }
+              )}
+            </div>
+          ) : null}
           {skipped.length > 0 ? (
             <div className="border-b border-sidebar-border px-3 py-1.5 text-[11px] text-muted-foreground">
               {t(

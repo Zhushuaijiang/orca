@@ -11,6 +11,10 @@ import {
 } from './terminal-split-retry'
 import { ORCA_LAYOUT_OWNER_IS_MAIN } from '../../../../shared/workspace-layout/layout-owner-switch'
 import type { Worktree } from '../../../../shared/worktree/types'
+import {
+  assertYunxiaoRequirementAgentCommandGated,
+  ensureDfHisWorkflowPackCurrentForPrompt
+} from '../../runtime-yunxiao-requirement-gate'
 import { applyRemoteViewerLaunchEnv } from './remote-viewer-launch-env'
 
 export abstract class OrcaRuntimeWithSplitTerminal extends OrcaRuntimeWithStopExplicitlyClosedTabPtys {
@@ -41,6 +45,8 @@ export abstract class OrcaRuntimeWithSplitTerminal extends OrcaRuntimeWithStopEx
     createdWorktree?: Worktree
   ): Promise<RuntimeTerminalSplit> {
     const opts = applyRemoteViewerLaunchEnv(options, options.terminalImageViewerSupported)
+    await ensureDfHisWorkflowPackCurrentForPrompt(opts.command)
+    assertYunxiaoRequirementAgentCommandGated(opts.command)
     const livePty = this.getLivePtyForHandle(handle)
     if (livePty && opts.retrySplit) {
       // Main starts these splits itself and answers without the window, so none can be pending.

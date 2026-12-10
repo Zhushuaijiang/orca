@@ -196,6 +196,9 @@ export function TerminalPaneSurface({
       {Boolean(terminalManager) && (contextMenu.open || (isActive && hasOpenedContextMenu)) ? (
         <Suspense fallback={null}>
           <TerminalContextMenu
+            reviewTarget={
+              contextMenu.reviewPaneKey ? { worktreeId, paneKey: contextMenu.reviewPaneKey } : null
+            }
             open={contextMenu.open}
             onOpenChange={contextMenu.setOpen}
             onRestoreTerminalFocus={contextMenu.onRestoreTerminalFocus}

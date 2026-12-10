@@ -9,6 +9,8 @@ import { saveClipboardImageAsWebAgentSessionAttachment } from '../agents/web-age
 import { requireActiveEnvironmentOrNull } from '../../runtime/client/web-runtime-session'
 import {
   CLIPBOARD_IMAGE_MAX_BASE64_CHARS,
+  CLIPBOARD_IMAGE_MAX_PIXELS,
+  CLIPBOARD_IMAGE_MAX_SOURCE_BYTES,
   CLIPBOARD_IMAGE_TOO_LARGE_ERROR,
   assertClipboardImageByteLengthWithinLimit,
   assertClipboardImageDimensionsWithinLimit,
@@ -20,6 +22,12 @@ import { assertClipboardTextWriteWithinLimitWithYield } from '../../../../../sha
 import { blobToBase64, convertImageBlobToPng } from '@/lib/clipboard/images/image-blob-png'
 import { copyClipboardTextViaExecCommand } from './web-clipboard-copy-fallback'
 import { callRuntimeEnvelope, callRuntimeResult } from '../../runtime/client/web-runtime-calls'
+
+export const MAX_CLIPBOARD_IMAGE_BASE64_CHARS = CLIPBOARD_IMAGE_MAX_BASE64_CHARS
+
+export const MAX_CLIPBOARD_IMAGE_SOURCE_BYTES = CLIPBOARD_IMAGE_MAX_SOURCE_BYTES
+
+export const MAX_CLIPBOARD_IMAGE_PIXELS = CLIPBOARD_IMAGE_MAX_PIXELS
 
 export const CLIPBOARD_IMAGE_UPLOAD_CHUNK_BASE64_CHARS = 512 * 1024
 

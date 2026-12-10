@@ -2,7 +2,7 @@ import type { TaskPageComposerActionsModel } from './use-task-page-composer-acti
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
-import { ExternalLink } from 'lucide-react'
+import { X, ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/class-names'
 import { LinearScopeSelector } from '@/components/task-page/source-selection/linear-scope-selector'
@@ -35,6 +35,7 @@ export function TaskPageSourceBar({
     taskSourceContextSummary,
     taskSourceAvailabilityNoticeByProvider,
     taskSourceManuallyChangedRef,
+    hideTaskSource,
     setSelectedJiraIssueKey,
     setSelectedJiraIssueFallback,
     setJiraIssues,
@@ -93,7 +94,7 @@ export function TaskPageSourceBar({
                   aria-label={sourceAvailabilityNotice?.label ?? source.label}
                   aria-pressed={active}
                   className={cn(
-                    'flex size-6 items-center justify-center rounded-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'group flex h-6 items-center justify-center gap-1 rounded-sm px-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     active
                       ? 'bg-muted text-foreground'
                       : 'text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -101,6 +102,29 @@ export function TaskPageSourceBar({
                   )}
                 >
                   <source.Icon className="size-3.5" />
+                  <span>{source.label}</span>
+                  {visibleSourceOptions.length > 1 ? (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      title={t('auto.components.TaskPage.4f6c2a9b1d', 'Hide {{value0}}', {
+                        value0: source.label
+                      })}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        hideTaskSource(source.id, source.label)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.stopPropagation()
+                          hideTaskSource(source.id, source.label)
+                        }
+                      }}
+                      className="ml-0.5 inline-flex size-3.5 items-center justify-center rounded-sm opacity-0 transition-opacity hover:bg-muted-foreground/20 hover:text-foreground group-hover:opacity-100"
+                    >
+                      <X className="size-3" />
+                    </span>
+                  ) : null}
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom" sideOffset={6}>

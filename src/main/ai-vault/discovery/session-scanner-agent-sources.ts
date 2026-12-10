@@ -76,7 +76,9 @@ type AiVaultAgentSourceTable = Record<
 > &
   Partial<Record<AiVaultAgent, AiVaultAgentSource>>
 
-// OpenCode and Antigravity use dedicated discovery for their storage layouts.
+// Agents absent from this table are discovered by shape-specific scanners
+// instead: opencode (SQLite plus legacy files), zcode (SQLite), and antigravity
+// (brain dirs).
 export const AI_VAULT_AGENT_SOURCES: AiVaultAgentSourceTable = {
   claude: {
     rootDirs: (options, wslHomeDirs) =>

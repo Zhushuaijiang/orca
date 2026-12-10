@@ -10,8 +10,19 @@ import {
 } from '../../../../shared/terminal/input/terminal-input'
 import { ptyOwnership } from '../provider/ownership-state'
 import { tryGetProviderForPty } from '../provider/registry'
+import { containsYunxiaoRequirementReference } from '../../../../shared/yunxiao-requirement-prompt-gate'
+import {
+  applyYunxiaoRequirementGateForPtyWrite,
+  withDfHisWorkflowPackRefreshForInput
+} from './yunxiao-requirement-gate'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
-import type { TerminalInputKind } from '../../../../shared/terminal/input/terminal-input-kind'
+import {
+  isPtyViewportClaimPayload,
+  isPtyWritePayload,
+  type PtyViewportClaimPayload,
+  type PtyWritePayload
+} from './pty-write-payload-guards'
+export type { PtyViewportClaimPayload, PtyWritePayload }
 import { interactiveOutputCharsByPty, lastInputAtByPty } from '../delivery/visibility-state'
 import {
   isSettledWrite,
@@ -31,16 +42,6 @@ export function isMainWindowPtyIpcEvent(
     !(typeof mainWebContents.isDestroyed === 'function' && mainWebContents.isDestroyed())
   )
 }
-
-export type PtyWritePayload = {
-  id: string
-  data: string
-  inputKind: TerminalInputKind
-  requireWriteSettlement?: true
-  /** The startup-dialog card this choice was clicked on; refused unless the screen still reads as it. */
-  requireStartupDialog?: string
-}
-export type PtyViewportClaimPayload = { id: string; cols: number; rows: number }
 
 export function createPtyWriteInput(deps: {
   mainWindow?: PtyRendererDelivery
@@ -196,28 +197,6 @@ export function createPtyWriteInput(deps: {
     }
   }
 
-  const isPtyWritePayload = (value: unknown): value is PtyWritePayload =>
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { id?: unknown }).id === 'string' &&
-    (value as { id: string }).id.length > 0 &&
-    typeof (value as { data?: unknown }).data === 'string' &&
-    (!('requireStartupDialog' in value) ||
-      value.requireStartupDialog === undefined ||
-      typeof value.requireStartupDialog === 'string')
-
-  const isPtyViewportClaimPayload = (value: unknown): value is PtyViewportClaimPayload =>
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { id?: unknown }).id === 'string' &&
-    (value as { id: string }).id.length > 0 &&
-    typeof (value as { cols?: unknown }).cols === 'number' &&
-    Number.isFinite((value as { cols: number }).cols) &&
-    typeof (value as { rows?: unknown }).rows === 'number' &&
-    Number.isFinite((value as { rows: number }).rows) &&
-    (value as { cols: number }).cols > 0 &&
-    (value as { rows: number }).rows > 0
-
   const isPtyWriteEventFromMainWindow = (event: IpcMainEvent | IpcMainInvokeEvent): boolean =>
     isMainWindowPtyIpcEvent(event, mainWindow)
 
@@ -247,7 +226,11 @@ export function createPtyWriteInput(deps: {
     return typeof result === 'boolean' ? observe(result) : result.then(observe)
   }
 
-  const writePtyInput = (args: PtyWritePayload): boolean | Promise<boolean> => {
+  const writePtyInputAfterRefresh = (args: PtyWritePayload): boolean | Promise<boolean> => {
+    // Why: mobile-presence-lock defense-in-depth — the renderer's onData guard can let one keystroke slip during the state-flip lag, so catch it server-side. See docs/mobile-presence-lock.md.
+    if (runtime?.getDriver(args.id).kind === 'mobile') {
+      return false
+    }
     const provider = ptyOwnership.has(args.id) ? tryGetProviderForPty(args.id) : undefined
     if (!provider) {
       return false
@@ -270,7 +253,12 @@ export function createPtyWriteInput(deps: {
     return writeAndObserveInput(provider, args, true)
   }
 
-  const writePtyInputAccepted = (args: PtyWritePayload): boolean | Promise<boolean> => {
+  // Why (fork): the yunxiao requirement gate wraps this path; the plain name below
+  // runs the gate, so the gated inner write keeps the AfterRefresh suffix.
+  const writePtyInputAcceptedAfterRefresh = (args: PtyWritePayload): boolean | Promise<boolean> => {
+    if (runtime?.getDriver(args.id).kind === 'mobile') {
+      return false
+    }
     if (args.requireWriteSettlement === true) {
       return writePtyInputSettled(args)
     }
@@ -287,6 +275,28 @@ export function createPtyWriteInput(deps: {
     } catch {
       return false
     }
+  }
+
+  const writePtyInput = (args: PtyWritePayload): boolean | Promise<boolean> => {
+    if (containsYunxiaoRequirementReference(args.data)) {
+      return withDfHisWorkflowPackRefreshForInput(args.data, async () =>
+        writePtyInputAfterRefresh(
+          await applyYunxiaoRequirementGateForPtyWrite(args, ptyOwnership, tryGetProviderForPty)
+        )
+      )
+    }
+    return writePtyInputAfterRefresh(args)
+  }
+
+  const writePtyInputAccepted = (args: PtyWritePayload): boolean | Promise<boolean> => {
+    if (containsYunxiaoRequirementReference(args.data)) {
+      return withDfHisWorkflowPackRefreshForInput(args.data, async () =>
+        writePtyInputAcceptedAfterRefresh(
+          await applyYunxiaoRequirementGateForPtyWrite(args, ptyOwnership, tryGetProviderForPty)
+        )
+      )
+    }
+    return writePtyInputAcceptedAfterRefresh(args)
   }
 
   return {

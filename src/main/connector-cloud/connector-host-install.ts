@@ -15,6 +15,9 @@ import type { Store } from '../persistence/loading-store/store'
 import { splitBotsByOlderBuildSupport, withGitHubMembersTagged } from '../../shared/bot-types'
 import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../shared/orca-profiles/orca-cloud-team-policy'
 import { onTeamFeatureBlockChanged } from '../orca-profiles/cloud-auth/active-team-capabilities'
+import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
+import { DingTalkHostService } from '../dingtalk/dingtalk-host-service'
+import { runtimeConversationHost } from '../external-conversations/external-conversation-runtime-host'
 
 const LINEAR_LOGIN_REFRESH_DELAY_MS = 30_000
 
@@ -33,6 +36,12 @@ export type ConnectorHost = {
   gitHubInstallations: ConnectorGitHubInstallations
   /** Refreshes Connect Linear's logins that are near their end, e.g. once the computer wakes. */
   refreshLinearLogins: () => void
+  /** Starts local DingTalk Stream connections (after proxy setup on desktop, or RPC ready on orcad). */
+  connectDingTalk: () => void
+  /** Probes/reconnects local DingTalk Stream connections after OS wake from sleep. */
+  onDingTalkResume: () => void
+  /** Fences local DingTalk Stream connections on quit before teardown. */
+  fenceDingTalk: () => void
   /** Stops the host work's timers, for a host that stops without exiting. */
   stop: () => void
 }
@@ -102,6 +111,32 @@ export function installConnectorHost({
     })
   )
   const stops: (() => void)[] = []
+  // Local DingTalk Stream connector runs independently of Orca Cloud (zero electron imports).
+  const dingtalk = new DingTalkHostService({
+    userDataPath,
+    requireEncryption: kind === 'desktop',
+    ua: `orca-${kind}/${getAppEnvironment().getVersion()}`,
+    botsEnabled: () => runtime.bots.enabled(),
+    listBots: () => store.getBots(),
+    updateBot: (botId, edit) => runtime.bots.update(botId, edit),
+    getSeam: () => runtime.getExternalConversationSeam(),
+    conversationHost: () => runtimeConversationHost(runtime),
+    notifyChanged: () => runtime.notifyBotsChanged({ kinds: ['settings'] }),
+    isFenced
+  })
+  runtime.setDingTalk(dingtalk)
+  runtime.onBotsWritten(() => dingtalk.changed())
+  stops.push(
+    store.onSettingsChanged((updates) => {
+      if (updates.botsEnabled !== undefined) {
+        dingtalk.changed()
+      }
+    }),
+    () => {
+      dingtalk.stop()
+      runtime.setDingTalk(null)
+    }
+  )
   // Only a host with Orca Cloud makes webhooks, as it alone hosts the connector.
   const connector = runtime.getConnectorCloud()
   if (connector) {
@@ -187,6 +222,9 @@ export function installConnectorHost({
   return {
     gitHubInstallations,
     refreshLinearLogins,
+    connectDingTalk: () => dingtalk.connect(),
+    onDingTalkResume: () => dingtalk.onResume(),
+    fenceDingTalk: () => dingtalk.fence(),
     stop: () => stops.splice(0).forEach((stop) => stop())
   }
 }

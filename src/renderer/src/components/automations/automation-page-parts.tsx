@@ -80,10 +80,18 @@ export function formatAutomationDateTimeWithRelative(
   return relative ? `${absolute} (${relative})` : absolute
 }
 
+const YUNXIAO_TODO_POOL_EMPTY_ERRORS = new Set([
+  'No matching Yunxiao todo pool items are queued.',
+  'No matching actionable Yunxiao todo pool items are available.'
+])
+
 export function getAutomationRunStatusLabel(
   status: AutomationRun['status'],
-  t: Translate = translate
+  tOrRun: Translate | Pick<AutomationRun, 'error'> = translate,
+  run?: Pick<AutomationRun, 'error'>
 ): string {
+  const t = typeof tOrRun === 'function' ? tOrRun : translate
+  const runError = typeof tOrRun === 'function' ? run : tOrRun
   switch (status) {
     case 'pending':
       return t('auto.components.automations.automationPageParts.runStatusPending', 'Queued')
@@ -94,6 +102,9 @@ export function getAutomationRunStatusLabel(
     case 'completed':
       return t('auto.components.automations.automationPageParts.runStatusCompleted', 'Done')
     case 'skipped_precheck':
+      if (runError?.error && YUNXIAO_TODO_POOL_EMPTY_ERRORS.has(runError.error)) {
+        return 'No actionable items'
+      }
       return t(
         'auto.components.automations.automationPageParts.runStatusSkippedPrecheck',
         'Precheck skipped'

@@ -1,3 +1,8 @@
+import { applyYunxiaoRequirementPromptGate } from '../../../../shared/yunxiao-requirement-prompt-gate'
+import {
+  ensureDfHisWorkflowPackCurrentForPrompt,
+  markManualYunxiaoRequirementGateForWorktree
+} from '../../runtime-yunxiao-requirement-gate'
 import type { TerminalWorkspaceLaunchScope } from '../../orchestration/terminal-authority/structured-sessions/runtime-legacy-worker-terminal-recovery-types'
 import { OrcaRuntimeWithGetAgentSessionExecutionNamespace } from './get-agent-session-execution-namespace'
 import {
@@ -31,7 +36,7 @@ export abstract class OrcaRuntimeWithCreateAgentSession extends OrcaRuntimeWithG
     scope: TerminalWorkspaceLaunchScope,
     baseEnv: Record<string, string>,
     agentTeamsEnv?: Record<string, string>
-  ): Record<string, string>
+  ): Promise<Record<string, string>>
 
   abstract getAuthoritativeWindowId(missingWindowMessage?: string): number
 
@@ -119,6 +124,8 @@ export abstract class OrcaRuntimeWithCreateAgentSession extends OrcaRuntimeWithG
           wslUserAct: true
         }
       )
+      await ensureDfHisWorkflowPackCurrentForPrompt(request.prompt)
+      markManualYunxiaoRequirementGateForWorktree(this.store, workspace.id, request.prompt)
       if (
         !(await this.executionOwnerSupportsAgentSessionOperation(
           workspace,
@@ -186,7 +193,9 @@ export abstract class OrcaRuntimeWithCreateAgentSession extends OrcaRuntimeWithG
           wslUserAct: true,
           // No requested surface: the host-planned launch uses unknown.
           startupAgent: request.agent,
-          ...(request.prompt ? { startupPrompt: request.prompt } : {}),
+          ...(request.prompt
+            ? { startupPrompt: applyYunxiaoRequirementPromptGate(request.prompt) }
+            : {}),
           startupPromptDelivery: request.promptDelivery,
           suppressStartupUpdatePrompt: request.promptDelivery === 'auto-submit',
           // TEMPORARY: see `startupPromptCarry`.

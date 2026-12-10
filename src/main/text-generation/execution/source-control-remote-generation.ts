@@ -16,19 +16,21 @@ import type {
 
 export async function runRemoteSourceControlPlan(input: {
   plan: CommitMessagePlan
+  timeoutMs?: number
   target: RemoteGenerationTarget
   operation: TextGenerationOperation
 }): Promise<InternalTextGenerationResult> {
   const { plan, target, operation } = input
+  const timeoutMs = input.timeoutMs ?? SOURCE_CONTROL_GENERATION_TIMEOUT_MS
   let result: RemoteCommitMessageExecResult
   try {
-    result = await target.execute(plan, target.cwd, SOURCE_CONTROL_GENERATION_TIMEOUT_MS, operation)
+    result = await target.execute(plan, target.cwd, timeoutMs, operation)
   } catch (error) {
     console.error('[commit-message] Remote generator request failed:', error)
     if (isSshRequestOutcomeUnverifiable(error)) {
       return {
         success: false,
-        error: `${plan.label} took longer than ${SOURCE_CONTROL_GENERATION_TIMEOUT_MS / 1000}s to respond and may still be running on the remote host.`
+        error: `${plan.label} took longer than ${timeoutMs / 1000}s to respond and may still be running on the remote host.`
       }
     }
     return {
@@ -62,7 +64,7 @@ export async function runRemoteSourceControlPlan(input: {
     return {
       success: false,
       error: textGenerationFailure('timedOut', {
-        seconds: SOURCE_CONTROL_GENERATION_TIMEOUT_MS / 1000
+        seconds: Math.round(timeoutMs / 1000)
       }).error
     }
   }

@@ -61,6 +61,8 @@ export function useAiVaultSessionRefresh(
   const [loading, setLoading] = useState(false)
   const [failure, setFailure] = useState<{ scopeKey: string; cause: string } | null>(null)
   const [terminalScopeKey, setTerminalScopeKey] = useState<string | null>(null)
+  // Why lazy: avoid a new uuid on every render. Why createBrowserUuid:
+  // crypto.randomUUID is undefined in non-secure contexts (LAN web client).
   const requestTokenRef = useRef<string>(undefined!)
   requestTokenRef.current ??= createBrowserUuid()
   const refreshIdRef = useRef(0)

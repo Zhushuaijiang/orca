@@ -1,4 +1,7 @@
 import { EAGER_CORE_RPC_METHODS, EAGER_SERVICE_RPC_METHODS } from './eager-rpc-method-registry'
+import { AUXILIARY_GENERATION_METHODS } from './auxiliary-generation'
+import { YUNXIAO_METHODS } from './yunxiao'
+import { DFHIS_ENVIRONMENT_METHODS } from './dfhis-environment'
 import { DESKTOP_WINDOW_METHODS } from './host-management/desktop-window'
 import { AGENT_HOOK_METHODS } from './agent-hooks/agent-hooks'
 import { HOST_CAPABILITY_METHODS } from './host-management/host-capabilities'
@@ -137,7 +140,9 @@ const SERVICE_RPC_METHODS = [
   ...GOOGLE_WRITE_METHODS,
   ...SPEECH_METHODS,
   ...EMULATOR_METHODS,
+  ...AUXILIARY_GENERATION_METHODS,
   ...GITLAB_METHODS,
+  ...YUNXIAO_METHODS,
   ...BITBUCKET_METHODS,
   ...HOSTED_REVIEW_METHODS,
   ...LINEAR_METHODS,
@@ -146,6 +151,7 @@ const SERVICE_RPC_METHODS = [
   ...COMPUTER_METHODS,
   ...AUTOMATIC_WORK_METHODS,
   ...SKILL_METHODS,
+  ...DFHIS_ENVIRONMENT_METHODS,
   ...LINK_PREVIEW_METHODS,
   ...DIAGNOSTICS_METHODS,
   ...MANAGED_SERVER_METHODS,

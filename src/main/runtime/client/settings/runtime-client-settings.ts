@@ -1,10 +1,13 @@
+import {
+  DEFAULT_TASK_SOURCE,
+  DEFAULT_VISIBLE_TASK_PROVIDERS
+} from '../../../../shared/work-items/task-providers'
 import { publishedLegacyChatPermissionMode } from '../../../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import { getClaudeAgentViewService } from '../../../claude/agent-view/agent-view-service'
 import { getAppEnvironment } from '../../../../shared/app-lifecycle/app-environment'
 import { isArtifactSharingEnabled } from '../../../../shared/artifacts/artifact-sharing-gate'
 import { isAgentSkillSharingEnabled } from '../../../../shared/skills/sharing/agent-skill-sharing-gate'
 import { applyPRBotAuthorOverride } from '../../../../shared/source-control/review-comments/pr-bot-author-overrides'
-import { TASK_PROVIDERS } from '../../../../shared/work-items/task-providers'
 import {
   applyTerminalQuickCommandMutation,
   type TerminalQuickCommandMutation
@@ -75,6 +78,7 @@ export class RuntimeClientSettingsController {
     // Older clients read permission from composed argument text, before a stored choice existed.
     const launchProfile = composeAgentLaunchProfile(settings, process.platform)
     return {
+      ...(settings.auxiliaryModels ? { auxiliaryModels: settings.auxiliaryModels } : {}),
       ...projectHostOwnedSettings(settings),
       defaultTuiAgent: settings.defaultTuiAgent ?? null,
       newWorkspaceSetupOnly: false,
@@ -91,9 +95,9 @@ export class RuntimeClientSettingsController {
         settings.terminalScrollbackRows
       ),
       terminalWordSeparator: settings.terminalWordSeparator ?? TERMINAL_DEFAULT_WORD_SEPARATOR,
-      defaultTaskSource: settings.defaultTaskSource ?? 'github',
+      defaultTaskSource: settings.defaultTaskSource ?? DEFAULT_TASK_SOURCE,
       defaultTaskViewPreset: settings.defaultTaskViewPreset ?? 'issues',
-      visibleTaskProviders: settings.visibleTaskProviders ?? [...TASK_PROVIDERS],
+      visibleTaskProviders: settings.visibleTaskProviders ?? [...DEFAULT_VISIBLE_TASK_PROVIDERS],
       defaultRepoSelection: settings.defaultRepoSelection ?? null,
       // Persisted settings can violate the paired client's string-array contract.
       defaultLinearTeamSelection: Array.isArray(settings.defaultLinearTeamSelection)

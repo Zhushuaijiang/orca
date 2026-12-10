@@ -1,0 +1,4 @@
+interface:
+  display_name: "DFHIS 出院结算查询与操作边界"
+  short_description: "维护病区护士站出院结算查询范围、菜单配置和操作门禁规则"
+  default_prompt: "检查或修改病区护士站出院病人管理的结算方式查询配置、取消结算和重制收据边界。"

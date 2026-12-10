@@ -6,7 +6,7 @@ import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
-import { ArrowRight, ExternalLink } from 'lucide-react'
+import { ArrowRight, ExternalLink, Files } from 'lucide-react'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 export function TaskPageGitLabItemList({
   model
@@ -22,11 +22,12 @@ export function TaskPageGitLabItemList({
     gitlabEmptyState,
     displayedGitLabItems,
     openGitLabDetailPage,
-    handleUseGitLabItem
+    handleUseGitLabItem,
+    onOpenFiles
   } = model
   return (
     <div className="flex min-h-0 max-h-full flex-col overflow-hidden bg-background">
-      <div className="flex-none grid grid-cols-[80px_minmax(0,3fr)_120px_110px_50px] gap-3 border-b border-border/50 rail-page-row-gutter py-2 text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+      <div className="flex-none grid grid-cols-[80px_minmax(0,3fr)_120px_110px_78px] gap-3 border-b border-border/50 rail-page-row-gutter py-2 text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
         <span>{t('auto.components.TaskPage.eb10c32872', 'ID')}</span>
         <span>{t('auto.components.TaskPage.16cba35bee', 'Title')}</span>
         <span>{t('auto.components.TaskPage.00b7ffb952', 'Type / State')}</span>
@@ -48,7 +49,7 @@ export function TaskPageGitLabItemList({
               <div
                 key={i}
                 className={cn(
-                  'grid gap-3 rail-page-row-gutter py-2 grid-cols-[80px_minmax(0,3fr)_120px_110px_50px]',
+                  'grid gap-3 rail-page-row-gutter py-2 grid-cols-[80px_minmax(0,3fr)_120px_110px_78px]',
                   LIST_TABLE_SPAN_TRACKS_CLASS
                 )}
               >
@@ -91,7 +92,7 @@ export function TaskPageGitLabItemList({
                 }
               }}
               className={cn(
-                'grid cursor-pointer gap-3 rail-page-row-gutter py-2 text-left grid-cols-[80px_minmax(0,3fr)_120px_110px_50px] hover:bg-muted/50',
+                'grid cursor-pointer gap-3 rail-page-row-gutter py-2 text-left grid-cols-[80px_minmax(0,3fr)_120px_110px_78px] hover:bg-muted/50',
                 LIST_TABLE_SPAN_TRACKS_CLASS
               )}
             >
@@ -111,6 +112,27 @@ export function TaskPageGitLabItemList({
                 {item.updatedAt ? new Date(item.updatedAt).toLocaleDateString(intlLocale) : ''}
               </span>
               <div className="flex items-center justify-end gap-1">
+                {item.type === 'mr' && onOpenFiles ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          useAppStore.getState().recordFeatureInteraction('gitlab-tasks')
+                          onOpenFiles(item)
+                        }}
+                        aria-label={t('auto.components.TaskPage.viewGitLabMRFiles', 'View files')}
+                      >
+                        <Files className="size-3.5" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" sideOffset={6}>
+                      {t('auto.components.TaskPage.viewGitLabMRFiles', 'View files')}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : null}
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button

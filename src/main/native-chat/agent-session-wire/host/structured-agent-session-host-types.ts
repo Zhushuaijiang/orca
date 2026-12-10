@@ -172,6 +172,10 @@ export type StructuredAgentSessionHostSession = {
 }
 
 export type StructuredAgentSessionHostDeps = {
+  prepareUserMessage?: (
+    record: AgentSessionRecord,
+    body: AgentJournalMessageItem
+  ) => AgentJournalMessageItem
   readWorkerDockPresence?: (sessionId: string) => WorkerDockPresence | undefined
   /** The read gate's group membership, as a non-throwing predicate; absent means every session. */
   sessionMembershipCurrent?: (sessionId: string) => boolean

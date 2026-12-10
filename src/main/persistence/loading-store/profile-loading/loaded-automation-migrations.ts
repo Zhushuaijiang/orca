@@ -1,5 +1,9 @@
 import type { PersistedState } from '../../../../shared/orca-profiles/persisted-state-types'
 import { backfillLegacyAutomationContexts } from '../../scheduling-automations/automation-context-migration'
+import {
+  clearTerminalYunxiaoTodoPoolClaims,
+  reconcileYunxiaoTodoPoolClaims
+} from '../../scheduling-automations/yunxiao-todo-pool-claim-reconciliation'
 import { migrateAutomationOwners } from '../../../automations/ownership/automation-owner-migration'
 import { reseedLoadedAutomationZones } from '../../scheduling-automations/automation-zone-reseed'
 import { consumeLoadedAutomationRunsUnchanged } from '../automation-state/automation-runs-change-tracker'
@@ -22,6 +26,20 @@ export function migrateLoadedAutomations<T extends PersistedState>(
     consumeLoadedAutomationRunsUnchanged(contexts.state.automationRuns),
     contexts.state.automationRuns
   )
+  const completedYunxiaoTodoPoolClaims = reconcileYunxiaoTodoPoolClaims({
+    ...loaded,
+    automations: contexts.state.automations,
+    automationRuns: contexts.state.automationRuns
+  })
+  if (completedYunxiaoTodoPoolClaims.changed) {
+    runtime.loadNeedsSave = true
+  }
+  const terminalYunxiaoTodoPoolClaims = clearTerminalYunxiaoTodoPoolClaims({
+    yunxiaoTodoPool: completedYunxiaoTodoPoolClaims.state.yunxiaoTodoPool
+  })
+  if (terminalYunxiaoTodoPoolClaims.changed) {
+    runtime.loadNeedsSave = true
+  }
   const owners = migrateAutomationOwners({
     automations: contexts.state.automations,
     sshTargets: loaded.sshTargets,
@@ -39,6 +57,7 @@ export function migrateLoadedAutomations<T extends PersistedState>(
       ...loaded,
       automations: owners.automations,
       automationRuns: contexts.state.automationRuns,
+      yunxiaoTodoPool: terminalYunxiaoTodoPoolClaims.state.yunxiaoTodoPool,
       sshTargets: owners.sshTargets,
       sshTargetGenerationCounter: owners.sshTargetGenerationCounter
     },

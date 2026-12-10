@@ -17,10 +17,10 @@ import {
   type OrcaSignInServer
 } from './host-orca-sign-in'
 
-export const CONNECTOR_OFFER_SOURCES = ['slack', 'linear', 'github', 'google'] as const
+export const CONNECTOR_OFFER_SOURCES = ['slack', 'dingtalk', 'linear', 'github', 'google'] as const
 export type ConnectorOfferSource = (typeof CONNECTOR_OFFER_SOURCES)[number]
-/** The sources whose card a bot's own links decide; Google's depends on this computer too. */
-export type LinkedOfferSource = Exclude<ConnectorOfferSource, 'google'>
+/** The cloud-linked sources whose card a bot's own links decide; Google and DingTalk are local to this computer. */
+export type LinkedOfferSource = Exclude<ConnectorOfferSource, 'google' | 'dingtalk'>
 
 export const CONNECTOR_OFFER_NAMES: Record<ConnectorOfferSource, string> = {
   ...CONNECTOR_SOURCE_NAMES,
@@ -74,7 +74,7 @@ export function connectorOfferText(
       : `${signInWhat(offer.source)} need Orca Cloud sign-in. Sign in to Orca Cloud on your computer, then tell ${botName}.`
   }
   const name = CONNECTOR_OFFER_NAMES[offer.source]
-  if (offer.addAccess && offer.source !== 'google') {
+  if (offer.addAccess && offer.source !== 'google' && offer.source !== 'dingtalk') {
     return `${botName} asks to add ${addAccessWhat(offer.source)}. Add them from ${name} on ${botName}'s page in Orca on your computer.`
   }
   const what = offer.workspace ? `${name} (${offer.workspace})` : name
@@ -135,7 +135,11 @@ export function signInOfferReply(
   server?: OrcaSignInServer
 ): { offered: boolean; message: string } | null {
   const signedOut = orcaCloudNeedsSignIn(status)
-  if (source === 'google' || (source !== 'webhook' && !(signedOut && connected(bot, source)))) {
+  if (
+    source === 'google' ||
+    source === 'dingtalk' ||
+    (source !== 'webhook' && !(signedOut && connected(bot, source)))
+  ) {
     return null
   }
   // Only a known link says signed in: no Orca Cloud at all is no proof of it.
@@ -200,4 +204,27 @@ export function googleOfferReply(
 ): { offered: boolean; message: string } {
   const ask = googleBotAsk(state, { ...context, from: 'offer' })
   return { offered: ask.kind === 'card', message: ask.message }
+}
+
+/** What `bot connectors --offer dingtalk` answers; DingTalk connects locally without Orca Cloud. */
+export function dingtalkOfferReply(
+  bot: Pick<Bot, 'name' | 'dingtalk'>,
+  context: { headless: boolean }
+): { offered: boolean; message: string } {
+  if (bot.dingtalk) {
+    return {
+      offered: false,
+      message: `DingTalk is already connected for ${bot.name} (${bot.dingtalk.appName}); no card was shown.`
+    }
+  }
+  if (context.headless) {
+    return {
+      offered: false,
+      message: `DingTalk connects locally on this host. Configure its Stream Client ID and Client Secret in Orca on your computer under ${bot.name}'s Connectors tab.`
+    }
+  }
+  return {
+    offered: true,
+    message: `Your owner now sees a Connect card for DingTalk in this chat; it turns to Connected once they save its Stream credentials.${CONNECTOR_OFFER_NO_DIRECTIONS} Before using it, check with \`orca bot connectors\`.`
+  }
 }

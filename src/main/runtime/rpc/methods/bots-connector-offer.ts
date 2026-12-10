@@ -6,6 +6,7 @@ import type { Bot } from '../../../../shared/bot-types'
 import {
   connectorOfferBody,
   connectorOfferReply,
+  dingtalkOfferReply,
   googleOfferReply,
   signInOfferReply,
   type ConnectorOffer
@@ -168,6 +169,10 @@ export const BOT_CONNECTOR_OFFER_METHOD = defineMethod({
       })
       // Google already on: its Connected card adds another account (googleBotAsk).
       kind = { googleAnotherAccount: google.allowed && google.host === 'connected' }
+    } else if (source === 'dingtalk') {
+      answer = dingtalkOfferReply(bot, {
+        headless: runtime.servesWithoutWindow()
+      })
     } else {
       answer = connectorOfferReply(bot, source, workspace)
     }

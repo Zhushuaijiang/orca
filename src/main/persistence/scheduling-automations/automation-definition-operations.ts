@@ -42,6 +42,7 @@ import {
   sshTargetGenerationForConnection,
   type AutomationStorageAuthority
 } from './automation-owner-projection'
+import { normalizeAutomationYunxiaoTodoPoolSource } from './yunxiao-automation-todo-pool-source'
 
 import type { AutomationRunsDelta } from '../loading-store/automation-state/automation-runs-change-tracker'
 
@@ -117,6 +118,7 @@ export function createAutomation(
     name: input.name.trim() || 'Untitled automation',
     prompt: input.prompt,
     precheck: normalizeAutomationPrecheck(input.precheck),
+    yunxiaoTodoPool: normalizeAutomationYunxiaoTodoPoolSource(input.yunxiaoTodoPool),
     agentId: input.agentId,
     ...(setup.surface ? { surface: setup.surface } : {}),
     ...(setup.launchPreferences !== undefined
@@ -158,5 +160,6 @@ export function createAutomation(
   return automationWithLaunchSetup(automation)
 }
 
+export { stampLegacyAutomationRunContext } from './automation-context-migration'
 export { updateAutomation } from './automation-definition-update'
 export { deleteAutomation } from './automation-definition-removal'

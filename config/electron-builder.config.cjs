@@ -149,6 +149,21 @@ const devChannelBuildVersion = isHourlyChannel
     : undefined
 // Separate dev-channel repos: 24 hourly tags/day would evict stable/RC from the ten-entry release feed; isolate adhoc from hourly subscribers too.
 const devChannelRepo = isHourlyChannel ? 'orca-hourly' : isAdhocChannel ? 'orca-adhoc' : null
+const explicitReleaseFeedMode = process.env.ORCA_RELEASE_FEED_MODE
+const hasDfhisResources = existsSync(resolve(__dirname, '..', 'resources', 'dfhis'))
+const releaseFeedMode = explicitReleaseFeedMode || (hasDfhisResources ? 'disabled' : undefined)
+const releaseFeedMetadata = releaseFeedMode
+  ? {
+      mode: releaseFeedMode,
+      ...(process.env.ORCA_RELEASE_ATOM_URL ? { atomUrl: process.env.ORCA_RELEASE_ATOM_URL } : {}),
+      ...(process.env.ORCA_RELEASE_DOWNLOAD_BASE_URL
+        ? { downloadBaseUrl: process.env.ORCA_RELEASE_DOWNLOAD_BASE_URL }
+        : {}),
+      ...(process.env.ORCA_RELEASE_LATEST_DOWNLOAD_URL
+        ? { latestDownloadUrl: process.env.ORCA_RELEASE_LATEST_DOWNLOAD_URL }
+        : {})
+    }
+  : undefined
 const appId = 'com.stablyai.orca'
 const featureWallResources = {
   from: 'resources/onboarding/feature-wall',
@@ -159,6 +174,12 @@ const skillFreshnessResources = {
   from: 'resources/skills',
   to: 'skills'
 }
+const dfhisSkillResources = {
+  from: 'resources/dfhis',
+  to: 'dfhis'
+}
+// Why a real directory: native-chat agents load this skill plugin by path (Claude --plugin-dir,
+// Codex skill roots), and neither can read inside app.asar.
 // The bundled agent-browser binary finds its version-matched catalog via the nearest skills/ above it (Resources/).
 const agentBrowserSkillResources = [
   { from: 'node_modules/agent-browser/skills/agent-browser', to: 'skills/agent-browser' },
@@ -218,6 +239,7 @@ const commonExtraResources = [
   bundledPluginResources,
   pluginAuthorTypingsResources,
   skillFreshnessResources,
+  dfhisSkillResources,
   ...agentBrowserSkillResources,
   nativeChatVisualsResource,
   emojiShortcodeDatasetResource
@@ -306,11 +328,15 @@ module.exports = {
   protocols: [{ name: 'Orca', schemes: ['orca'] }],
   releaseInfo: createUpdateManifestReleaseInfo(),
   toolsets: { appimage: '1.0.3' },
-  ...(devChannelBuildVersion
-    ? { extraMetadata: { version: devChannelBuildVersion } }
-    : localBuildVersion
-      ? { extraMetadata: { version: localBuildVersion } }
-      : {}),
+  ...(devChannelBuildVersion || localBuildVersion || releaseFeedMetadata
+    ? {
+        extraMetadata: {
+          ...(devChannelBuildVersion ? { version: devChannelBuildVersion } : {}),
+          ...(localBuildVersion ? { version: localBuildVersion } : {}),
+          ...(releaseFeedMetadata ? { orca: { releaseFeed: releaseFeedMetadata } } : {})
+        }
+      }
+    : {}),
   directories: {
     buildResources: 'resources/build'
   },
@@ -376,6 +402,7 @@ module.exports = {
     // Feature media is read from process.resourcesPath via extraResources; exclude duplicate sources.
     '!resources/onboarding/feature-wall/**',
     '!resources/skills/**',
+    '!resources/dfhis/**',
     '!resources/native-chat-visuals/**',
     // extraResources already ships plugin bytes; exclude source duplicates.
     '!resources/plugins/launch/**',
@@ -843,6 +870,7 @@ module.exports = {
     ],
     extendInfo: macUsageDescriptions,
     // Local macOS builds need no release credentials; hardening/notarization stay on explicit release paths.
+    identity: isMacRelease ? undefined : '-',
     hardenedRuntime: isMacRelease,
     // Dev notarization preserves TCC identifier/team identity across cdhash changes; unticketed hourly updates otherwise lose folder grants with EPERM and no prompt.
     notarize: isMacRelease,

@@ -1,6 +1,9 @@
 import { readStreamedSessionDocument } from '../../transcripts/session-document-stream'
 import { openTranscriptReadStream } from '../../../native-chat/transcript-filesystem/wsl-transcript-fs-access'
-import type { AiVaultSession } from '../../../../shared/ai-vault/contracts/ai-vault-types'
+import type {
+  AiVaultSession,
+  AiVaultTokenUsage
+} from '../../../../shared/ai-vault/contracts/ai-vault-types'
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import type { FileWithMtime, SessionAccumulator } from '../../session-scanner-types'
 import type { TranscriptMessageSink } from '../../transcripts/session-transcript-consumers'
@@ -19,7 +22,7 @@ import { arrayValue, asRecord } from '../../parsing/session-record-fields'
 import { extractString } from '../../../../shared/text/trimmed-string'
 import { ownRetainedString } from '../../../../shared/text/own-retained-string'
 import { extractContentText } from '../../parsing/session-scanner-text-normalization'
-import { numberValue } from '../../parsing/session-scanner-token-values'
+import { addTokenUsage, numberValue } from '../../parsing/session-scanner-token-values'
 
 type ParserSessionOptions = {
   executionHostId?: ExecutionHostId
@@ -95,19 +98,34 @@ function decodeDevinStepMessage(
   return null
 }
 
-// Resolve token buckets by source precedence; ATIF cached tokens are included, while Claude cache keys are additive.
-function devinStepTokenTotal(
+// Each bucket resolves from the first source that reports it. ATIF
+// `prompt_tokens` already includes `cached_tokens`, so only the Claude-style
+// cache keys (which sit outside input_tokens) are summed.
+function devinStepTokenUsage(
   metadata: Record<string, unknown> | null,
   metrics: Record<string, unknown> | null,
   stepMetrics: Record<string, unknown> | null
-): number {
+): AiVaultTokenUsage {
   const sources = [metadata, metrics, stepMetrics]
-  return (
-    firstDevinMetricValue(sources, ['total_input_tokens', 'input_tokens', 'prompt_tokens']) +
-    firstDevinMetricValue(sources, ['output_tokens', 'completion_tokens']) +
-    firstDevinMetricValue(sources, ['cache_read_tokens', 'cache_read_input_tokens']) +
-    firstDevinMetricValue(sources, ['cache_creation_tokens', 'cache_creation_input_tokens'])
-  )
+  const input = firstDevinMetricValue(sources, [
+    'total_input_tokens',
+    'input_tokens',
+    'prompt_tokens'
+  ])
+  const output = firstDevinMetricValue(sources, ['output_tokens', 'completion_tokens'])
+  const cacheRead = firstDevinMetricValue(sources, ['cache_read_tokens', 'cache_read_input_tokens'])
+  const cacheWrite = firstDevinMetricValue(sources, [
+    'cache_creation_tokens',
+    'cache_creation_input_tokens'
+  ])
+  return {
+    input,
+    cacheRead,
+    cacheWrite,
+    output,
+    reasoning: 0,
+    total: input + output + cacheRead + cacheWrite
+  }
 }
 
 function firstDevinMetricValue(
@@ -141,15 +159,21 @@ export function consumeDevinSessionStep(accumulator: SessionAccumulator, step: u
   )
   const metrics = asRecord(metadata?.metrics)
   const extra = asRecord(stepRecord.extra)
-  if (!accumulator.model) {
-    const model =
-      extractString(stepRecord.model_name) ??
-      extractString(extra?.generation_model) ??
-      extractString(metadata?.generation_model) ??
-      extractString(metrics?.generation_model)
-    accumulator.model = model && ownRetainedString(model)
+  const stepModel =
+    extractString(stepRecord.model_name) ??
+    extractString(extra?.generation_model) ??
+    extractString(metadata?.generation_model) ??
+    extractString(metrics?.generation_model)
+  const ownedStepModel = stepModel ? ownRetainedString(stepModel) : null
+  if (!accumulator.model && ownedStepModel) {
+    accumulator.model = ownedStepModel
   }
-  accumulator.totalTokens += devinStepTokenTotal(metadata, metrics, asRecord(stepRecord.metrics))
+  // Key usage by the step's own model, not the accumulator fallback: the
+  // streamed path applies top-level model fields only after the steps, so the
+  // accumulator's mid-stream model must not decide the per-model bucket.
+  const stepUsage = devinStepTokenUsage(metadata, metrics, asRecord(stepRecord.metrics))
+  accumulator.totalTokens += stepUsage.total
+  addTokenUsage(accumulator, ownedStepModel, stepUsage)
   // System steps contribute usage but must not become messages, titles or previews.
   const source = extractString(stepRecord.source)
   const isSystem = source === 'system'

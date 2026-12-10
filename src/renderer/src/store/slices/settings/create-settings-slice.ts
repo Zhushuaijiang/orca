@@ -1,3 +1,4 @@
+import { setYunxiaoRequirementPromptGateEnabled } from '../../../../../shared/yunxiao-requirement-prompt-gate'
 import { normalizeNativeChatAppearanceSettings } from '../../../../../shared/native-chat/settings/native-chat-appearance-settings'
 import type { StateCreator } from 'zustand'
 import type { AppState } from '../../types'
@@ -96,6 +97,10 @@ function normalizeSettingsUpdates(
     })
     sanitizedUpdates.defaultTaskSource = taskProviderSettings.defaultTaskSource
     sanitizedUpdates.visibleTaskProviders = taskProviderSettings.visibleTaskProviders
+    if ('visibleTaskProviders' in updates) {
+      sanitizedUpdates.visibleTaskProvidersDefaultedForYunxiao = true
+      sanitizedUpdates.visibleTaskProvidersDefaultedForCodeMerge = true
+    }
   }
   if ('openInApplications' in updates) {
     sanitizedUpdates.openInApplications = normalizeOpenInApplications(updates.openInApplications, {
@@ -151,6 +156,10 @@ async function persistSettingsUpdates(
     onAcknowledged,
     set
   })
+  setYunxiaoRequirementPromptGateEnabled(
+    (normalizedUpdates.yunxiaoRequirementPromptGateEnabled ??
+      currentSettings?.yunxiaoRequirementPromptGateEnabled) === true
+  )
 }
 
 /** Every known host has a recorded status entry, and no entry survives for a host that is gone. */
@@ -192,6 +201,10 @@ export const createSettingsSlice: StateCreator<AppState, [], [], SettingsSlice> 
 
   fetchSettings: async (options) => {
     await ownerHydration.fetchSettingsWithOwnerHydration({ options, set, get })
+    const settings = get().settings
+    if (settings) {
+      setYunxiaoRequirementPromptGateEnabled(settings.yunxiaoRequirementPromptGateEnabled === true)
+    }
     const { runtimeEnvironmentCatalogHydrated, runtimeEnvironments } = get()
     // Probe all hosts only for incomplete/stale coverage; a recorded null still counts as checked.
     if (
@@ -211,22 +224,8 @@ export const createSettingsSlice: StateCreator<AppState, [], [], SettingsSlice> 
     ownerHydration.awaitOwnerWorktreeVisibilityDefaultsHydration(get),
 
   updateSettings: async (updates) => {
-    const shouldPublish = ownerHydration.createSettingsPublicationFence(
-      'activeRuntimeEnvironmentId' in updates || 'worktreeVisibilityDefaults' in updates
-    )
-    const visibilityOwnerHostId = getSettingsFocusedExecutionHostId(get().settings)
     try {
-      await persistSettingsUpdates(
-        set,
-        updates,
-        get().settings,
-        get().worktreeVisibilityDefaultsSupportedRuntimeEnvironmentId,
-        get().worktreeVisibilitySourceDefaultsSupportedRuntimeEnvironmentId,
-        shouldPublish
-      )
-      if ('worktreeVisibilityDefaults' in updates) {
-        await get().fetchAllWorktrees({ visibilityOwnerHostId })
-      }
+      await get().updateSettingsOrThrow(updates)
     } catch (err) {
       console.error('Failed to update settings:', err)
     }

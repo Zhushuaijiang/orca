@@ -12,7 +12,7 @@ import { useSavedSourceControlActionStart } from './use-saved-source-control-act
 import type { SourceControlAgentActionDialogProps } from './SourceControlAgentActionDialog'
 import { useCallback, useMemo, useState } from 'react'
 import { useAppStore } from '@/store'
-import { getRuntimeGitRepoDiscoveryHostKey } from '@/runtime/source-control/git/runtime-git-client-context'
+import { useSourceControlAiDiscoveryHostKey } from './discovery-host-key'
 import { DEFAULT_SOURCE_CONTROL_AI_PR_CREATION_DEFAULTS } from '../../../../../../shared/source-control/ai/settings/source-control-ai-settings'
 import { resolveSourceControlAiForOperation } from '../../../../../../shared/source-control/ai/source-control-ai-operation-resolution'
 import type { SourceControlLaunchActionId } from '../../../../../../shared/source-control/ai/recipes/source-control-ai-actions'
@@ -56,10 +56,10 @@ export function useSourceControlAi({
   const [commitGenerationDialogOpen, setCommitGenerationDialogOpen] = useState(false)
   const [pullRequestGenerationDialogOpen, setPullRequestGenerationDialogOpen] = useState(false)
 
-  const sourceControlAiDiscoveryHostKey = getRuntimeGitRepoDiscoveryHostKey(
-    target ?? { kind: 'local' },
-    activeRepo,
-    activeConnectionId
+  const sourceControlAiDiscoveryHostKey = useSourceControlAiDiscoveryHostKey(
+    target,
+    activeConnectionId,
+    activeRepo
   )
   const sourceControlAiActionsVisible = useMemo(
     () => (settings ? resolveSourceControlAiEnabled({ settings, repo: activeRepo }) : false),
@@ -87,8 +87,13 @@ export function useSourceControlAi({
 
   const getLaunchActionRecipe = useCallback(
     (actionId: SourceControlLaunchActionId): SelectedSourceControlActionRecipe =>
-      resolveSourceControlActionRecipe({ settings, repo: activeRepo, actionId }),
-    [activeRepo, settings]
+      resolveSourceControlActionRecipe({
+        settings,
+        repo: activeRepo,
+        actionId,
+        discoveryHostKey: sourceControlAiDiscoveryHostKey
+      }),
+    [activeRepo, settings, sourceControlAiDiscoveryHostKey]
   )
   const getCurrentLaunchActionRecipe = useCallback(
     (actionId: SourceControlLaunchActionId) => {

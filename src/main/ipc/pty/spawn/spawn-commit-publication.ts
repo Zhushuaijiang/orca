@@ -1,3 +1,4 @@
+import { recordPtyLaunchAgent } from '../provider/launch-agent-state'
 import {
   isResumableTuiAgent,
   normalizeAgentProviderSession
@@ -38,6 +39,7 @@ export function publishCommittedPtySpawn(input: PtySpawnCommitInput): PtySpawnOu
   const { state } = input
   const { deps, args, result } = state
   const runtime = deps.runtime
+  recordPtyLaunchAgent(result.id, args.launchAgent, state.launchCommand)
   runtime?.noteTerminalSpawnCommit?.(
     { ...result, spawnRequestedAt: state.spawnRequestedAt },
     input.expectedSourceBinding

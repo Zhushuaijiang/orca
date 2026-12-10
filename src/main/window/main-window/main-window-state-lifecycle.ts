@@ -45,14 +45,11 @@ export function installMainWindowStateLifecycle(args: {
   let handledInitialReadyToShow = false
   // Set while a macOS fullscreen restore waits for a focus that can take it.
   let pendingFullScreenRestore: (() => void) | null = null
-  let initialRevealFallbackTimer: ReturnType<typeof setTimeout> | null =
-    process.platform === 'win32' || process.platform === 'linux'
-      ? setTimeout(() => {
-          // GPU failures can suppress ready-to-show forever on Windows/Linux; reveal the only window via fallback (#8421).
-          initialRevealFallbackTimer = null
-          revealInitialWindow()
-        }, 10_000)
-      : null
+  let initialRevealFallbackTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    // ready-to-show is best-effort across Chromium renderer/webview startup; avoid stranding the only app window hidden.
+    initialRevealFallbackTimer = null
+    revealInitialWindow()
+  }, 10_000)
   initialRevealFallbackTimer?.unref?.()
 
   const clearInitialRevealFallbackTimer = (): void => {

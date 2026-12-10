@@ -10,7 +10,8 @@ export function TaskPageGitLabDialog({
     setGitlabDialogItem,
     gitlabDialogRepo,
     gitlabDialogSourceContext,
-    handleUseGitLabItem
+    handleUseGitLabItem,
+    setGitlabFilesDialogItem
   } = model
   return (
     <GitLabItemDialog
@@ -23,6 +24,7 @@ export function TaskPageGitLabDialog({
         setGitlabDialogItem(null)
         handleUseGitLabItem(item)
       }}
+      onOpenFiles={setGitlabFilesDialogItem}
       onClose={() => setGitlabDialogItem(null)}
     />
   )

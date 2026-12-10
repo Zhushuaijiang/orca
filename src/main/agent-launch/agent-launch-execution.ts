@@ -16,7 +16,10 @@ import type {
 type AgentLaunchPublishedSurface = AgentLaunchResult
 
 type AgentLaunchExecutionBase = {
-  runtime: Pick<OrcaRuntimeService, 'getStructuredAgentSessionCreateSupport'> &
+  runtime: Pick<
+    OrcaRuntimeService,
+    'getStructuredAgentSessionCreateSupport' | 'getClientSettings'
+  > &
     Parameters<typeof readAgentLaunchModeSettings>[0]
   vocabulary?: AgentLaunchModeVocabulary
   /** False if the client cannot display this chat; host callers may omit it. */

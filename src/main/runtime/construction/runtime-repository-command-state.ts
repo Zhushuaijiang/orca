@@ -38,11 +38,18 @@ import {
   storeBackedBranchSwitchSources
 } from '../integrations/git/runtime-branch-switch-host'
 import { OrcaRuntimeWithFileCommands } from './runtime-file-command-state'
+import { resolveAuxiliaryWorkspaceTarget } from '../auxiliary-workspace-target'
 import { getWorktreeCreatePrefetchGitOptions } from '../../workspaces/execution-host/project-runtime-git-options'
 import { projectGroupHookOwner } from '../../../shared/workspace-setup/hooks/workspace-hook-owner'
 
 export abstract class OrcaRuntimeWithRepositoryCommands extends OrcaRuntimeWithFileCommands {
   protected readonly gitCommands = new RuntimeGitCommands({
+    resolveRuntimeAuxiliaryTarget: (selector) =>
+      resolveAuxiliaryWorkspaceTarget(selector, {
+        resolveFileTarget: (value) => this.resolveRuntimeFileTarget(value),
+        resolveGitTarget: (value) => this.resolveRuntimeGitTarget(value),
+        getWindowsRuntime: () => this.requireStore().getSettings().localWindowsRuntimeDefault
+      }),
     resolveRuntimeGitTarget: (selector) => this.resolveRuntimeGitTarget(selector),
     getRuntimeSettings: () => this.requireStore().getSettings(),
     getCommitMessageAgentEnvironment: () => this.accounts.getCommitMessageAgentEnvironment(),

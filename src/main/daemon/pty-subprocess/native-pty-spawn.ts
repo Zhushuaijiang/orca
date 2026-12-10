@@ -1,3 +1,5 @@
+import { windowsPtyShellArgs } from '../../providers/windows-cmd-startup-command'
+import { buildWindowsShellStartupEnvironment } from '../../providers/windows-powershell-startup-command'
 import type { PtyCreationDisposition } from '../../../shared/terminal/pty/lifecycle/pty-creation-disposition'
 import type { TerminalCreationWork } from '../terminal-host/terminal-creation-work'
 import { createDaemonPtyPhysicalOwner } from './daemon-pty-physical-owner'
@@ -66,7 +68,8 @@ export async function spawnNativeDaemonPty(args: {
   const spawnOnce = async (
     shellPath: string,
     shellArgs: string[],
-    cwd: string
+    cwd: string,
+    startupCommandEnv?: string
   ): Promise<{ proc: pty.IPty; physicalOwner: DaemonPtyPhysicalOwner }> => {
     args.signal?.throwIfAborted()
     assertWslDistroAllowed(shellPath, shellArgs)
@@ -83,12 +86,15 @@ export async function spawnNativeDaemonPty(args: {
     args.creationWork?.join(attempt.promise)
     let proc: pty.IPty
     const spawnPty = (useConptyDll: boolean): pty.IPty => {
-      const spawned = nodePty.spawn(wrapped.file, wrapped.args, {
+      const spawned = nodePty.spawn(wrapped.file, windowsPtyShellArgs(wrapped.file, wrapped.args), {
         name: args.env.TERM ?? 'xterm-256color',
         cols: args.cols,
         rows: args.rows,
         cwd,
-        env: wrapped.env,
+        env:
+          process.platform === 'win32'
+            ? buildWindowsShellStartupEnvironment(args.env, startupCommandEnv)
+            : wrapped.env,
         // Bundled ConPTY provides the wrap-marker behavior xterm expects.
         ...(process.platform === 'win32' ? { useConptyDll } : {})
       })
@@ -126,16 +132,20 @@ export async function spawnNativeDaemonPty(args: {
     shellPath: string,
     shellArgs: string[],
     cwd: string,
-    respawnSafe: boolean
+    respawnSafe: boolean,
+    startupCommandEnv?: string
   ): Promise<SpawnedNativePty> => {
     if (process.platform !== 'win32') {
-      return await spawnOnce(shellPath, shellArgs, cwd)
+      return await spawnOnce(shellPath, shellArgs, cwd, startupCommandEnv)
     }
-    return spawnConptyWithInputReader(() => spawnOnce(shellPath, shellArgs, cwd), {
-      label: shellPath,
-      respawnSafe,
-      ...(args.signal ? { signal: args.signal } : {})
-    })
+    return spawnConptyWithInputReader(
+      () => spawnOnce(shellPath, shellArgs, cwd, startupCommandEnv),
+      {
+        label: shellPath,
+        respawnSafe,
+        ...(args.signal ? { signal: args.signal } : {})
+      }
+    )
   }
 
   try {
@@ -143,7 +153,8 @@ export async function spawnNativeDaemonPty(args: {
       args.shellPath,
       args.shellArgs,
       args.spawnCwd,
-      args.primaryArgsRespawnSafe === true
+      args.primaryArgsRespawnSafe === true,
+      args.windowsFallbackAttempts[0]?.startupCommandEnv
     )
     return {
       process: spawned.proc,
@@ -166,7 +177,8 @@ export async function spawnNativeDaemonPty(args: {
           attempt.shellPath,
           attempt.shellArgs,
           attempt.effectiveCwd,
-          args.primaryArgsRespawnSafe === true && !attempt.startupCommandDeliveredInShellArgs
+          args.primaryArgsRespawnSafe === true && !attempt.startupCommandDeliveredInShellArgs,
+          attempt.startupCommandEnv
         )
         const message = primaryErr instanceof Error ? primaryErr.message : String(primaryErr)
         console.warn(

@@ -1,8 +1,13 @@
+import {
+  assertYunxiaoRequirementAgentCommandGated,
+  ensureDfHisWorkflowPackCurrentForPrompt
+} from '../../runtime-yunxiao-requirement-gate'
 import type { TerminalWorkspaceCreationEvidence } from './terminal-workspace-scope'
 import {
+  buildCreatedTerminalReply,
+  mobileSessionTerminalPublishOptions,
   recordTerminalLaunchMetadata,
-  resolveTerminalLaunchResult,
-  terminalLaunchPublicFacts
+  resolveTerminalLaunchResult
 } from './terminal-launch-result'
 import { revealCreatedTerminal } from './terminal-create-reveal'
 import type { PaneSpawnOperation } from '../../../ipc/pty/pane/pane-spawn-operation'
@@ -63,6 +68,8 @@ export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTermi
       }
       const workspace = await this.resolveTerminalCreateLaunchScope(selector, opts, ...evidence)
       const launchOpts = await this.resolveAgentTerminalCreateOptions(workspace, opts)
+      await ensureDfHisWorkflowPackCurrentForPrompt(launchOpts.command)
+      assertYunxiaoRequirementAgentCommandGated(launchOpts.command)
       const launchTitleAt = { sequence: this.nextTitleObservationSequence(), epochMs: Date.now() }
       let cwd = this.resolveWorkspaceTerminalStartupCwd(workspace, launchOpts.cwd) ?? workspace.path
       const session = this.getWorkspaceSessionForWorktree(workspace.id)
@@ -115,7 +122,7 @@ export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTermi
           })
         const { plan: agentTeamsPlan, sequencedStartupCommand } = agentTeams
         effectiveLaunchConfig = agentTeams.effectiveLaunchConfig
-        const env = this.buildTerminalWorkspaceEnv(
+        const env = await this.buildTerminalWorkspaceEnv(
           workspace,
           {
             ...baseEnv,
@@ -251,15 +258,18 @@ export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTermi
         }
         const handle = pty ? this.issuePtyHandle(pty) : preAllocatedHandle
         if (pty && !launch.adoptedStablePane && launchOpts.deferMobileSessionPublish !== true) {
-          this.publishPtyBackedMobileSessionTerminal(workspace.id, pty, {
-            tabId,
-            leafId,
-            title: launch.effectiveTitle ?? null,
-            activate: presentation === 'focused',
-            selectIfNoActiveTab: presentation !== 'background',
-            ...(launch.effectiveViewMode ? { viewMode: launch.effectiveViewMode } : {}),
-            ...(savedStartupCwd !== workspace.path ? { startupCwd: savedStartupCwd } : {})
-          })
+          this.publishPtyBackedMobileSessionTerminal(
+            workspace.id,
+            pty,
+            mobileSessionTerminalPublishOptions({
+              tabId,
+              leafId,
+              launch,
+              presentation,
+              savedStartupCwd,
+              workspacePath: workspace.path
+            })
+          )
         }
         const reveal = revealCreatedTerminal({
           notifier: this.notifier,
@@ -282,20 +292,13 @@ export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTermi
           leafId
         })
         const { surface, warning } = reveal instanceof Promise ? await reveal : reveal
-        return {
-          ...terminalLaunchPublicFacts(result, launch.adoptedStablePane, pty),
-          handle,
-          savedStartupCwd,
-          tabId,
-          paneKey,
-          ptyId: result.id,
-          worktreeId: workspace.id,
-          title: pty?.title ?? launch.effectiveTitle ?? null,
-          ...this.getPtyExecutionHostMetadata(result.id),
-          surface,
-          ...(result.startupCwdFallback ? { startupCwdFallback: result.startupCwdFallback } : {}),
-          ...(warning ? { warning } : {})
-        }
+        return buildCreatedTerminalReply(
+          result,
+          launch,
+          pty,
+          this.getPtyExecutionHostMetadata(result.id),
+          { handle, savedStartupCwd, tabId, paneKey, worktreeId: workspace.id, surface, warning }
+        )
       } finally {
         teamAllocation.release()
         releaseStablePaneCreate()

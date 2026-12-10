@@ -1,3 +1,7 @@
+import {
+  ensureDfHisWorkflowPackCurrentForPrompt,
+  markManualYunxiaoRequirementGateForWorktree
+} from '../../runtime-yunxiao-requirement-gate'
 import { agentPromptRidesLaunchCommand } from '../../../../shared/agent-launch/startup/tui-agent-startup'
 import type { SessionOptionValue } from '../../../../shared/native-chat/input/native-chat-session-options'
 import type { TerminalWorkspaceCreationEvidence } from './terminal-workspace-scope'
@@ -200,6 +204,13 @@ export abstract class OrcaRuntimeWithTerminalCreateDeduplication extends OrcaRun
   ): Promise<RuntimeTerminalCreate> {
     const worktree =
       resolvedTarget?.worktree ?? (await this.resolveGitWorktreeSelector(worktreeSelector))
+    await ensureDfHisWorkflowPackCurrentForPrompt(opts.prompt)
+    markManualYunxiaoRequirementGateForWorktree(
+      this.store,
+      worktree.id,
+      opts.prompt,
+      worktree.hostId
+    )
     // Repo ids are host-blind; resolve against the worktree owner before quoting its launch (#11163).
     const resolution = resolveWorktreeLaunchHost(this.store?.getRepos() ?? [], worktree)
     if (resolution.kind === 'ambiguous') {

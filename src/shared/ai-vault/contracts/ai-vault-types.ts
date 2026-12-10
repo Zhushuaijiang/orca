@@ -58,7 +58,7 @@ export function aiVaultHistoryAgents(agent: AiVaultAgent): AiVaultAgent[] {
   return agent === 'opencode' || agent === 'opencode2' ? ['opencode', 'opencode2'] : [agent]
 }
 
-export type AiVaultScope = 'workspace' | 'project' | 'all'
+export type AiVaultScope = 'workspace' | 'project' | 'all' | 'yunxiao'
 export type AiVaultSort = 'updated' | 'created'
 export const AI_VAULT_SEARCH_SORTS = ['relevance', 'newest'] as const
 /** Order of full-text search results; the list above has its own `AiVaultSort`. */
@@ -98,6 +98,18 @@ export type AiVaultSessionPreviewMessage = {
   timestamp: string | null
 }
 
+// Per-category token breakdown folded from provider usage records; `total` is
+// the session's billed total (sum of categories unless a provider reports an
+// explicit total that differs, e.g. Codex `total_tokens`).
+export type AiVaultTokenUsage = {
+  input: number
+  cacheRead: number
+  cacheWrite: number
+  output: number
+  reasoning: number
+  total: number
+}
+
 // Parent task-notification records report terminal status; recent transcript activity implies running.
 export type AiVaultSubagentRunStatus = 'running' | 'completed' | 'failed' | 'stopped'
 
@@ -135,6 +147,10 @@ export type AiVaultSession = {
   modifiedAt: string
   messageCount: number
   totalTokens: number
+  /** Category breakdown of `totalTokens`; absent when the transcript reports no usage. */
+  tokenUsage?: AiVaultTokenUsage
+  /** Same breakdown grouped by model name; absent when no model-scoped usage was seen. */
+  tokenUsageByModel?: Record<string, AiVaultTokenUsage>
   previewMessages: AiVaultSessionPreviewMessage[]
   /** The opening ask fell outside the newest-N window; first-prompt readers must not search the surviving preview. */
   previewMessagesTruncated?: boolean

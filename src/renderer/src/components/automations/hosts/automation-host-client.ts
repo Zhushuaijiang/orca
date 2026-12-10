@@ -127,6 +127,19 @@ export function toRuntimeAutomationUpdateInput(
   }
 }
 
+export async function createAutomationForTarget(
+  target: AutomationHostTarget,
+  input: AutomationCreateInput
+): Promise<Automation> {
+  const result = await callRuntimeRpc<{ automation: Automation }>(
+    target,
+    'automation.create',
+    toRuntimeAutomationCreateInput(input),
+    { timeoutMs: 15_000 }
+  )
+  return result.automation
+}
+
 export async function listAutomationsForTarget(
   target: AutomationHostTarget
 ): Promise<Automation[]> {

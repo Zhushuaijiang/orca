@@ -311,7 +311,7 @@ export function AutomationRunHistory({
                         ) : null
                       }
                     />
-                    <AutomationRunResultCell status={run.status} />
+                    <AutomationRunResultCell status={run.status} run={run} />
                     <AutomationRunWorkspaceCell display={workspaceLabel} />
                     <AutomationRunSpendCell
                       estimatedCostUsd={run.usage?.estimatedCostUsd}

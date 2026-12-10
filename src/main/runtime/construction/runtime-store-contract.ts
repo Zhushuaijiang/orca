@@ -118,6 +118,10 @@ export type RuntimeStore = {
   updateAutomation?: Store['updateAutomation']
   updateAutomations?: Store['updateAutomations']
   deleteAutomation?: Store['deleteAutomation']
+  getYunxiaoTodoPool?: Store['getYunxiaoTodoPool']
+  addYunxiaoTodoPoolItems?: Store['addYunxiaoTodoPoolItems']
+  updateYunxiaoTodoPoolItem?: Store['updateYunxiaoTodoPoolItem']
+  removeYunxiaoTodoPoolItem?: Store['removeYunxiaoTodoPoolItem']
   getSparsePresets?: Store['getSparsePresets']
   saveSparsePreset?: Store['saveSparsePreset']
   getBots?: Store['getBots']
@@ -247,6 +251,7 @@ export type RuntimeStore = {
     nativeChatShellEnvironmentVariables?: GlobalSettings['nativeChatShellEnvironmentVariables']
     aiVaultSearch?: GlobalSettings['aiVaultSearch']
     sourceControlAi?: GlobalSettings['sourceControlAi']
+    auxiliaryModels?: GlobalSettings['auxiliaryModels']
     commitMessageAi?: GlobalSettings['commitMessageAi']
   }
   // Unknown return lets mocks return void; runtime reads persisted settings on next access, never this return.

@@ -1,30 +1,14 @@
 import React, { useState } from 'react'
-import {
-  ChevronDown,
-  CircleCheck,
-  GitPullRequest,
-  Laptop,
-  Mail,
-  MessageSquare,
-  SquarePen,
-  UserRound,
-  ShieldCheck,
-  Undo2
-} from 'lucide-react'
+import { ChevronDown, CircleCheck, Mail, ShieldCheck, Undo2, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { useTranslate, type Translate } from '@/i18n/use-translate'
+import { useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store'
 import { updateBot } from '@/lib/bot-catalog'
-import {
-  NATIVE_CHAT_PERMISSION_MODE_ICONS,
-  nativeChatPermissionModeDescription,
-  nativeChatPermissionModeLabel
-} from '@/components/native-chat/session/options/controls/native-chat-permission-mode-labels'
+import { NATIVE_CHAT_PERMISSION_MODE_ICONS } from '@/components/native-chat/session/options/controls/native-chat-permission-mode-labels'
 import { newChatPermissionModeForSettings } from '../../../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import type { Bot } from '../../../../shared/bot-types'
-import { BOT_ACCESS_COPY, type BotAccessCopyId } from '../../../../shared/bots/bot-access-copy'
 import {
   botAccessAdvice,
   botAccessReach,
@@ -32,14 +16,10 @@ import {
   botStartingPermission,
   type BotAccessConnector,
   type BotAccessFix,
-  type BotReachLine,
   type BotStartingPermission,
-  CONNECTOR_REACH_COPY,
-  GOOGLE_REACH_COPY,
   type GoogleReachArea
 } from '../../../../shared/bots/bot-access-reach'
-import { finalSentenceStop, joinSentences } from '../../../../shared/text/sentence-joining'
-import { botAgentLabel, botErrorMessage } from './bot-presentation'
+import { botErrorMessage } from './bot-presentation'
 import { useBotGoogleReach } from './google/google-connect-client'
 import { setBotGoogle } from './google/set-bot-google'
 import { useTurnOnBotGoogle } from './google/use-turn-on-bot-google'
@@ -47,9 +27,7 @@ import { useBotAccessPlace } from './use-bot-access-place'
 
 import { LazyNewBotDialog } from './lazy-bot-dialogs'
 import { useBotConnectorPaged } from './bot-connector-page'
-
-const copy = (t: Translate, id: BotAccessCopyId, values: Record<string, unknown> = {}): string =>
-  t(`bots.access.${id}`, BOT_ACCESS_COPY[id], values)
+import { botAccessCopy as copy, botAccessReachWords as reachWords } from './bot-access-reach-words'
 
 /** What the desktop reads to word a bot's access: its starting permission and whether Google reaches. */
 export function useBotAccessSignals(bot: Bot): {
@@ -132,65 +110,6 @@ export function BotAccessControlLine({
       {copy(t, control.id, { ...control.values, name: bot.name, ...place })}
     </p>
   )
-}
-
-function permissionWords(
-  t: Translate,
-  bot: Bot,
-  line: Extract<BotReachLine, { kind: 'permission' }>
-): { title: string; detail: string; Icon: React.ElementType } {
-  const { mode, fellBackFrom } = line.permission
-  const notes = line.notes.map((id) =>
-    copy(t, id, {
-      name: bot.name,
-      agent: botAgentLabel(bot.agent),
-      mode: fellBackFrom ? nativeChatPermissionModeLabel(fellBackFrom, t) : ''
-    })
-  )
-  if (!mode) {
-    return {
-      title: copy(t, 'reachPermissionUnknown'),
-      detail: joinSentences(notes),
-      Icon: ShieldCheck
-    }
-  }
-  const description = nativeChatPermissionModeDescription(mode, bot.agent, t)
-  return {
-    title: copy(t, 'reachPermission', { mode: nativeChatPermissionModeLabel(mode, t) }),
-    detail: joinSentences([`${description}${finalSentenceStop(description)}`, ...notes]),
-    Icon: NATIVE_CHAT_PERMISSION_MODE_ICONS[mode]
-  }
-}
-
-const CONNECTOR_ICON: Record<BotAccessConnector, React.ElementType> = {
-  linear: SquarePen,
-  slack: MessageSquare,
-  github: GitPullRequest
-}
-
-function reachWords(
-  t: Translate,
-  bot: Bot,
-  line: BotReachLine,
-  place: { computer: string }
-): { title: string; detail?: string; Icon: React.ElementType } {
-  switch (line.kind) {
-    case 'computer':
-      return {
-        title: copy(t, 'reachComputer', place),
-        detail: copy(t, 'reachComputerDetail'),
-        Icon: Laptop
-      }
-    case 'permission':
-      return permissionWords(t, bot, line)
-    case 'connector':
-      return {
-        title: copy(t, CONNECTOR_REACH_COPY[line.connector], { name: bot.name }),
-        Icon: CONNECTOR_ICON[line.connector]
-      }
-    case 'google':
-      return { title: copy(t, GOOGLE_REACH_COPY[line.area ?? 'unknown']), Icon: Mail }
-  }
 }
 
 /** What anyone who can ask the bot reaches through it, one line each. */

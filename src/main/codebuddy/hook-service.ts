@@ -1,4 +1,5 @@
 import type { ClaudeManagedHookPlan } from '../claude/hooks/claude-managed-hook-events'
+import type { ClaudeCompatibleHookSettings } from '../claude/hooks/hook-settings'
 import { ClaudeHookService } from '../claude/hook-service'
 
 export const CODEBUDDY_HOOK_EVENTS = [
@@ -20,15 +21,18 @@ export const CODEBUDDY_MANAGED_HOOK_PLAN: ClaudeManagedHookPlan = {
   statusLine: 'leave'
 }
 
+export const CODEBUDDY_HOOK_SETTINGS: ClaudeCompatibleHookSettings = {
+  configDirName: '.codebuddy',
+  scriptBaseName: 'codebuddy-hook',
+  // No `shell: 'powershell'`: CodeBuddy runs that as bare `pwsh`, absent on stock Windows (#27182).
+  usesWindowsCompatLauncher: true,
+  hookSource: 'codebuddy'
+}
+
 export const codebuddyHookService = new ClaudeHookService({
   agent: 'codebuddy',
   source: 'codebuddy',
   displayName: 'CodeBuddy',
-  settings: {
-    configDirName: '.codebuddy',
-    scriptBaseName: 'codebuddy-hook',
-    // No `shell: 'powershell'`: CodeBuddy runs that as bare `pwsh`, absent on stock Windows (#27182).
-    usesWindowsCompatLauncher: true
-  },
+  settings: CODEBUDDY_HOOK_SETTINGS,
   hookPlan: CODEBUDDY_MANAGED_HOOK_PLAN
 })

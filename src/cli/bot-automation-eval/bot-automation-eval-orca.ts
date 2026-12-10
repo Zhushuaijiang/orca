@@ -33,6 +33,7 @@ import {
 } from '../bot-orchestration-eval/bot-orchestration-eval-work'
 import {
   CONNECTOR_OFFER_SOURCES,
+  dingtalkOfferReply,
   googleOfferReply,
   connectorOfferReply,
   type ConnectorOfferSource
@@ -204,18 +205,20 @@ function serve(method: string, params: Record<string, unknown>): unknown {
     case 'bots.connector.offer': {
       const bot = state.bots[0]!
       const source = parseConnectorOfferSource(params.source)
-      // The stand-in bot has no Google and its computer no Google app.
+      // The stand-in bot has no Google or DingTalk configured.
       const answer: ReturnType<typeof connectorOfferReply> =
         source === 'google'
           ? googleOfferReply(
               googleBotConnectState({ allowed: false, client: null, accounts: [] }),
               { headless: false, botName: bot.name }
             )
-          : connectorOfferReply(
-              bot,
-              source,
-              typeof params.workspace === 'string' ? params.workspace : undefined
-            )
+          : source === 'dingtalk'
+            ? dingtalkOfferReply(bot, { headless: false })
+            : connectorOfferReply(
+                bot,
+                source,
+                typeof params.workspace === 'string' ? params.workspace : undefined
+              )
       // As the host answers: the card's kind is not part of the reply.
       const { addAccess: _addAccess, ...reply } = answer
       // Only a card shown is an effect worth grading.

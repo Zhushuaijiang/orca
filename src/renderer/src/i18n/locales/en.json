@@ -1933,7 +1933,10 @@
       "soulStats": "{{lines}} lines · {{words}} words",
       "soulDoubleClickHint": "Double-click to edit",
       "soulEmpty": "No instructions yet. Double-click or select Edit to write.",
-      "teamDisabled": "Bots are turned off by your team."
+      "teamDisabled": "Bots are turned off by your team.",
+      "noDingTalkBots": "No bots on DingTalk yet",
+      "dingTalkConnectedOne": "1 bot · {{appName}}",
+      "dingTalkConnectedMany": "{{count}} bots"
     },
     "windowMaterial": {
       "description": "What shows behind translucent terminals. Requires restart.",
@@ -3779,7 +3782,9 @@
         "automationsTitle": "Automations",
         "automationsDescription": "Schedule agent work and choose whether Automations appears in the sidebar.",
         "shareSkillsTitle": "Share Skills",
-        "shareSkillsDescription": "Share your skills with an unlisted link. Anyone who has it can install them."
+        "shareSkillsDescription": "Share your skills with an unlisted link. Anyone who has it can install them.",
+        "dfhisEnvironmentDescription": "Check GitLab, Yunxiao MCP, HIS MCP, local HIS paths, and the DFHIS workflow pack before team workflows start.",
+        "dfhisEnvironmentTitle": "DFHIS Setup"
       },
       "useAppMenuPaste": {
         "pasteTooLarge": "Paste is too large."
@@ -4112,7 +4117,9 @@
         "approvalsRemainingOfRequired_one": "{{count}} approval remaining of {{required}} required",
         "approvalsRemainingOfRequired_other": "{{count}} approvals remaining of {{required}} required",
         "approvalsRemaining_one": "{{count}} approval remaining",
-        "approvalsRemaining_other": "{{count}} approvals remaining"
+        "approvalsRemaining_other": "{{count}} approvals remaining",
+        "openFilesDialog": "Open file viewer",
+        "filesUnavailable": "Couldn't load changed files."
       },
       "JiraIssueWorkspace": {
         "b0b92666c9": "Comment",
@@ -4888,7 +4895,124 @@
           "linearViewNotFound": "Saved Linear view was not found.",
           "linearViewRestoreFailed": "Failed to restore saved Linear view."
         },
-        "shownCount_one": "{{count}} shown"
+        "shownCount_one": "{{count}} shown",
+        "4f6c2a9b1d": "Hide {{value0}}",
+        "b7b01ed849": "Loading…",
+        "yunxiaoTodoPoolRunning": "Running",
+        "c5769a85fd": "Code workspace",
+        "yunxiaoConfigureAutomation": "Configure",
+        "yunxiaoContractOwnerDevelopment": "Development",
+        "a4498dc284": "Filing GitLab issue in",
+        "yunxiaoTodoPoolAutomationName": "Yunxiao todo pool",
+        "f14f60f39e": "Opened GitLab issue #{{value0}}",
+        "viewGitLabMRFiles": "View files",
+        "yunxiaoRemoveFromTodoPool": "Remove from pool",
+        "yunxiaoTodoPoolWorkspaceCreated": "Workspace",
+        "e8b1e0a2c1": "Refresh",
+        "yunxiaoMarkWorkspaceCreated": "Mark workspace",
+        "yunxiaoTodoPoolAutomationNoTarget": "Choose a workspace before configuring the Yunxiao todo pool automation.",
+        "yunxiaoWorkItemsView": "Work items",
+        "yunxiaoFieldCustomer": "Customer",
+        "yunxiaoStartWorkspaceFrom": "Start workspace from {{value0}}",
+        "yunxiaoFieldOptionEmpty": "No matches",
+        "7dd5845268": "Used for code changes after creation",
+        "c8604b1bf2": "New GitLab issue",
+        "yunxiaoSelectedStatuses": "{{value0}} statuses",
+        "yunxiaoAddSelected": "Add selected",
+        "yunxiaoTodoPoolAdded": "Added to todo pool.",
+        "yunxiaoOpen": "Open in Yunxiao",
+        "72c283c5e8": "Archive and dispatch to the Yunxiao requirement skill after creation",
+        "yunxiaoArchive": "Archive requirement",
+        "yunxiaoTodoPoolReadyToBuild": "Ready to build",
+        "fc0d8a1fa4": "to submit.",
+        "yunxiaoTodoPoolOrderInput": "Todo pool order",
+        "yunxiaoMarkNeedsClarification": "Mark needs clarification",
+        "yunxiaoTodoPoolEmptyTitle": "No todo pool items",
+        "yunxiaoLoadedCount": "{{value0}} loaded",
+        "yunxiaoOpenPoolStatuses": "Open pool states",
+        "yunxiaoAnswerDecision": "Answer decision",
+        "yunxiaoTodoPoolNeedsClarification": "Needs clarification",
+        "yunxiaoAssignedToMe": "Assigned to me",
+        "yunxiaoTodoPoolEmptyDescription": "Add Yunxiao work items from the list.",
+        "gitLabMrFilterOpen": "Open",
+        "yunxiaoFieldSystem": "System",
+        "yunxiaoCustomer": "Customer",
+        "yunxiaoRunNextAutomation": "Run next",
+        "yunxiaoSource": "Yunxiao",
+        "yunxiaoContractOwnerAgent": "Agent",
+        "yunxiaoBugs": "Bugs",
+        "yunxiaoMarkFailed": "Mark failed",
+        "yunxiaoDefaultStatuses": "Default: {{value0}}",
+        "yunxiaoSprint": "Sprint",
+        "yunxiaoMarkQueued": "Mark queued",
+        "yunxiaoDragTodoPoolItem": "Drag to reorder",
+        "e65804f357": "Create and link a Yunxiao requirement",
+        "yunxiaoSearch": "Search Yunxiao",
+        "yunxiaoSelectPage": "Select page",
+        "codeMergeSource": "Code merge",
+        "yunxiaoContractNext": "Next: {{value0}} · Owner: {{value1}}",
+        "yunxiaoFieldOptionSearch": "Search options",
+        "yunxiaoMarkReadyToBuild": "Mark ready to build",
+        "yunxiaoEmptyDescription": "Adjust filters or refresh the Yunxiao source.",
+        "yunxiaoShownCount": "{{value0}} shown",
+        "yunxiaoTodoPoolView": "Todo pool",
+        "c57bf5f830": "Submits through official Yunxiao MCP. After creation, Orca can archive it and dispatch it to the Yunxiao requirement skill.",
+        "yunxiaoAllStatuses": "All statuses",
+        "yunxiaoContractOwnerExternal": "External",
+        "gitLabMrFilterClosed": "Closed",
+        "1d4de0491e": "Target",
+        "yunxiaoTodoPoolDispatched": "Dispatched",
+        "yunxiaoContractNeedsDecision": "Needs decision: {{value0}} · Owner: {{value1}}",
+        "yunxiaoContractOwnerProduct": "Product",
+        "yunxiaoMarkDone": "Mark done",
+        "yunxiaoContractAnswerNext": "Answer {{value0}}.",
+        "yunxiaoTodoPoolArchived": "Archived",
+        "yunxiaoEmptyTitle": "No Yunxiao work items",
+        "yunxiaoMarkArchived": "Mark archived",
+        "yunxiaoParticipants": "Participants",
+        "yunxiaoAddToTodoPool": "Add to todo pool",
+        "yunxiaoContractOwnerQa": "QA",
+        "yunxiaoMarkDispatched": "Mark dispatched",
+        "yunxiaoParticipating": "Participating",
+        "yunxiaoSelectedPoolStatuses": "{{value0}} states",
+        "c4e4b59344": ", code changes in",
+        "633c9bd347": "Created {{value0}}",
+        "yunxiaoDecisionNoOptions": "No answer options were generated for this blocking question.",
+        "yunxiaoSelectWorkItem": "Select {{value0}}",
+        "56851d859e": "Create requirement",
+        "f1a03a62c3": "Archived and dispatched to the Yunxiao requirement skill.",
+        "yunxiaoArchiveStarted": "Yunxiao archive started.",
+        "357ed17b2b": "Created the GitLab issue, but failed to create the linked Yunxiao requirement.",
+        "ae3894e891": "Failed to create Yunxiao requirement.",
+        "yunxiaoAllSprints": "All sprints",
+        "yunxiaoFieldBusinessPriority": "Business priority",
+        "yunxiaoPoolState": "Pool state",
+        "yunxiaoRequirements": "Requirements",
+        "yunxiaoTodoPoolQueued": "Queued",
+        "14cb2e282f": "Yunxiao requirement",
+        "yunxiaoTasks": "Tasks",
+        "2fc21cc61c": "New {{value0}} issue",
+        "yunxiaoMarkRunning": "Mark running",
+        "yunxiaoMarkDismissed": "Mark dismissed",
+        "yunxiaoNewRequirement": "New requirement",
+        "d2f9f4a4de": "Linked Yunxiao requirement {{value0}}.",
+        "yunxiaoFieldPriority": "Priority",
+        "yunxiaoContractLocalUser": "Local user",
+        "3b86ec0b27": "GitLab issue",
+        "c7759fab5d": "GitHub issue",
+        "yunxiaoContractRunNext": "Run the Yunxiao todo pool automation.",
+        "yunxiaoTodoPoolFailed": "Failed",
+        "yunxiaoTodoPoolDone": "Done",
+        "yunxiaoTodoPoolUpdateMissing": "Todo pool item was not found.",
+        "gitLabMrFilterMerged": "Merged",
+        "yunxiaoPoolOrder": "Order",
+        "yunxiaoTodoPoolAutomationRunStarted": "Yunxiao todo pool automation run started.",
+        "yunxiaoTodoPoolDismissed": "Dismissed",
+        "yunxiaoPageSummary": "Page {{value0}}",
+        "f6a4d3f9bc": "More actions",
+        "b87e7c39ef": "Created the Yunxiao requirement, but failed to link it back to GitLab.",
+        "7c80f6a313": "New Yunxiao requirement",
+        "yunxiaoTodoPoolAutomationConfigured": "Yunxiao todo pool automation configured. Use Run next to start the next item."
       },
       "Terminal": {
         "73768427cf": "Close",
@@ -4978,7 +5102,9 @@
           "statusDownloaded": "Update ready to install",
           "statusError": "Update error"
         },
-        "2d6c3703a9": "Your terminal sessions and most chats won't be interrupted during the update."
+        "2d6c3703a9": "Your terminal sessions and most chats won't be interrupted during the update.",
+        "dfhisInstallReady": "Orca v{{value0}} is downloaded and ready to install.",
+        "dfhisInstallAction": "Install Update"
       },
       "WorktreeJumpPalette": {
         "ac037cfac2": "Move",
@@ -8055,7 +8181,9 @@
           "fee535205b": "Tasks",
           "d599269755": "Hide from sidebar",
           "artifacts": "Artifacts",
-          "skills": "Skills"
+          "skills": "Skills",
+          "yunxiaoTasks": "Open Yunxiao tasks",
+          "codeMergeTasks": "Open code merge tasks"
         },
         "SidebarRepositoryFilterSection": {
           "d3a9c4cea1": "Clear",
@@ -8329,7 +8457,10 @@
           "projectGroupSubmenu": "Project Group",
           "muteNotifications": "Mute Notifications",
           "unmuteNotifications": "Unmute Notifications",
-          "copyAutoNameError": "Auto-Name Error"
+          "copyAutoNameError": "Auto-Name Error",
+          "agentSessionRestored": "{{value0}} session restored",
+          "sessionRestoreFailed": "Could not restore the agent session.",
+          "restoreSession": "Restore Session"
         },
         "WorktreeList": {
           "7a8b9c0d1e": "Update required",
@@ -9442,7 +9573,9 @@
           "codexSessionSourceInfo": "About importing Codex conversations",
           "codexSessionSourceTooltip": "While history is shared across accounts, Orca copies this Codex home's conversations into ~/.codex so /resume lists them. Turns added in this folder after a conversation is copied don't reach the copy.",
           "noAgentsDetected": "No agents detected. If one is installed, the probe may have timed out.",
-          "9f30095d49": "Agent permissions"
+          "9f30095d49": "Agent permissions",
+          "yunxiaoRequirementPromptGateDescription": "粘贴/发送含 DFHIS 或云效需求链接的提示词时，自动追加受控需求流程指令。关闭则只发送原始内容。",
+          "yunxiaoRequirementPromptGateTitle": "需求流程提示词注入"
         },
         "AppIconSelector": {
           "d5a112dc9b": "Next icon",
@@ -10809,7 +10942,9 @@
           "742ca66ea6": "Privacy & telemetry",
           "c2bb9fc528": "Floating workspace",
           "f1fddf7764": "Input & editing",
-          "d60b7f0e58": "Quick commands"
+          "d60b7f0e58": "Quick commands",
+          "dfhisEnvironmentTitle": "DFHIS Setup",
+          "dfhisEnvironmentDescription": "Check GitLab access, Yunxiao MCP, HIS MCP, local HIS paths, and the DFHIS workflow pack before team workflows start."
         },
         "SettingsFormControls": {
           "42a4d15a30": "No matching fonts.",
@@ -11048,7 +11183,11 @@
           "integrationsLink": "Integrations",
           "skillHint": ". After Linear is connected, usage examples stay under Settings → Linear.",
           "incompleteBannerBodyWithLinear": "Hide providers you do not use, or expand a card and finish its steps. For Linear: API access, the agent skill, and Show in Tasks.",
-          "30255b39dc": "Task providers"
+          "30255b39dc": "Task providers",
+          "yunxiao": "Yunxiao",
+          "codeMergeDescription": "Show the HIS release code merge workspace in the Tasks source picker.",
+          "yunxiaoDescription": "Show Yunxiao requirements in the Tasks source picker and sidebar shortcuts.",
+          "codeMerge": "Code merge"
         },
         "TerminalAppearanceSection": {
           "a14a427ae4": "Thickness of the pane divider line.",
@@ -12848,7 +12987,13 @@
             "apiKey": "api key",
             "skill": "skill",
             "connect": "connect",
-            "12d2fdff3c": "Task providers"
+            "12d2fdff3c": "Task providers",
+            "yunxiao": "yunxiao",
+            "releaseMerge": "release merge",
+            "aliyun": "aliyun",
+            "dfhis": "dfhis",
+            "hisMerge": "his merge",
+            "codeMerge": "code merge"
           }
         },
         "terminal": {
@@ -15485,6 +15630,120 @@
           "cancel": "Cancel",
           "confirm": "Remove",
           "unknownHost": "Unknown host"
+        },
+        "DfHisEnvironmentPane": {
+          "gitlabTokenPlaceholder": "glpat-...",
+          "installFailed": "DFHIS setup repair failed.",
+          "checkAll": "Check all",
+          "searchKeywordPrerequisites": "prerequisites",
+          "searchKeywordHis": "his",
+          "magicApiVersionPlaceholder": "2.2.2 / magic-script 1.9.0",
+          "searchTitle": "DFHIS setup",
+          "magicApiPasswordPlaceholder": "MAGIC_PASSWORD",
+          "gitlabHost": "GitLab host",
+          "searchKeywordMcp": "mcp",
+          "loading": "Checking prerequisites...",
+          "magicApiVersion": "Verified MagicAPI version",
+          "searchKeywordGitLab": "gitlab",
+          "yunxiaoTokenPlaceholder": "YUNXIAO_ACCESS_TOKEN",
+          "statusReady": "Ready",
+          "magicApiBaseUrl": "MagicAPI publish URL",
+          "copyCommand": "Copy command",
+          "hisToken": "HIS MCP token",
+          "searchKeywordDfHis": "dfhis",
+          "commandCopied": "Command copied",
+          "autoFixable": "Auto-fixable",
+          "hisMcpUrl": "HIS MCP URL",
+          "statusNeedsAttention": "Needs attention",
+          "magicApiSkillPackUrl": "MagicAPI skill pack URL",
+          "installRepair": "Install / repair",
+          "gitlabToken": "GitLab access token",
+          "magicApiEnvironmentsPlaceholder": "one per line: site name = http://host:port/magic/web",
+          "description": "Run a local readiness check before teammates use GitLab, Yunxiao, HIS, local code, and DFHIS requirement workflows in Orca.",
+          "magicApiPassword": "MagicAPI password",
+          "magicApiSkillPackUrlPlaceholder": "https://.../magic-api-skill-pack.json",
+          "summary": "{{value0}} of {{value1}} prerequisites ready",
+          "checkFailed": "DFHIS setup check failed.",
+          "searchKeywordYgt": "ygt",
+          "statusNeedsLogin": "Needs login",
+          "searchKeywordGlab": "glab",
+          "magicApiBaseUrlPlaceholder": "http://192.168.1.152:9059/magic/web",
+          "magicApiEnvironments": "MagicAPI sites",
+          "searchKeywordYunxiao": "yunxiao",
+          "yunxiaoToken": "Yunxiao access token",
+          "magicApiUsername": "MagicAPI username",
+          "gitlabHostPlaceholder": "gitlab.df-mic.com",
+          "searchKeywordMagicApi": "magicapi",
+          "searchDescription": "Check GitLab access, Yunxiao MCP, HIS MCP, local HIS paths, and the DFHIS workflow pack.",
+          "magicApiUsernamePlaceholder": "admin",
+          "statusMissing": "Missing",
+          "magicApiSectionTitle": "MagicAPI publishing",
+          "hisTokenPlaceholder": "HIS_MCP_TOKEN",
+          "configStorageNote": "Tokens and Yunxiao fallback paths are saved only on this machine under Orca user data.",
+          "statusNeedsRepair": "Needs repair",
+          "yunxiaoMcpUrl": "Yunxiao MCP URL"
+        },
+        "DfHisAiConfigDialog": {
+          "visionApiKey": "Vision API key (optional)",
+          "title": "AI model settings",
+          "relayApiKey": "Relay exec model API key (optional)",
+          "relayModel": "Relay exec model (kimi alias)",
+          "save": "Save",
+          "cancel": "Cancel",
+          "visionKeyKeepHint": "•••••• (leave empty to keep current)",
+          "relayKeyKeepHint": "•••••• (leave empty to keep current)",
+          "skillPackUrl": "DFHIS skill pack URL",
+          "description": "Model aliases and API keys for relay exec, vision, and DFHIS skill pack distribution.",
+          "button": "AI model settings"
+        },
+        "skill-review-setting-copy": {
+          "92892a51e6": "skill",
+          "fefaef908d": "session",
+          "f86a4e229d": "lesson",
+          "79e42a4d16": "review",
+          "86cb0bd866": "When an agent session ends, Orca runs a sandboxed background review that writes reusable lessons into the shared skill library and long-term memory. It follows the session agent and reverts anything outside the skill and memory directories.",
+          "be772d6d7f": "memory",
+          "35f3db57a2": "distill",
+          "c7d86b9e8e": "Auto-distill skills after agent sessions"
+        },
+        "DfHisSmtpConfigDialog": {
+          "button": "SMTP email settings",
+          "cc": "CC recipients (comma-separated)",
+          "description": "Used by the requirement quality audit skill to send notification emails. Saved to the same dfhis-environment.json.",
+          "passwordKeepHint": "•••••• (leave empty to keep current)",
+          "host": "SMTP host",
+          "port": "Port",
+          "cancel": "Cancel",
+          "password": "SMTP password",
+          "user": "SMTP user (from email)",
+          "fromName": "From name",
+          "save": "Save",
+          "title": "SMTP email settings"
+        },
+        "DfHisPathsConfigDialog": {
+          "ygtWorkspaceRoot": "YGT workspace root",
+          "workflowCatalog": "HIS workflow service catalog",
+          "description": "Local workspace paths for HIS code, workflow catalog, and Yunxiao archive output.",
+          "cancel": "Cancel",
+          "button": "Path settings",
+          "projectCodeGraph": "Multi-project code graph",
+          "save": "Save",
+          "projectKnowledgeIndex": "Multi-project knowledge index",
+          "projectIndexManifest": "Multi-project index manifest",
+          "codeRoot": "Default code root",
+          "factCards": "HIS fact cards",
+          "archiveWorkspace": "Yunxiao archive workspace",
+          "factIndex": "HIS fact index",
+          "title": "Path settings"
+        },
+        "DfHisWorkflowGateDialog": {
+          "rcE2eGate": "Run RC acceptance flow (merge to RC → Jenkins 152 → Docker e2e → upload evidence)",
+          "button": "Requirement delivery workflow",
+          "cancel": "Cancel",
+          "description": "Gates for HIS requirement delivery. Saved as hisWorkflow in dfhis-environment.json.",
+          "save": "Save",
+          "title": "Requirement delivery workflow",
+          "rcE2eGateHint": "When on, delivery must merge to the latest RC branch, compile on Jenkins 152, run the Docker sandbox e2e, and upload screenshots/videos to Yunxiao attachments."
         }
       },
       "right": {
@@ -16762,7 +17021,9 @@
             "resumeInNewCliHostTooOld": "Update Orca on the host that runs this chat to resume it in a new CLI.",
             "folderWorkspaceUnavailable": "Folder workspace is no longer available.",
             "transcriptsSkippedCount_one": "{{count}} transcript skipped",
-            "transcriptsSkippedCount_other": "{{count}} transcripts skipped"
+            "transcriptsSkippedCount_other": "{{count}} transcripts skipped",
+            "oversizedRecordSessions": "{{count}} sessions had oversized transcript records skipped (kept to the first 10 MiB)",
+            "moreNotices": "…and {{count}} more notices"
           },
           "AiVaultPanelControls": {
             "scanningSessions": "Scanning sessions",
@@ -16787,7 +17048,9 @@
             "currentProjectLower": "current project",
             "project": "Project",
             "hostScopeAriaLabel": "Session History host: {{value0}}",
-            "host": "Host"
+            "host": "Host",
+            "yunxiaoSessionsLower": "yunxiao sessions",
+            "yunxiaoScope": "Yunxiao"
           },
           "AiVaultSessionDetails": {
             "latestTurns": "Latest turns",
@@ -16829,7 +17092,14 @@
             "queuedMessageCount_one": "{{count}} queued message",
             "queuedMessageCount_other": "{{count}} queued messages",
             "subagentTranscriptCount_one": "{{count}} subagent transcript",
-            "subagentTranscriptCount_other": "{{count}} subagent transcripts"
+            "subagentTranscriptCount_other": "{{count}} subagent transcripts",
+            "tokenTotal": "Total",
+            "tokenOutput": "Output",
+            "tokenInput": "Input",
+            "tokenCacheRead": "Cache read",
+            "tokenCacheWrite": "Cache write",
+            "tokenReasoning": "Reasoning",
+            "tokenUsage": "Token usage"
           },
           "AiVaultSessionRow": {
             "noPreviewAvailable": "No conversation preview available",
@@ -21294,6 +21564,20 @@
         "orgSwitchDescription": "Your active organization is not approved for this device. Switch to an approved organization to continue.",
         "switchToNamedOrg": "Switch to {{org}}",
         "switchOrg": "Switch organization"
+      },
+      "GitLabMRFilesDialog": {
+        "from": "from",
+        "diffUnavailable": "Diff content unavailable.",
+        "filesUnavailable": "Couldn't load changed files.",
+        "exitFullScreen": "Exit full screen",
+        "notFound": "MR not found.",
+        "renamed": "renamed",
+        "filesCount": "{{value0}} files",
+        "fullScreen": "Full screen",
+        "refresh": "Refresh",
+        "noFiles": "No changed files.",
+        "openGitLab": "Open in GitLab",
+        "description": "Review changed files for this GitLab merge request."
       }
     },
     "i18n": {
@@ -28706,7 +28990,8 @@
       "emptyNote": "Let people reach {{name}} in Slack, GitHub and Linear, and let it work in your Google and other apps.",
       "add": "Add",
       "needYou_one": "{{count}} needs you",
-      "needYou_other": "{{count}} need you"
+      "needYou_other": "{{count}} need you",
+      "dingtalk": "Chat with the bot directly from DingTalk groups and direct messages via local Stream mode."
     },
     "files": {
       "tab": "Files"
@@ -29124,7 +29409,8 @@
       "thisServer": "this server",
       "there": "there",
       "executionComputer": "the computer this agent runs on",
-      "yourComputer": "your computer"
+      "yourComputer": "your computer",
+      "reachDingTalk": "Post in DingTalk as {{name}}"
     },
     "accessRequest": {
       "toast": "{{person}} asked for access to {{name}}",
@@ -30650,7 +30936,8 @@
         "todoist": "Add, sort and complete tasks",
         "zapier": "Run actions in the apps you set up in Zapier",
         "granola": "Search meeting notes and transcripts",
-        "intercom": "Search conversations, contacts and articles"
+        "intercom": "Search conversations, contacts and articles",
+        "dingtalk": "Direct Stream messages and @mentions"
       },
       "mcp": {
         "adding": "Adding {{app}}…",
@@ -30969,7 +31256,8 @@
       "open": "Open",
       "actions": "Chat actions",
       "needsYouCount": "{{count}} needs you",
-      "hideOlder": "Hide older"
+      "hideOlder": "Hide older",
+      "kindDingtalk": "DingTalk chat"
     },
     "cloudSignIn": {
       "automationScheduledOnly": "Runs on its schedule only: its events are paused while signed out of Orca",
@@ -31525,7 +31813,98 @@
         "couldNotSignIn": "Couldn’t sign in. Try again."
       }
     },
-    "offline": "Offline"
+    "offline": "Offline",
+    "dingtalk": {
+      "name": "DingTalk",
+      "card": {
+        "removeTitle": "Remove DingTalk from {{name}}?",
+        "removeDescription": "This disconnects the local Stream client and deletes the saved Client Secret from this computer. The app in DingTalk Open Platform is not deleted.",
+        "removeConfirm": "Remove",
+        "retry": "Try again",
+        "updateCredentials": "Update credentials",
+        "connect": "Connect",
+        "howToAsk": "Mention <code>@{{name}}</code> in a DingTalk group, or send it a direct message.",
+        "editConfig": "Edit settings",
+        "ownerSetToast": "Set {{person}} as DingTalk owner.",
+        "memberApprovedToast": "Allowed {{person}} to ask {{name}}.",
+        "fileAclWarning": "OS Keychain encryption is unavailable on this host. Client Secret is stored with owner-only file permissions instead.",
+        "disconnect": "Disconnect",
+        "recentUnauthorizedHeading": "Recent unauthorized senders",
+        "recentUnauthorizedNote": "These DingTalk users messaged the bot and were silently ignored. Approve trusted people in one click.",
+        "setAsOwner": "Set as owner",
+        "allowSender": "Allow",
+        "groupAllowlistHeading": "Allowed groups",
+        "groupAllowlistConfiguredCount": "Restricted to {{count}} configured group IDs. Edit settings to change them.",
+        "noKnownGroups": "No DingTalk groups recorded yet. @mention the bot in a group and it will appear here for allowlist filtering.",
+        "allGroupsAllowed": "Currently responding in all groups where @mentioned. Check specific groups to restrict access.",
+        "onlyCheckedGroups": "Only responding in checked groups below.",
+        "subtitle": "{{appName}} · Client ID: {{clientId}} · Local Stream"
+      },
+      "setup": {
+        "anyMemberConfirmTitle": "Allow anyone in your DingTalk organization?",
+        "anyMemberConfirmDescription": "Any colleague in your DingTalk organization will be able to ask {{name}} to run tools, read files, and execute commands on this computer. Keep \"Authorized members only\" unless you explicitly trust the entire organization.",
+        "anyMemberConfirmAction": "Enable for entire organization",
+        "savedToast": "DingTalk Stream connector saved and connecting.",
+        "editTitle": "Edit DingTalk connection",
+        "title": "Connect DingTalk (Stream Mode)",
+        "subtitle": "Connects directly from this computer to DingTalk Stream. No Orca Cloud sign-in or public callback URL required.",
+        "guideTitle": "3-step DingTalk Open Platform setup",
+        "guideStep1": "Open DingTalk Open Platform → Enterprise Internal App → Create App & add Robot capability.",
+        "guideStep2": "In Robot settings, choose Stream Mode for message receiving and publish the app version.",
+        "guideStep3": "Copy Client ID (AppKey) and Client Secret (AppSecret) from Credentials & Basic Info below.",
+        "appNameLabel": "App / Robot name",
+        "clientIdLabel": "Client ID (AppKey)",
+        "clientSecretLabel": "Client Secret (AppSecret)",
+        "keepSavedSecretPlaceholder": "Leave blank to keep saved Client Secret",
+        "clientSecretPlaceholder": "Paste Client Secret",
+        "hideSecret": "Hide Client Secret",
+        "showSecret": "Show Client Secret",
+        "accessPolicyLabel": "Access policy",
+        "policyAllowlistTitle": "Authorized members only",
+        "policyAllowlistDesc": "Recommended. Strangers are silently ignored.",
+        "policyAnyMemberTitle": "Anyone in organization",
+        "policyAnyMemberDesc": "High risk: any org colleague can invoke local tools.",
+        "ownerStaffIdLabel": "Owner staffId (optional)",
+        "ownerStaffIdPlaceholder": "e.g. 0123456789",
+        "ownerStaffIdHint": "Not sure? Leave blank, message the bot once in DingTalk after connecting, and click \"Set as owner\" on the card.",
+        "groupAllowlistLabel": "Allowed group IDs (optional, one per line)",
+        "groupAllowlistPlaceholder": "Leave empty to respond in any group where @mentioned",
+        "testButton": "Test connection",
+        "saveButton": "Save & connect",
+        "clientIdPlaceholder": "dingxxxxxxxxxxxxxxxx"
+      },
+      "test": {
+        "success": "Connection verified: DingTalk Stream gateway and access token succeeded.",
+        "errorAuthFailed": "Authentication failed. Verify that Client ID (AppKey) and Client Secret (AppSecret) match your DingTalk enterprise internal app.",
+        "errorStreamNotEnabled": "Stream mode is not enabled on this DingTalk robot. Enable Stream mode under Robot settings in the DingTalk Open Platform.",
+        "errorNetwork": "Could not reach DingTalk OpenAPI. Check your network or proxy settings and try again.",
+        "errorCredentialMissing": "No saved Client Secret found for this bot. Enter the Client Secret to test.",
+        "errorInvalidInput": "Invalid credentials."
+      },
+      "status": {
+        "connecting": "Connecting…",
+        "unavailable": "Unavailable",
+        "connected": "Connected",
+        "reconnecting": "Reconnecting…",
+        "authFailed": "Auth failed",
+        "error": "Connection error",
+        "disconnected": "Disconnected"
+      },
+      "whoCanAsk": {
+        "searchPlaceholder": "Enter staffId or \"staffId Name\"",
+        "peopleHeading": "DingTalk members",
+        "noMatchTitle": "No matching member for “{{query}}”",
+        "noMatchDetail": "Type a DingTalk staffId (optionally followed by a name) to add them directly.",
+        "idleTitle": "Add by DingTalk staffId",
+        "idleDetail": "Type a staffId or \"staffId Name\" (for example: 012345 Alice), or approve recent senders on the card.",
+        "outsidersAnyMember": "Anyone in your DingTalk organization can message this bot.",
+        "outsidersAllowlist": "Unauthorized DingTalk users are silently ignored and recorded below for one-click approval.",
+        "notYet": "Connect DingTalk first to manage authorized members."
+      },
+      "offer": {
+        "connectedDetail": "Connected via local DingTalk Stream (no Orca Cloud sign-in needed)."
+      }
+    }
   },
   "plugins": {
     "blockedByTeam": "Blocked by your team.",
@@ -31571,6 +31950,9 @@
       "t0f9f5503": "GitHub's own VS Code themes: Light Default, Dark Default, Dark Dimmed and the high-contrast variants.",
       "t0b4f7e19": "Unofficial ports of VS Code's default color themes: Dark Modern, Light Modern, Dark+ and Light+.",
       "tc86eed7d": "A reviewed starter lifecycle for disposable Multipass workspaces."
+    },
+    "framePickFiles": {
+      "title": "Choose Files"
     }
   },
   "checks": {
@@ -32010,5 +32392,127 @@
       "earlierSuffix": "(earlier note)",
       "fromSuffix": "(note from {{clock}})"
     }
+  },
+  "requirementDeepening": {
+    "batchWritePartial": "Wrote {{value0}}, failed {{value1}}",
+    "batchWritten": "Written",
+    "retry": "Deepen again",
+    "batchFailed": "Failed",
+    "noAgent": "Choose an enabled auxiliary agent in settings first.",
+    "cancel": "Cancel",
+    "delta": "Expert delta",
+    "rewrite": "Rewritten prompt (editable)",
+    "splitToPool": "Split into todo pool",
+    "batchSkipped": "Skipped",
+    "batchLoading": "Deepening",
+    "missingRewrite": "The model returned no rewrite. Switch the auxiliary model and retry.",
+    "batchOverLimit": "At most {{value0}} work items per batch; {{value1}} selected. Reduce the selection and retry.",
+    "gaps": "Needs evidence",
+    "batchWriteAll": "Write all to Yunxiao",
+    "method": "Methods and tools",
+    "growth": "Length {{value0}}% (cap {{value1}}%)",
+    "splitDone": "Wrote {{value0}} execution packages to the todo pool (ordered 数据变更 → 后端 → 前端 → 测试).",
+    "dropped": "Dropped",
+    "sources": "Primary sources",
+    "packages": "Work packages (deterministic split by module tag)",
+    "title": "Requirement deepening",
+    "description": "Rewrite the requirement into a deeper, not bigger, execution prompt: four analysis sections, the rewrite, what was dropped, and what still needs evidence. Nothing is adopted until you confirm.",
+    "noWorkspace": "Deepening needs an open workspace to reach the auxiliary model.",
+    "writeBackDone": "Yunxiao description updated",
+    "untaggedWarning": "{{value0}} acceptance criteria lack a module tag, so the split is unavailable: add tags and split again, or keep the monolithic flow.",
+    "trigger": "Deepen requirement",
+    "batchDescription": "Reads each Yunxiao description, deepens it, and writes back after you confirm. Writing back replaces the description and keeps the original at the end.",
+    "batchWriteDone": "Wrote {{value0}} work items",
+    "batchPending": "Pending",
+    "batchReady": "Ready to write",
+    "oracle": "Independent judge",
+    "running": "Deepening…",
+    "emptyBody": "Write the requirement body first.",
+    "batchClose": "Close",
+    "batchTitle": "Deepen requirements in batch",
+    "accept": "Adopt",
+    "noDescription": "This work item has no description to deepen.",
+    "writeBackNotice": "Adopting overwrites the Yunxiao work item description; the pre-deepening text stays at the end of it.",
+    "menuItem": "Deepen requirement",
+    "batchSummary": "{{value0}} ready · {{value1}} written · {{value2}} skipped · {{value3}} failed · average length {{value4}}% · {{value5}} with evidence gaps",
+    "writeBack": "Write to Yunxiao",
+    "batchAction": "Deepen selected"
+  },
+  "auxiliary": {
+    "usedFallback": "Used the original task model",
+    "description": "Choose an agent and model for each task.",
+    "default": "Default auxiliary model",
+    "try": "Try an auxiliary task",
+    "saving": "Saving…",
+    "all": "All agents",
+    "automatic": {
+      "loading": "Loading…",
+      "standard": "Standard tasks",
+      "historyDescription": "Recent decisions for the active workspace. Worker progress and results remain in Orca orchestration.",
+      "standardDescription": "Routine implementation, tests and code review.",
+      "description": "The primary agent classifies your request and delegates using these difficulty routes. Uncertain tasks stay with the primary agent. File changes use supervised workers.",
+      "primary": "Primary agent",
+      "keepComplex": "Keep complex tasks in the primary agent",
+      "preview": "Preview automatic routing",
+      "classifying": "Classifying…",
+      "history": "Automatic routing history",
+      "textAnswer": "Auxiliary answer",
+      "complex": "Complex tasks",
+      "unknownHost": "The workspace execution host is unknown.",
+      "disabled": "Save and enable automatic task routing before previewing.",
+      "complexDescription": "Architecture, migrations, cross-module debugging and ambiguous requirements.",
+      "previewRun": "Inspect routing",
+      "enabled": "Automatically route coding tasks",
+      "classifier": "The Task classification auxiliary model makes the routing decision. Configure a fast model for that task. Changes here apply to all primary agents.",
+      "simpleDescription": "Wording, extraction, formatting and small mechanical changes.",
+      "previewDescription": "Uses saved settings and the active workspace to show the task, difficulty, selected model and reason.",
+      "worker": "Supervised worker",
+      "simple": "Simple tasks",
+      "refresh": "Refresh"
+    },
+    "image": "Image path on the execution host",
+    "model": "Model",
+    "resetAll": "Reset all tasks",
+    "tasks": {
+      "architecture": {
+        "title": "Architecture",
+        "description": "Analyze design choices using the supplied context."
+      },
+      "implementation": {
+        "title": "Implementation",
+        "description": "Implement scoped changes through a supervised worker."
+      },
+      "testing": {
+        "title": "Testing",
+        "description": "Write and run tests through a supervised worker."
+      },
+      "research": {
+        "title": "Research",
+        "description": "Analyze supplied evidence and identify missing information."
+      }
+    },
+    "task": "Task",
+    "customModel": "Exact model ID (optional)",
+    "explanation": "Assign an agent and model to each task. Repository overrides take priority. Model selections apply to the current execution host.",
+    "running": "Running…",
+    "reset": "Reset",
+    "fallback": "Retry with the original task model if generation fails",
+    "run": "Run task",
+    "prompt": "Task input",
+    "tryDescription": "Uses the current configuration and the active workspace. This calls your agent and may consume provider credits.",
+    "title": "Auxiliary models",
+    "save": "Save",
+    "discard": "Discard changes",
+    "collapse": "Collapse",
+    "profile": "Apply when the primary agent is",
+    "inherit": "Use default",
+    "host": "Execution host",
+    "needWorkspace": "Open a workspace to run a task.",
+    "noAgent": "Choose a supported default agent.",
+    "requestedModel": "Requested agent and model",
+    "thinking": "Reasoning effort",
+    "agent": "Agent",
+    "cancel": "Cancel",
+    "change": "Change"
   }
 }

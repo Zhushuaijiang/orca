@@ -34,6 +34,7 @@ import {
 } from './runtime-local-git-worktree-create'
 import { resolveRuntimeLocalWorktreeCreateBase } from './runtime-local-worktree-create-base'
 import { materializeRuntimeLocalWorktree } from './runtime-local-worktree-materialization'
+import type { ManualYunxiaoRequirementGate } from '../../../../shared/yunxiao-requirement-prompt-gate'
 import {
   holdInFlightWorktreeCreate,
   openWorktreeCreatePathClaim,
@@ -52,6 +53,7 @@ type RuntimeLocalWorktreeCreateArgs<T> = {
   repo: Repo
   store: RuntimeStore
   createdWithAgent: RuntimeManagedWorktreeCreateArgs['createdWithAgent']
+  yunxiaoRequirementGate?: ManualYunxiaoRequirementGate | null
   hostedReviewExecutionContext?: HostedReviewExecutionOptions
   resolveRemoteTrackingBase: (
     path: string,
@@ -220,6 +222,7 @@ async function performRuntimeLocalWorktreeCreate<T>(
       displayNameKind: candidate.displayNameKind,
       effectiveSanitizedName: candidate.effectiveSanitizedName,
       effectiveCreatedWithAgent: args.createdWithAgent,
+      yunxiaoRequirementGate: args.yunxiaoRequirementGate,
       localWorktreeGitOptions: worktreeGitOptions,
       onMetadataPersisted: (worktree) => {
         releaseInFlightHold()

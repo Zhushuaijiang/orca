@@ -5,6 +5,7 @@ import { TaskPageLinearProjectDialog } from './linear/creation/ProjectDialog'
 import { TaskPageLinearIssueDialog } from './linear/creation/IssueDialog'
 import { TaskPageJiraIssueDialog } from './jira/creation/IssueDialog'
 import { TaskPageGitLabDialog } from './gitlab/Dialog'
+import { GitLabMRFilesDialog } from '@/components/gitlab-mr-files-dialog'
 import { TaskPageLinearConnectDialog } from './linear/ConnectDialog'
 import { TaskPageJiraConnectDialog } from './jira/ConnectDialog'
 export function TaskPageSurface({
@@ -29,9 +30,37 @@ export function TaskPageSurface({
 
       <TaskPageGitLabDialog model={model} />
 
+      <GitLabMRFilesSurfaceDialog model={model} />
+
       <TaskPageLinearConnectDialog model={model} />
 
       <TaskPageJiraConnectDialog model={model} />
     </div>
+  )
+}
+function GitLabMRFilesSurfaceDialog({
+  model
+}: {
+  model: TaskPageComposerActionsModel
+}): React.JSX.Element | null {
+  const {
+    gitlabFilesDialogItem,
+    setGitlabFilesDialogItem,
+    gitlabFilesDialogRepo,
+    gitlabFilesDialogSourceContext
+  } = model
+  return (
+    <GitLabMRFilesDialog
+      open={Boolean(gitlabFilesDialogItem)}
+      item={gitlabFilesDialogItem}
+      repoPath={gitlabFilesDialogRepo?.path ?? null}
+      repoId={gitlabFilesDialogItem?.repoId ?? null}
+      sourceContext={gitlabFilesDialogSourceContext}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          setGitlabFilesDialogItem(null)
+        }
+      }}
+    />
   )
 }

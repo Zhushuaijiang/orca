@@ -1,6 +1,7 @@
 import type { TuiAgent } from '../agent-launch/catalog/tui-agent'
 import type { SetupDecision } from '../worktree/create-types'
 import type { TaskSourceContext, WorkspaceRunContext } from '../work-items/task-source-context'
+import type { AutomationYunxiaoTodoPoolSource } from '../automations-types'
 import type {
   AutomationLaunchSetup,
   AutomationLaunchSetupPatch,
@@ -79,6 +80,8 @@ export type Automation = {
   /** Pin SSH registration identity to prevent same-ID re-adoption after removal. Absent on local/legacy/gone-target orphans. */
   executionTargetGeneration?: number
   schedulerOwner: AutomationSchedulerOwner
+  /** Why (fork): a Yunxiao todo-pool schedule claims queued work items before dispatch. */
+  yunxiaoTodoPool?: AutomationYunxiaoTodoPoolSource | null
   workspaceMode: AutomationWorkspaceMode
   workspaceId: string | null
   baseBranch: string | null
@@ -111,6 +114,8 @@ export type AutomationCreateInput = {
   prompt: string
   precheck?: AutomationPrecheck | null
   agentId: TuiAgent
+  /** Why (fork): a Yunxiao todo-pool schedule claims queued work items before dispatch. */
+  yunxiaoTodoPool?: AutomationYunxiaoTodoPoolSource | null
   launchSetupPatch?: AutomationLaunchSetupPatch
   /** Empty or whitespace means no extras. */
   extraAgentArgs?: string
@@ -154,6 +159,7 @@ export type AutomationUpdateInput = { launchSetupPatch?: AutomationLaunchSetupPa
     | 'workspaceMode'
     | 'workspaceId'
     | 'baseBranch'
+    | 'yunxiaoTodoPool'
     | 'setupDecision'
     | 'setupTrustHash'
     | 'reuseSession'

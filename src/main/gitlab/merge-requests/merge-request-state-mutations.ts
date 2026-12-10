@@ -1,6 +1,11 @@
 import type { IssueSourcePreference } from '../../../shared/repository/repo-types'
 import { acquire, release } from '../requests/glab-request-admission'
-import { glabHostEnvOptions, glabRepoExecOptions } from '../projects/gitlab-project-ref-resolution'
+import {
+  glabHostEnvOptions,
+  glabHostnameArgs,
+  glabRepoExecOptions
+} from '../projects/gitlab-project-ref-resolution'
+import { encodedProject } from '../projects/project-path-encoding'
 import { glabExecFileAsync } from '../../git/command-runner/hosted-cli/glab-exec-file'
 import type { LocalGitExecOptions } from '../projects/gitlab-known-host-probe'
 import type { ProjectRef } from '../projects/project-ref-parser'
@@ -106,10 +111,19 @@ export async function mergeMR(
     async (projectRef, repoFlag) => {
       await acquire()
       try {
-        const methodFlag =
-          method === 'squash' ? ['--squash'] : method === 'rebase' ? ['--rebase'] : []
+        // REST merge instead of `glab mr merge` — self-managed GitLab rejects the CLI flags.
         await glabExecFileAsync(
-          ['mr', 'merge', String(iid), '-R', repoFlag, '--yes', ...methodFlag],
+          [
+            'api',
+            ...glabHostnameArgs(projectRef, connectionId),
+            '-X',
+            'PUT',
+            `projects/${encodedProject(repoFlag)}/merge_requests/${iid}/merge`,
+            '-f',
+            `squash=${method === 'squash' ? 'true' : 'false'}`,
+            '-f',
+            'should_remove_source_branch=false'
+          ],
           {
             ...glabRepoExecOptions(repoPath, connectionId, localGitOptions),
             ...glabHostEnvOptions(projectRef)

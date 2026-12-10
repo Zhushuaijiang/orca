@@ -1,3 +1,4 @@
+import { useWorktreeVaultSessionRestore } from '../../use-worktree-vault-session-restore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '@/store/index'
 import { useRepoById } from '@/store/repos/use-repository-catalog'
@@ -282,18 +283,6 @@ export function useWorktreeContextMenuModel({
     return () => window.removeEventListener(CLOSE_ALL_CONTEXT_MENUS_EVENT, closeMenu)
   }, [setMenuOpenState])
 
-  useEffect(
-    () => () => {
-      if (parentPickerFallbackTimerRef.current != null) {
-        window.clearTimeout(parentPickerFallbackTimerRef.current)
-      }
-      if (parentPickerUnmountTimerRef.current != null) {
-        window.clearTimeout(parentPickerUnmountTimerRef.current)
-      }
-    },
-    []
-  )
-
   const commands = useWorktreeContextMenuCommands({
     getState: useAppStore.getState,
     activeContextWorktrees,
@@ -360,7 +349,14 @@ export function useWorktreeContextMenuModel({
     [openPendingParentPicker]
   )
 
+  const vaultSessionRestore = useWorktreeVaultSessionRestore({
+    worktreeId: worktree.id,
+    menuOpen,
+    isMultiContext
+  })
+
   return {
+    ...vaultSessionRestore,
     ...commands,
     showsUnread,
     activeContextWorktrees,

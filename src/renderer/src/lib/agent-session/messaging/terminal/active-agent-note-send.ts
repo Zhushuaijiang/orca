@@ -14,6 +14,7 @@ import {
   isRuntimeTerminalUnavailable,
   isRuntimeTimeout
 } from './active-agent-terminal-send-readiness'
+import { applyYunxiaoRequirementPromptGate } from '../../../../../../shared/yunxiao-requirement-prompt-gate'
 import {
   codeForReadinessStatus,
   reportNoteSendFailure,
@@ -59,7 +60,7 @@ async function sendNotesToActiveAgentSessionInternal({
   timeoutMs?: number
   submit?: boolean
 }): Promise<ActiveAgentNotesSendResult> {
-  const trimmedPrompt = prompt.trim()
+  const trimmedPrompt = applyYunxiaoRequirementPromptGate(prompt).trim()
   if (!trimmedPrompt) {
     return { status: 'empty', code: 'empty' }
   }

@@ -1,4 +1,8 @@
 import {
+  getCommitMessageModelDiscoveryHostKey,
+  getCommitMessageModelDiscoveryHostKeyForLocalRuntime
+} from '../../../../shared/source-control/ai/generation/commit-message-host-key'
+import {
   textGenerationFailure,
   textGenerationFailureCodeFields
 } from '../../../../shared/text-generation/text-generation-failure-copy'
@@ -13,7 +17,6 @@ import {
   resolveCommitMessageSettings,
   type GeneratePullRequestFieldsResult
 } from '../../../text-generation/commit-message-text-generation'
-import { getCommitMessageModelDiscoveryHostKey } from '../../../../shared/source-control/ai/generation/commit-message-host-key'
 import { getPullRequestDraftContext } from '../../../text-generation/pull-request-context/pull-request-context'
 import { prepareLocalCommitMessageAgentEnv } from '../../../text-generation/execution/commit-message-agent-environment'
 import { SSH_HOST_NOT_SERVED_MESSAGE } from '../../../providers/ssh-host-not-served-error'
@@ -57,7 +60,15 @@ export function registerFilesystemGitPullRequestGenerationHandlers(
         agentCmdOverrides?: GlobalSettings['agentCmdOverrides']
       }
     ): Promise<GeneratePullRequestFieldsResult> => {
-      const discoveryHostKey = getCommitMessageModelDiscoveryHostKey(args.connectionId ?? null)
+      const localPath = args.connectionId
+        ? undefined
+        : await resolveRegisteredWorktreePath(args.worktreePath, store)
+      const localOptions = localPath
+        ? getLocalGitOptionsForRegisteredWorktree(store, args.worktreePath, localPath)
+        : undefined
+      const discoveryHostKey = args.connectionId
+        ? getCommitMessageModelDiscoveryHostKey(args.connectionId)
+        : getCommitMessageModelDiscoveryHostKeyForLocalRuntime(localOptions?.wslDistro)
       const baseSettings = store.getSettings()
       const requestSettings = {
         ...baseSettings,
@@ -85,12 +96,11 @@ export function registerFilesystemGitPullRequestGenerationHandlers(
         return { success: false, error: SSH_HOST_NOT_SERVED_MESSAGE }
       }
 
-      const worktreePath = await resolveRegisteredWorktreePath(args.worktreePath, store)
-      const gitOptions = getLocalGitOptionsForRegisteredWorktree(
-        store,
-        args.worktreePath,
-        worktreePath
-      )
+      const worktreePath =
+        localPath ?? (await resolveRegisteredWorktreePath(args.worktreePath, store))
+      const gitOptions =
+        localOptions ??
+        getLocalGitOptionsForRegisteredWorktree(store, args.worktreePath, worktreePath)
       const issueMeta = resolveSourceControlAiLinkedIssueMeta(store, args, worktreePath)
       const linkedIssueDetailsPromise = loadPullRequestLinkedIssue({
         meta: issueMeta,
@@ -151,7 +161,7 @@ export function registerFilesystemGitPullRequestGenerationHandlers(
       return generatePullRequestFieldsFromContext(
         context,
         resolvedSettings.params,
-        getLocalTextGenerationTarget(worktreePath, gitOptions, localEnv.env)
+        getLocalTextGenerationTarget(worktreePath, gitOptions, localEnv.env, commitMessageAgentEnv)
       )
     }
   )

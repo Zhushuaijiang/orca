@@ -12,6 +12,7 @@ import type { ComposerModel } from '../composer-model'
 
 type FolderSubmitOrchestrationInput = Pick<
   ComposerModel,
+  | 'agentPrompt'
   | 'groupSetup'
   | 'revealSetupChoice'
   | 'clearNewWorkspaceDraft'
@@ -52,6 +53,7 @@ import { toast } from 'sonner'
 
 export function useFolderSubmitOrchestration(input: FolderSubmitOrchestrationInput) {
   const {
+    agentPrompt,
     groupSetup,
     revealSetupChoice,
     clearNewWorkspaceDraft,
@@ -165,6 +167,7 @@ export function useFolderSubmitOrchestration(input: FolderSubmitOrchestrationInp
           name: smartGitHubMetadata?.workspaceName ?? name,
           lastAutoName: lastAutoNameRef.current,
           linkedWorkItem: submitLinkedWorkItem,
+          promptSeed: agentPrompt,
           linkedTaskSourceContext: taskSourceContext,
           note,
           quickAgent: agent,
@@ -215,6 +218,7 @@ export function useFolderSubmitOrchestration(input: FolderSubmitOrchestrationInp
       }
     },
     [
+      agentPrompt,
       groupSetup,
       revealSetupChoice,
       clearNewWorkspaceDraft,

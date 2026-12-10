@@ -1,3 +1,4 @@
+import type { ManualYunxiaoRequirementGate } from '../../../../shared/yunxiao-requirement-prompt-gate'
 import type { LocalGitExecOptions } from '../../../git/refs/resolution/repo-default-base-ref'
 import { randomUUID } from 'node:crypto'
 import { getRepoExecutionHostId } from '../../../../shared/execution-host/execution-host'
@@ -41,6 +42,7 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
   displayNameKind: CreateWorktreeArgs['displayNameKind']
   effectiveSanitizedName: string
   effectiveCreatedWithAgent?: TuiAgent
+  yunxiaoRequirementGate?: ManualYunxiaoRequirementGate | null
   localWorktreeGitOptions: LocalGitExecOptions
   onMetadataPersisted: (worktree: Worktree) => T
   timing: WorktreeCreateTimingRecorder
@@ -134,6 +136,9 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
         : {}),
       ...(request.automationProvenance
         ? { automationProvenance: request.automationProvenance }
+        : {}),
+      ...(args.yunxiaoRequirementGate
+        ? { yunxiaoRequirementGate: args.yunxiaoRequirementGate }
         : {}),
       ...(request.cliProvenance ? { cliProvenance: request.cliProvenance } : {}),
       creatorProvenance: request.creatorProvenance ?? { kind: 'host' },

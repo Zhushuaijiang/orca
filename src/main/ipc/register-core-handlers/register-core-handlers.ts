@@ -1,3 +1,6 @@
+import { registerAgentSessionLockHandlers } from '../agent-session-lock'
+import { registerDfHisEnvironmentHandlers } from '../dfhis-environment'
+import { registerYunxiaoHandlers } from '../yunxiao'
 import { app } from 'electron'
 import { registerAppHandlers } from '../app'
 import { canCreateWslHostService } from '../wsl/wsl-host-service-availability'
@@ -118,6 +121,8 @@ export async function registerCoreHandlers(
     registerLazySecondaryIpcHandlers(store, stats, runtime, keybindings)
     registerLazyLinearHandlers()
     registerLazyJiraHandlers(store, commitMessageAgentEnv)
+    registerYunxiaoHandlers(store)
+    registerDfHisEnvironmentHandlers()
     if (crashReports) {
       registerLazyCrashReportingHandlers(crashReports)
     }
@@ -188,6 +193,7 @@ export async function registerCoreHandlers(
       getFolderWorkspacePathsById: () => folderWorkspacePathsFromList(store.getFolderWorkspaces()),
       prepareSessionResume: lifecycleOptions.prepareAiVaultSessionResume
     })
+    registerAgentSessionLockHandlers()
     registerLazyNativeChatHandlers()
     registerLazyClipboardHandlers((path) => resolveDesktopAuthorizedPath(path, store), {
       localChatAttachmentStore: async () => {

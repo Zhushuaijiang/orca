@@ -1,6 +1,6 @@
 {
   "name": "orca",
-  "version": "1.4.214",
+  "version": "1.4.214-rc.44",
   "description": "Next-gen IDE for parallel agentic development",
   "homepage": "https://github.com/stablyai/orca",
   "author": "stablyai",
@@ -91,6 +91,7 @@
     "smoke:serve-terminal": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/runtime-verification/daemon-lifecycle/runtime-serve-terminal-smoke.mjs",
     "check:feature-wall-assets": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/assets/feature-wall/check-feature-wall-assets.mjs",
     "generate:plugin-declarative-runtime": "node config/scripts/plugin-build/declarative-runtime/build-plugin-declarative-runtime.mjs",
+    "verify:plugin-declarative-runtime": "node config/scripts/plugin-build/declarative-runtime/build-plugin-declarative-runtime.mjs --check",
     "generate:plugin-declarative-typings": "node config/scripts/plugin-authoring/generated-contracts/generate-plugin-declarative-typings.mjs",
     "generate:plugin-schemas": "node config/scripts/plugin-authoring/generated-contracts/generate-plugin-schemas.mjs",
     "generate:plugin-author-typings": "node config/scripts/plugin-authoring/generated-contracts/generate-plugin-author-typings.mjs",
@@ -105,6 +106,8 @@
     "verify:plugin-authoring-skill-references": "node config/scripts/skills/bundle-generation/generate-plugin-authoring-skill-references.mjs --check",
     "generate:skill-bundle-manifest": "node config/scripts/skills/bundle-generation/generate-skill-bundle-manifest.mjs --write",
     "verify:skill-bundle-manifest": "node config/scripts/skills/bundle-generation/generate-skill-bundle-manifest.mjs",
+    "generate:dfhis-skill-pack": "node config/scripts/generate-dfhis-skill-pack.mjs",
+    "sync:dfhis-skills": "node config/scripts/sync-dfhis-bundled-skills.mjs",
     "verify:macos-entitlements": "node config/scripts/desktop-distribution/macos/verify-macos-entitlements.mjs",
     "vendor:feature-wall-assets": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/assets/feature-wall/vendor-feature-wall-assets.mjs",
     "tc:node": "node config/scripts/workspace-package-build/build-workspace-packages.mjs && node config/scripts/typecheck/project-execution/run-typecheck-projects-in-parallel.mjs --project=config/tsconfig.node.json",
@@ -418,9 +421,11 @@
     "{*.{ts,tsx,js,jsx,mjs,mts,cts},!(cloud)/**/*.{ts,tsx,js,jsx,mjs,mts,cts}}": [
       "oxlint --no-error-on-unmatched-pattern",
       "oxlint --config config/oxlint-js-plugins.json --no-error-on-unmatched-pattern",
-      "ast-grep scan --config config/sgconfig.yml --min-severity warning",
       "oxlint --config config/oxlint-react-doctor.json --no-error-on-unmatched-pattern",
       "oxfmt --write --no-error-on-unmatched-pattern"
+    ],
+    "{*.{ts,tsx,js,jsx,mjs,mts,cts},!(cloud|resources)/**/*.{ts,tsx,js,jsx,mjs,mts,cts},resources/!(dfhis)/**/*.{ts,tsx,js,jsx,mjs,mts,cts}}": [
+      "ast-grep scan --config config/sgconfig.yml --min-severity warning"
     ],
     "{*.{json,css,md,mdx,yml,yaml},!(cloud)/**/*.{json,css,md,mdx,yml,yaml}}": [
       "oxfmt --write --no-error-on-unmatched-pattern"

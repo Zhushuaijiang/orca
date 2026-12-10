@@ -5,6 +5,7 @@ import type {
   SessionSearchResumableCursor,
   SessionSearchStateCounts
 } from './session-search-store-types'
+export type { SessionSearchFileRow }
 import type SyncDatabase from '../../sqlite/sync-database'
 import { SqliteIdleShrinkTimer } from '../../sqlite/row-cache/sqlite-idle-shrink-timer'
 import { asRecord } from '../../ai-vault/parsing/session-record-fields'

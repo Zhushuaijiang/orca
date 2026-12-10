@@ -1,3 +1,4 @@
+import { applyYunxiaoRequirementPromptGate } from '../../../../shared/yunxiao-requirement-prompt-gate'
 import { prepareWorktreeModelStartupInputs } from './runtime-worktree-model-startup'
 import { isWslShellName } from '../../../../shared/shell/launch/local-windows-terminal-runtime'
 import type { SessionOptionValue } from '../../../../shared/native-chat/input/native-chat-session-options'
@@ -98,7 +99,7 @@ export async function buildWorktreeStartupForDraft(
   draftPaste?: WorktreeStartupDraftPaste
   launchRuntime: AgentLaunchRuntime | Error
 } | null> {
-  const content = environment.draft.trim()
+  const content = applyYunxiaoRequirementPromptGate(environment.draft.trim())
   if (!content) {
     return null
   }

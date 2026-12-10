@@ -102,6 +102,12 @@ export type Delivery =
       reason: 'writer_failed' | 'replayed_after_restart'
     }
 
+/** An inbound DingTalk image download descriptor resolved asynchronously inside `deliverToChat`. */
+export type DingTalkImageDownload = {
+  downloadCode: string
+  robotCode: string
+}
+
 /** A delivered message: the text as an older Orca reads it, and on a bot's, who asked, where, what
  *  they wrote and what came before, which the agent reads instead. `note` follows either: the bot's
  *  automations the message also matches. `memorySource` labels an event no one asked through. */
@@ -118,6 +124,8 @@ export type ConnectorMessage = {
   reply?: { account: string; carried?: string[] }
   /** Resume on a failed turn's status: delivered only while the chat it reaches still awaits it. */
   resume?: true
+  /** DingTalk inbound image download descriptors fetched inside `deliverToChat` after Stream ACK. */
+  dingtalkImages?: readonly DingTalkImageDownload[]
 }
 
 /** A later message as the turn takes it: its words as an older Orca reads them, and its asker. */
@@ -130,7 +138,7 @@ export type ConnectorLaterText = {
 /** What a connector start carries: the bot's home and its agent, checked by the seam, and who asked. */
 export type ConnectorStartInput = Pick<
   ConnectorMessage,
-  'asker' | 'note' | 'sent' | 'later' | 'reply'
+  'asker' | 'note' | 'sent' | 'later' | 'reply' | 'dingtalkImages'
 > & {
   agent: string
   target: ExternalConversationBot

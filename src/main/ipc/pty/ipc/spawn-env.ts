@@ -8,6 +8,7 @@ import { isValidTerminalTabId } from '../../../../shared/workspace-layout/termin
 import { LocalPtyProvider } from '../../../providers/local-pty/local-pty-provider'
 import { resolvePathEnvKey } from '../../../pty/environment/windows-path-segment-merge'
 import { routesFreshSpawnsToLocalProvider } from '../host-env/fresh-spawn-routing'
+import { buildFolderWorkspacePtyEnv } from '../host-env/dfhis-workspace-env'
 import { parseValidPaneKey } from '../pane/key-state'
 import { shouldRefreshNativeClaudeAgentTeamsEnv } from '../pane/launch-authority'
 import { selectWindowJcodeRuntimeDir, stampPtySpawnPaneEnv } from '../host-env/spawn-pane-env'
@@ -54,6 +55,14 @@ export async function assemblePtyIpcSpawnEnv(ctx: PtyIpcSpawnState): Promise<voi
       : null
   ctx.stablePaneKey = verifiedPaneKey ?? ctx.migrationUnsupportedPaneKey ?? ctx.metadataPaneKey
   ctx.baseEnv = baseEnvWithAuth ? { ...baseEnvWithAuth } : undefined
+  // Why: Yunxiao folder workspaces inject requirement-scoped env on the renderer IPC path —
+  // the runtime spawn preflight only covers runtime-created terminals.
+  ctx.baseEnv = await buildFolderWorkspacePtyEnv(
+    ctx.deps.store,
+    args.worktreeId,
+    ctx.cwd,
+    ctx.baseEnv
+  )
   const shouldRefreshAgentTeamsEnv =
     !ctx.preAdoptedStablePane &&
     ctx.deps.runtime !== undefined &&

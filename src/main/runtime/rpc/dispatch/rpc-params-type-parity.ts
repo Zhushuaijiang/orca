@@ -7,8 +7,21 @@ import type { ALL_RPC_METHODS } from '../methods/rpc-method-registry'
 
 type RegisteredMethod = (typeof ALL_RPC_METHODS)[number]
 
-// These schemas reach into src/main and have no shared catalog entry.
-type UncataloguedMethod = 'emulator.install' | 'orchestration.send' | 'orchestration.taskUpdate'
+// These schemas reach into src/main and have no shared catalog entry (the
+// generator lists them in RPC_METHODS_WITHOUT_SHARED_PARAMS as plain strings).
+type UncataloguedMethod =
+  | 'emulator.install'
+  | 'orchestration.send'
+  | 'orchestration.taskUpdate'
+  | 'dfhisEnvironment.install'
+  | 'yunxiao.addTodoPoolItems'
+  | 'yunxiao.archiveRequirement'
+  | 'yunxiao.createRequirement'
+  | 'yunxiao.getWorkItemDetail'
+  | 'yunxiao.listWorkItems'
+  | 'yunxiao.removeTodoPoolItem'
+  | 'yunxiao.updateTodoPoolItem'
+  | 'yunxiao.updateWorkItemDescription'
 
 type IsAny<T> = 0 extends 1 & T ? true : false
 

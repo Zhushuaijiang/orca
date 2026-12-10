@@ -50,9 +50,9 @@ function getHostLabel(hostId: ExecutionHostScope, hostLabelById: HostLabelLookup
 
 type RepoBackedTaskSourceSummaryArgs = {
   providerLabel: string
-  repoContexts: readonly TaskSourceContext[]
+  repoContexts?: readonly TaskSourceContext[]
   /** Resolved list sources; null names no repository. Saved project identity is not the list's source. */
-  repoIdentities: readonly (TaskProviderIdentity | null)[]
+  repoIdentities?: readonly (TaskProviderIdentity | null)[]
   hostAvailability?: readonly TaskSourceHostAvailability[]
   hostLabelById?: HostLabelLookup
   selectedRepoCount?: number
@@ -62,7 +62,7 @@ export function getTaskSourceContextSummary(
   args:
     | ({ provider: Extract<TaskProvider, 'github' | 'gitlab'> } & RepoBackedTaskSourceSummaryArgs)
     | {
-        provider: Extract<TaskProvider, 'linear' | 'jira'>
+        provider: Extract<TaskProvider, 'linear' | 'jira' | 'yunxiao' | 'code-merge'>
         providerLabel: string
         hostAvailability?: readonly TaskSourceHostAvailability[]
         hostLabelById?: HostLabelLookup
@@ -92,6 +92,18 @@ export function getTaskSourceContextSummary(
         args.providerLabel,
         {
           accountLabel: args.jiraSiteName,
+          accountHostId: args.accountHostId,
+          hostLabelById: args.hostLabelById,
+          hostAvailability: args.hostAvailability
+        },
+        t
+      )
+    case 'yunxiao':
+    case 'code-merge':
+      return getAccountBackedTaskSourceSummary(
+        args.providerLabel,
+        {
+          accountLabel: 'DFHIS',
           accountHostId: args.accountHostId,
           hostLabelById: args.hostLabelById,
           hostAvailability: args.hostAvailability
@@ -146,13 +158,15 @@ function getRepoBackedTaskSourceSummary(
   args: RepoBackedTaskSourceSummaryArgs,
   t: Translate = translate
 ): TaskSourceContextSummary {
-  const contexts = args.repoContexts
+  const contexts = args.repoContexts ?? []
   const hostLabels = uniqueLabels(
     contexts.map((context) => getHostLabel(context.hostId, args.hostLabelById))
   )
   const unavailableHosts = getUnavailableHosts(args.hostAvailability ?? [], args.hostLabelById, t)
   const availabilityLabel = getAvailabilityLabel(unavailableHosts, t)
-  const identityLabels = uniqueLabels(args.repoIdentities.map(getProviderIdentityLabel))
+  const repoIdentities =
+    args.repoIdentities ?? contexts.map((context) => context.providerIdentity ?? null)
+  const identityLabels = uniqueLabels(repoIdentities.map(getProviderIdentityLabel))
   const accountLabels = uniqueLabels(contexts.map((context) => context.accountLabel))
   const repoCount = args.selectedRepoCount ?? contexts.length
   const hostLabel =
@@ -239,6 +253,8 @@ function getProviderIdentityLabel(
       return identity.workspaceName ?? identity.workspaceId ?? null
     case 'jira':
       return identity.siteUrl ?? identity.siteId ?? null
+    case 'yunxiao':
+      return identity.projectName ?? identity.projectId ?? null
   }
 }
 

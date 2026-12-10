@@ -1,4 +1,5 @@
 import { terminalLaunchFacts } from '../../../../shared/agent-session/lifecycle/agent-session-resume'
+import type { RuntimeTerminalCreate } from '../../../../shared/terminal/runtime/runtime-terminal-create-contract'
 import { admitStablePaneAdoption } from '../identity/runtime-terminal-pane-identity'
 import type { RuntimePtyController } from '../lifecycle/runtime-pty-controller-contract'
 import type { TerminalCreateOptions } from './terminal-create-options'
@@ -120,5 +121,55 @@ export function terminalLaunchPublicFacts(
       ? { agentSessionDisposition: result.agentSessionEnsure.disposition }
       : {}),
     ...(adoptedStablePane ? { isReattach: true as const } : {})
+  }
+}
+
+export function mobileSessionTerminalPublishOptions(args: {
+  tabId: string
+  leafId: string
+  launch: ReturnType<typeof resolveTerminalLaunchResult>
+  presentation: string | undefined
+  savedStartupCwd: string
+  workspacePath: string
+}) {
+  return {
+    tabId: args.tabId,
+    leafId: args.leafId,
+    title: args.launch.effectiveTitle ?? null,
+    activate: args.presentation === 'focused',
+    selectIfNoActiveTab: args.presentation !== 'background',
+    ...(args.launch.effectiveViewMode ? { viewMode: args.launch.effectiveViewMode } : {}),
+    ...(args.savedStartupCwd !== args.workspacePath ? { startupCwd: args.savedStartupCwd } : {})
+  }
+}
+
+export function buildCreatedTerminalReply(
+  result: TerminalSpawnResult,
+  launch: ReturnType<typeof resolveTerminalLaunchResult>,
+  pty: RuntimePtyWorktreeRecord | null,
+  executionHostMetadata: Pick<
+    RuntimeTerminalCreate,
+    'executionHostId' | 'hostPlatform' | 'incarnationId'
+  >,
+  placement: {
+    handle: string
+    savedStartupCwd: string
+    tabId: string
+    paneKey: string
+    worktreeId: string
+    surface: RuntimeTerminalCreate['surface']
+    warning?: string
+  }
+): RuntimeTerminalCreate {
+  const { surface, warning, ...rest } = placement
+  return {
+    ...terminalLaunchPublicFacts(result, launch.adoptedStablePane, pty),
+    ...rest,
+    ptyId: result.id,
+    title: pty?.title ?? launch.effectiveTitle ?? null,
+    ...executionHostMetadata,
+    surface,
+    ...(result.startupCwdFallback ? { startupCwdFallback: result.startupCwdFallback } : {}),
+    ...(warning ? { warning } : {})
   }
 }

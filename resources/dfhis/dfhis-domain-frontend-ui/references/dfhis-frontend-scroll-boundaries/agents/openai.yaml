@@ -1,0 +1,3 @@
+interface:
+  display_name: "DFHIS 前端滚动边界"
+  short_description: "诊断嵌套滚动、锚点联动和鼠标无法回顶"

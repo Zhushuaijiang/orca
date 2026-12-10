@@ -1,3 +1,4 @@
+import { SessionTokenUsageSection } from '../../ai-vault-session-token-usage'
 import { isAntigravityReferenceSession } from '../../../../../../shared/agent-session/lifecycle/provider-handles/antigravity-session-origin'
 
 import type React from 'react'
@@ -18,14 +19,18 @@ import {
   type AiVaultScope,
   type AiVaultSession
 } from '../../../../../../shared/ai-vault/contracts/ai-vault-types'
-import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store/index'
 import { nativeChatPreferenceFor } from '../../../../../../shared/agent-launch/choices/structured-native-chat-launch-route'
 import {
   adoptsCliConversations,
   CLI_CONVERSATION_ADOPTING_AGENTS
 } from '../../../../../../shared/agent-session/view/structured-agent-cli-conversation-adoption'
-import { useTranslate, type Translate } from '@/i18n/use-translate'
+import { useTranslate } from '@/i18n/use-translate'
+import {
+  conversationRoleLabel,
+  SessionDetailEmptyState,
+  WorktreePathHint
+} from './AiVaultSessionDetailsParts'
 import { FirstPromptCard } from './ai-vault-first-prompt-card'
 import { ResumeInNewCliTooltipText } from '../session-actions/ai-vault-session-cli-fork-copy'
 import {
@@ -282,6 +287,8 @@ export function SessionInlineDetails({
           <SessionUnsavedConversationNotice session={session} logAvailable={Boolean(onOpenLog)} />
         )}
 
+        <SessionTokenUsageSection session={session} />
+
         <SessionSubagentsSection session={session} resume={subagentResume} />
 
         {shouldShowAiVaultSessionWorktreeLine(worktreeInfo, { vaultScope }) ? (
@@ -368,52 +375,4 @@ function WorktreeMetadataLines({
       ) : null}
     </div>
   )
-}
-
-function WorktreePathHint({
-  compactPath,
-  fullPath
-}: {
-  compactPath: string
-  fullPath: string
-}): React.JSX.Element {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <div className="min-w-0 truncate font-mono text-[11px] leading-4 text-muted-foreground">
-          {compactPath}
-        </div>
-      </TooltipTrigger>
-      <TooltipContent side="top" sideOffset={4} className="max-w-sm break-all font-mono text-xs">
-        {fullPath}
-      </TooltipContent>
-    </Tooltip>
-  )
-}
-
-function SessionDetailEmptyState({ message }: { message: string }): React.JSX.Element {
-  return (
-    <div className="rounded-md border border-dashed border-sidebar-border/80 px-2.5 py-2 text-[11px] leading-4 text-muted-foreground">
-      {message}
-    </div>
-  )
-}
-
-function conversationRoleLabel(
-  role: AiVaultSession['previewMessages'][number]['role'],
-  t: Translate = translate
-): string {
-  if (role === 'user') {
-    return t('auto.components.right.sidebar.AiVaultSessionDetails.userRole', 'You')
-  }
-  if (role === 'assistant') {
-    return t('auto.components.right.sidebar.AiVaultSessionDetails.agentRole', 'Agent')
-  }
-  if (role === 'tool') {
-    return t('auto.components.right.sidebar.AiVaultSessionDetails.toolRole', 'Tool')
-  }
-  if (role === 'system') {
-    return t('auto.components.right.sidebar.AiVaultSessionDetails.systemRole', 'System')
-  }
-  return t('auto.components.right.sidebar.AiVaultSessionDetails.sessionRole', 'Session')
 }

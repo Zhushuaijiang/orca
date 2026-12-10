@@ -1,3 +1,4 @@
+import { CODEBUDDY_TUI_AGENT_CONFIG } from '../../tui-agent-config-codebuddy'
 import type { TuiAgent } from './tui-agent'
 import {
   getOrcaCliCommandNameForPlatform,
@@ -50,11 +51,6 @@ const TUI_AGENT_CONFIG_SOURCE: Record<TuiAgent, TuiAgentConfigSource> = {
     workerStartReadsComposerMarker: true,
     // Why: runs the same Claude binary, so Ctrl+Enter must match `claude`.
     ctrlEnterEncoding: 'csi-u'
-  },
-  codebuddy: {
-    detectCmd: 'codebuddy',
-    detectCmdAliases: ['cbc'],
-    promptInjectionMode: 'argv'
   },
   openclaude: {
     detectCmd: 'openclaude',
@@ -295,6 +291,7 @@ const TUI_AGENT_CONFIG_SOURCE: Record<TuiAgent, TuiAgentConfigSource> = {
     draftPasteReadySignal: 'grok-composer-prompt',
     ctrlEnterEncoding: 'csi-u'
   },
+  codebuddy: CODEBUDDY_TUI_AGENT_CONFIG,
   muse: {
     detectCmd: 'muse',
     launchCmd: 'muse --trust-workspace',

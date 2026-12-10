@@ -1,3 +1,8 @@
+import {
+  type GithubReleaseFeedConfig,
+  type ReleaseFeedConfig,
+  resolveReleaseFeedConfigFromEnv
+} from '../../updater-release-feed-config'
 import type { BrowserWindow } from 'electron'
 import type { ElectronAutoUpdater } from '../electron-updater-loader'
 import type { LocalBuildFeed } from '../../local-builds/local-build-feed-server'
@@ -155,10 +160,28 @@ export abstract class UpdaterState {
   // One-off bypass for the next feed pin; cleared as soon as it is consumed.
   protected ignoreUpdateDelayOnce = false
 
+  // DFHIS builds resolve the feed from package.json extraMetadata/env; 'disabled' routes checks away from GitHub.
+  protected releaseFeedConfig: ReleaseFeedConfig = resolveReleaseFeedConfigFromEnv()
+
   protected consecutiveAutomaticRetrySchedules = 0
   protected readonly installFailureCauseMaxLength = 200
 
   constructor() {}
+
+  protected isReleaseFeedDisabled(): boolean {
+    return this.releaseFeedConfig.mode === 'disabled'
+  }
+
+  protected getGithubReleaseFeed(): GithubReleaseFeedConfig {
+    if (this.releaseFeedConfig.mode === 'github') {
+      return this.releaseFeedConfig
+    }
+    const defaultFeed = resolveReleaseFeedConfigFromEnv({})
+    if (defaultFeed.mode !== 'github') {
+      throw new Error('Release feed is disabled')
+    }
+    return defaultFeed
+  }
 
   // Resolve the lifecycle owner each time; setup can lag behind a replacement window.
   protected sendToMainWindow(channel: string, ...args: unknown[]): void {

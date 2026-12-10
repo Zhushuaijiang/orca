@@ -154,6 +154,18 @@ export function useDerivedComposerState(input: DerivedComposerStateInput) {
   )
   const linkedWorkItemProvider = linkedWorkItem ? getWorkspaceSourceProvider(linkedWorkItem) : null
 
+  // Why: sentinel-based Jira/Linear items must bypass repository issue templates.
+  const willApplyIssueCommandAsPrompt =
+    enableIssueAutomation &&
+    !agentPrompt.trim() &&
+    Boolean(linkedWorkItem) &&
+    canUseIssueCommandForLinkedItemProvider(linkedWorkItemProvider)
+
+  const shouldWaitForIssueAutomationCheck =
+    enableIssueAutomation &&
+    (parsedLinkedIssueNumber !== null || willApplyIssueCommandAsPrompt) &&
+    !hasLoadedIssueCommand
+
   // Blank unseeded names need globally unique creature names; exclude retired paths too.
   const retiredNamesRefreshKey = useMemo(
     () =>
@@ -256,6 +268,8 @@ export function useDerivedComposerState(input: DerivedComposerStateInput) {
     setupSupport,
     setupPolicy,
     linkedWorkItemProvider,
+    willApplyIssueCommandAsPrompt,
+    shouldWaitForIssueAutomationCheck,
     requiresExplicitSetupChoice,
     resolvedSetupDecision,
     isSetupCheckPending,

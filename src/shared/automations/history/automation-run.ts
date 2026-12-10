@@ -1,5 +1,7 @@
 import type { SetupTrustMismatch } from '../../worktree/create-types'
 import type { TaskSourceContext, WorkspaceRunContext } from '../../work-items/task-source-context'
+import type { AutomationYunxiaoTodoPoolClaim } from '../../automations-types'
+import type { YunxiaoRequirementGateOutcome } from '../../yunxiao-types'
 import type { AutomationRunEvent } from '../../automation-event-triggers'
 import type { AutomationTriggeredBy } from '../../bots/bot-acts-for'
 import { AUTOMATION_RUN_FAILURE_COPY } from './automation-run-failure-copy'
@@ -135,6 +137,10 @@ export type AutomationRun = {
   terminalPtyId: string | null
   outputSnapshot: AutomationRunOutputSnapshot | null
   precheckResult: AutomationPrecheckResult | null
+  yunxiaoTodoPoolClaim?: AutomationYunxiaoTodoPoolClaim | null
+  yunxiaoRequirementOutcomes?: readonly YunxiaoRequirementGateOutcome[] | null
+  /** @deprecated Use yunxiaoRequirementOutcomes for per-item batch results. */
+  yunxiaoRequirementOutcome?: YunxiaoRequirementGateOutcome | null
   usage: AutomationRunUsage | null
   error: string | null
   /** Localizes `error`; old records omit it and clients show `error` as stored. */
@@ -204,6 +210,10 @@ export type AutomationDispatchResult = Pick<AutomationRun, 'handledInTurn'> & {
   terminalPtyId?: string | null
   outputSnapshot?: AutomationRunOutputSnapshot | null
   precheckResult?: AutomationPrecheckResult | null
+  yunxiaoTodoPoolClaim?: AutomationYunxiaoTodoPoolClaim | null
+  yunxiaoRequirementOutcomes?: readonly YunxiaoRequirementGateOutcome[] | null
+  /** @deprecated Use yunxiaoRequirementOutcomes for per-item batch results. */
+  yunxiaoRequirementOutcome?: YunxiaoRequirementGateOutcome | null
   usage?: AutomationRunUsage | null
   error?: string | null
   errorCode?: string | null

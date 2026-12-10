@@ -2,26 +2,16 @@ import type { AgentStatusState } from '../../shared/agent-status/contracts/agent
 import type { ConnectorPrompt } from '../../shared/connectors/connector-cloud-contract'
 import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
 import { chatPaneKey, type ChatNews } from './external-conversation-chat'
-import { promptRaisedBy } from './external-conversation-prompt-audience'
 import { PromptTurns } from './external-conversation-prompt-turns'
 import type { LinkedConversation } from './external-conversation-links'
 import { conversationPane } from './external-conversation-types'
-import { isConversationReport } from './external-conversation-turn-opener'
 import { turnLeave } from './external-conversation-thread-leaves'
 import { ToldWorkLinks } from './external-conversation-told-work-links'
 import { ConversationWorkers } from './external-conversation-workers'
 import { TurnDates } from './external-conversation-turn-dates'
 import type { ChatTurnsDeps } from './external-conversation-chat-turns-deps'
-import {
-  endAdoptedTurn,
-  endMirroredTurn,
-  endRepliedTurn,
-  legacyTurnWords,
-  readOnce,
-  turnFailure,
-  turnReply,
-  type ChatTurnEnd
-} from './external-conversation-turn-ends'
+import type { ChatTurnEnd } from './external-conversation-turn-ends'
+import { dispatchChatTurnEnd } from './external-conversation-turn-finish'
 
 import { chatTurnFor, conversationOwnsTurn, leadOf } from './external-conversation-turn-state'
 export { conversationOwnsTurn, leadOf }
@@ -33,6 +23,7 @@ export { conversationWorking } from './external-conversation-turn-state'
  */
 export class ChatTurns {
   private generation = 0
+  private readonly paneGenerations = new Map<string, number>()
   // A chat turn's id is the start this told; the host's feed names none.
   private readonly startedAt = new Map<string, number>()
   private readonly leadState = new Map<string, AgentStatusState>()
@@ -219,15 +210,28 @@ export class ChatTurns {
     }
   }
 
+  private forgetPaneTurn(sessionId: string, paneKey: string, dropTold: boolean): void {
+    this.deps.chatTurnOrigin(sessionId, this.startedAt.get(paneKey) ?? null)
+    this.startedAt.delete(paneKey)
+    if (dropTold) {
+      this.told.delete(paneKey)
+    }
+    this.dates.forget(paneKey)
+  }
+
+  private paneGenerationOf(paneKey: string): number {
+    return this.paneGenerations.get(paneKey) ?? 0
+  }
+
   news(news: ChatNews): void {
     const generation = this.generation
     const paneKey = chatPaneKey(news.sessionId)
+    const paneGeneration = this.paneGenerationOf(paneKey)
+    if (!this.paneGenerations.has(paneKey)) {
+      this.paneGenerations.set(paneKey, paneGeneration)
+    }
     if (news.kind === 'closed') {
-      // Closed mid-turn, the turn ends with no completion: its delivery owns no later turn.
-      this.deps.chatTurnOrigin(news.sessionId, this.startedAt.get(paneKey) ?? null)
-      this.startedAt.delete(paneKey)
-      this.told.delete(paneKey)
-      this.dates.forget(paneKey)
+      this.forgetPaneTurn(news.sessionId, paneKey, true)
       return
     }
     if (news.kind !== 'prompt') {
@@ -236,11 +240,8 @@ export class ChatTurns {
     const linked = this.deps.linkedFor(paneKey)
     const mirrored = news.kind === 'turn-ended' ? this.deps.mirrorTurn?.(news.sessionId) : null
     if (!linked) {
-      // Unlinked mid-turn, its end still closes the turn, so a relinked chat's next turn names its delivery.
       if (news.kind !== 'prompt') {
-        this.deps.chatTurnOrigin(news.sessionId, this.startedAt.get(paneKey) ?? null)
-        this.startedAt.delete(paneKey)
-        this.dates.forget(paneKey)
+        this.forgetPaneTurn(news.sessionId, paneKey, false)
       }
       return
     }
@@ -269,7 +270,8 @@ export class ChatTurns {
     if (linked.link.adoptedTurn) {
       this.deps.keepAdoptedTurn(linked, undefined)
     }
-    const live = () => generation === this.generation
+    const live = () =>
+      generation === this.generation && paneGeneration === this.paneGenerationOf(paneKey)
     const end: ChatTurnEnd = {
       ended,
       news,
@@ -280,61 +282,49 @@ export class ChatTurns {
       current: live,
       leave: turnLeave(linked.link, ended.turnId, this.deps.leaveLines, live)
     }
-    // A synced Orca-typed turn the thread didn't hear posts its reply too.
-    if (mirrored && !heard) {
-      return endMirroredTurn(end, mirrored)
-    }
-    // Someone in the thread spoke during it: the thread mirrors the chat, so it gets the answer
-    // whatever opened the turn.
-    if (adopted && !heard) {
-      end.leave.settle()
-      return endAdoptedTurn(end, this.deps.promptsAudience)
-    }
-    // A turn begun in Orca never reached the conversation, so its end doesn't either.
-    if (shared && !heard) {
-      return end.leave.settle()
-    }
-    void news.readTurn().then(async (turn) => {
-      const reply = turnReply(linked.link, turn)
-      const links = readOnce(() => this.toldLinks.next(paneKey, linked.link))
-      const fill = this.deps.replyFill?.()
-      const replied = await endRepliedTurn(end, turn, linked.link, links, fill)
-      if (replied === 'told') {
-        return
-      }
-      const words = legacyTurnWords(turn, linked.link, replied, reply)
-      // Mail finishing what its conversation asked (its workers' reports, another bot's answer to its
-      // request) woke the chat, so the answer goes back there; other mail is answered in Orca.
-      const opener = turn.opener ?? turn.latestOpener
-      const reported =
-        origin === 'local' && !shared && Boolean(opener && isConversationReport(opener.body))
-      if (!heard && !reported) {
-        // No one in the thread asked: a bot's turn Orca raised tells how it went, never what it said.
-        if (linked.link.bot && promptRaisedBy(linked.link, turn.opener ?? null) === 'orca') {
-          endAdoptedTurn(end, this.deps.promptsAudience, turn)
-        }
-        return end.leave.settle()
-      }
-      const [workLinks] = await Promise.all([links(), this.workers.check(paneKey, 'turn-ended')])
-      if (generation !== this.generation) {
-        return
-      }
-      // Owner words steered in and posted to the thread go before the answer.
-      ;(mirrored ? mirrored.release : this.deps.emit)({
-        ...ended,
-        ...end.turnFor(turn),
-        origin: reported ? 'delivery' : origin,
-        ...(words ? { lastAssistantMessage: words } : {}),
-        ...turnFailure(end, turn),
-        ...(workLinks.length > 0 ? { links: workLinks } : {})
-      })
-      end.leave.settle(mirrored ? 'held' : 'end')
+    dispatchChatTurnEnd({
+      end,
+      link: linked.link,
+      origin,
+      heard,
+      adopted,
+      shared,
+      mirrored,
+      live,
+      promptsAudience: this.deps.promptsAudience,
+      replyFill: () => this.deps.replyFill?.(),
+      nextLinks: () => this.toldLinks.next(paneKey, linked.link),
+      checkWorkers: () => this.workers.check(paneKey, 'turn-ended'),
+      emit: this.deps.emit
     })
+  }
+
+  /** Cloud account reset: clear only matching (cloud) panes so local DingTalk turns stay alive. */
+  resetWhere(predicate: (paneKey: string) => boolean): void {
+    const paneKeys = new Set([
+      ...this.startedAt.keys(),
+      ...this.told,
+      ...this.leadState.keys(),
+      ...this.paneGenerations.keys()
+    ])
+    for (const paneKey of paneKeys) {
+      if (!predicate(paneKey)) {
+        continue
+      }
+      this.paneGenerations.set(paneKey, this.paneGenerationOf(paneKey) + 1)
+      this.startedAt.delete(paneKey)
+      this.told.delete(paneKey)
+      this.leadState.delete(paneKey)
+    }
+    ;[this.dates, this.prompts, this.toldLinks, this.workers].forEach((c) =>
+      c.clearWhere(predicate)
+    )
   }
 
   /** Signed out or another account: a turn end still being read reaches no one. */
   reset(): void {
     this.generation += 1
+    this.paneGenerations.clear()
     this.dates.clear()
     this.clear()
   }

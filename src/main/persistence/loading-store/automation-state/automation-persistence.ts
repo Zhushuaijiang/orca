@@ -10,6 +10,7 @@ import type {
   AutomationRun,
   ReadonlyAutomationRun
 } from '../../../../shared/automations/history/automation-run'
+import type { AutomationYunxiaoTodoPoolClaim } from '../../../../shared/automations-types'
 import type {
   AutomationCapturedHostIssue,
   AutomationChangeSelector,
@@ -24,16 +25,11 @@ import type {
 } from '../../../../shared/automations/ownership/automation-owner-precondition'
 import type { WorkspaceRunContext } from '../../../../shared/work-items/task-source-context'
 import type { AutomationRunEvent } from '../../../../shared/automation-event-triggers'
-import { getWorktreePathBasenameFromId } from '../../../../shared/worktree/id'
-import {
-  normalizeAutomationRunWorkspaceDisplayName,
-  stampLegacyAutomationRunContext as stampLegacyAutomationRunContextOperation
-} from '../../scheduling-automations/automation-context-migration'
+import { stampLegacyAutomationRunContext as stampLegacyAutomationRunContextOperation } from '../../scheduling-automations/automation-context-migration'
 import {
   createAutomation as createAutomationOperation,
   listAutomations as listAutomationsOperation,
-  updateAutomation as updateAutomationOperation,
-  type AutomationDefinitionOperations
+  updateAutomation as updateAutomationOperation
 } from '../../scheduling-automations/automation-definition-operations'
 import { deleteAutomation as deleteAutomationOperation } from '../../scheduling-automations/automation-definition-removal'
 import { foldAutomationEvent as foldAutomationEventOperation } from '../../scheduling-automations/automation-run-occurrence-folding'
@@ -48,9 +44,9 @@ import {
   listAutomationRunsByAutomation as listRunsByAutomationOperation,
   listAutomationRunsPage as listAutomationRunsOperationPage,
   recordRepeatedAutomationSkip as recordRepeatedAutomationSkipOperation,
+  setAutomationRunYunxiaoTodoPoolClaim as setAutomationRunYunxiaoTodoPoolClaimOperation,
   snapshotAutomationRunWorkspaceDisplayName as snapshotAutomationRunWorkspaceDisplayNameOperation,
-  updateAutomationRun as updateAutomationRunOperation,
-  type AutomationRunOperations
+  updateAutomationRun as updateAutomationRunOperation
 } from '../../scheduling-automations/automation-run-operations'
 import {
   advanceAutomationNextRun as advanceAutomationNextRunOperation,
@@ -66,24 +62,22 @@ import {
   listAutomationsForScope as listAutomationsForScopeOperation
 } from '../../scheduling-automations/automation-owner-projection'
 
-import type { StoreRuntimeState } from '../store-runtime-state'
 import type { WriteFlushBarrierOperations } from '../profile-writing/write-flush-barriers'
 import type { ProfilePreferences } from '../profile-preferences/profile-preferences'
-
-type AutomationPersistenceRuntime = Pick<
-  StoreRuntimeState,
-  | 'automationListProjectionCache'
-  | 'automationRunsChanges'
-  | 'dirtyProfileStateDomains'
-  | 'state'
-  | 'storageAuthority'
->
-
-const automationPersistenceContext = Symbol('AutomationPersistence')
-type AutomationPersistenceContext = {
-  runtime: AutomationPersistenceRuntime
-  flushBarriers: WriteFlushBarrierOperations
-  preferences: ProfilePreferences
+import {
+  automationPersistenceContext,
+  getAutomationDefinitionOperations,
+  getAutomationRunOperations,
+  getAutomationRunWorkspaceDisplayName,
+  markAutomationDefinitionDomain,
+  type AutomationPersistenceContext,
+  type AutomationPersistenceRuntime
+} from './automation-persistence-operations'
+export {
+  automationPersistenceContext,
+  getAutomationDefinitionOperations,
+  getAutomationRunOperations,
+  getAutomationRunWorkspaceDisplayName
 }
 
 /** An operation's arguments after the operations it acts through. */
@@ -95,9 +89,10 @@ export class AutomationPersistence {
   constructor(
     runtime: AutomationPersistenceRuntime,
     flushBarriers: WriteFlushBarrierOperations,
-    preferences: ProfilePreferences
+    preferences: ProfilePreferences,
+    yunxiaoTodoPool: AutomationPersistenceContext['yunxiaoTodoPool']
   ) {
-    this[automationPersistenceContext] = { runtime, flushBarriers, preferences }
+    this[automationPersistenceContext] = { runtime, flushBarriers, preferences, yunxiaoTodoPool }
   }
 
   listAutomations(): Automation[] {
@@ -213,6 +208,19 @@ export class AutomationPersistence {
     return updateAutomationRunOperation(getAutomationRunOperations(this), result)
   }
 
+  setAutomationRunYunxiaoTodoPoolClaim(
+    runId: string,
+    claim: AutomationYunxiaoTodoPoolClaim,
+    title?: string
+  ): AutomationRun {
+    return setAutomationRunYunxiaoTodoPoolClaimOperation(
+      getAutomationRunOperations(this),
+      runId,
+      claim,
+      title
+    )
+  }
+
   snapshotAutomationRunWorkspaceDisplayName(
     target: HostWorktreeTarget,
     displayName: string
@@ -268,67 +276,4 @@ export class AutomationPersistence {
       now
     )
   }
-}
-
-export function getAutomationDefinitionOperations(
-  owner: AutomationPersistence
-): AutomationDefinitionOperations {
-  const { runtime, flushBarriers, preferences } = owner[automationPersistenceContext]
-  return {
-    state: runtime.state,
-    storageAuthority: runtime.storageAuthority,
-    flush: () => {
-      markAutomationDefinitionDomain(owner)
-      flushBarriers.flush()
-    },
-    recordCreated: () => preferences.recordFeatureInteraction('automation-created'),
-    recordAutomationRunsDelta: (delta, prev, next) =>
-      runtime.automationRunsChanges.recordDeltaOrReplace(
-        delta,
-        prev,
-        next,
-        runtime.dirtyProfileStateDomains
-      )
-  }
-}
-
-export function getAutomationRunOperations(owner: AutomationPersistence): AutomationRunOperations {
-  const { runtime, flushBarriers, preferences } = owner[automationPersistenceContext]
-  return {
-    state: runtime.state,
-    flush: () => {
-      markAutomationDomains(owner)
-      flushBarriers.flush()
-    },
-    recordAutomationRunsDelta: (delta, prev, next) =>
-      runtime.automationRunsChanges.recordDeltaOrReplace(delta, prev, next),
-    recordManualRun: () => preferences.recordFeatureInteraction('automation-run'),
-    getWorkspaceDisplayName: (workspaceId) =>
-      getAutomationRunWorkspaceDisplayName(owner, workspaceId)
-  }
-}
-
-export function getAutomationRunWorkspaceDisplayName(
-  owner: AutomationPersistence,
-  workspaceId: string | null | undefined
-): string | null {
-  if (!workspaceId) {
-    return null
-  }
-  return normalizeAutomationRunWorkspaceDisplayName(
-    owner[automationPersistenceContext].runtime.state.worktreeMeta[workspaceId]?.displayName ??
-      getWorktreePathBasenameFromId(workspaceId)
-  )
-}
-
-function markAutomationDomains(owner: AutomationPersistence): void {
-  const dirtyDomains = owner[automationPersistenceContext].runtime.dirtyProfileStateDomains
-  if (dirtyDomains !== null) {
-    dirtyDomains.add('automations')
-    dirtyDomains.add('automationRuns')
-  }
-}
-
-function markAutomationDefinitionDomain(owner: AutomationPersistence): void {
-  owner[automationPersistenceContext].runtime.dirtyProfileStateDomains?.add('automations')
 }

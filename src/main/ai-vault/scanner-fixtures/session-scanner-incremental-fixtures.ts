@@ -1,3 +1,4 @@
+import { codebuddyFixture } from './session-scanner-codebuddy-fixtures'
 import type { AiVaultAgent } from '../../../shared/ai-vault/contracts/ai-vault-types'
 
 import { antigravityFixture } from '../scanners/antigravity/session-scanner-antigravity-fixtures'
@@ -241,6 +242,7 @@ export function allIncrementalAgentFixtures(): IncrementalAgentFixture[] {
     piFixture(),
     ompFixture(),
     primeAgentFixture(),
-    antigravityFixture()
+    antigravityFixture(),
+    codebuddyFixture()
   ]
 }

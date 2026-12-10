@@ -32,6 +32,25 @@ export function getTaskPageRepoSourceContext(
     providerIdentity
   })
 }
+// Why: list calls need a GitLab project ref even when the user never opened the repo's GitLab page.
+export function getGitLabProjectRefFromRepo(
+  repo: Repo | null | undefined
+): GitLabProjectRef | null {
+  const canonicalKey = repo?.gitRemoteIdentity?.canonicalKey?.trim()
+  if (!canonicalKey) {
+    return null
+  }
+  const separator = canonicalKey.indexOf('/')
+  if (separator <= 0 || separator === canonicalKey.length - 1) {
+    return null
+  }
+  const host = canonicalKey.slice(0, separator).toLowerCase()
+  const path = canonicalKey.slice(separator + 1)
+  if (host === 'github.com' || host === 'bitbucket.org') {
+    return null
+  }
+  return host && path ? { host, path } : null
+}
 export function buildGitLabProviderIdentity(projectRef: GitLabProjectRef) {
   const pathParts = projectRef.path
     .split('/')

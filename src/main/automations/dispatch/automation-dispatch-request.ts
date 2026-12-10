@@ -15,6 +15,7 @@ import type {
 } from '../launch/automation-launch'
 import type { AutomationLaunchContext } from './automation-launch-runner'
 import { AutomationDispatchRefusedError, runAutomationLaunch } from './automation-launch-runner'
+import { resolveAutomationRunAgent } from '../automation-run-agent'
 import type {
   AutomationRepoRunTarget,
   AutomationRunTargetResult
@@ -82,7 +83,8 @@ export async function requestAutomationDispatch(
   ctx: DispatchContext,
   automation: Automation,
   run: AutomationRun,
-  expectedTarget: AutomationRunTargetResult
+  expectedTarget: AutomationRunTargetResult,
+  dispatchAutomation: Automation = automation
 ): Promise<AutomationRun> {
   const expectedDefinition = structuredClone(definition(automation))
   const expectedDestination = expectedTarget.ok ? destination(expectedTarget) : undefined
@@ -176,13 +178,14 @@ export async function requestAutomationDispatch(
   }
   // Launch in main, rechecking what a long precheck can invalidate.
   const launchInMain = <Target extends RunTarget>(
+    launchedAutomation: Automation,
     launchTarget: Target,
     dispatcher: AutomationMainLauncher<Target>,
     sameKind: (latest: RunTarget) => latest is Target
   ) =>
     runAutomationLaunch({
       ...ctx,
-      automation,
+      automation: launchedAutomation,
       run,
       target: launchTarget,
       // The status check and the store write share one synchronous step, so a settled run stays settled.
@@ -209,7 +212,7 @@ export async function requestAutomationDispatch(
           )
         }
         // Saved automations can name a removed agent (Gemini CLI); refuse before either surface looks it up.
-        if (!isTuiAgent(automation.agentId)) {
+        if (!isTuiAgent(launchedAutomation.agentId)) {
           throw new Error(UNSUPPORTED_AUTOMATION_AGENT_MESSAGE)
         }
         const latestTarget = resolveCurrentTarget()
@@ -243,15 +246,21 @@ export async function requestAutomationDispatch(
   if ('bot' in target) {
     return ctx.botDispatcher
       ? launchInMain(
+          dispatchAutomation,
           target,
           ctx.botDispatcher,
           (latest): latest is AutomationBotRunTarget => 'bot' in latest
         )
       : refuse(automationRunFailure('noDispatchHost'))
   }
+  const launchedAutomation: Automation = {
+    ...dispatchAutomation,
+    agentId: resolveAutomationRunAgent(dispatchAutomation.agentId, target)
+  }
   const dispatcher = automation.surface === 'chat' ? ctx.chatDispatcher : ctx.launcher()
   return dispatcher
     ? launchInMain(
+        launchedAutomation,
         target,
         dispatcher,
         (latest): latest is AutomationRepoRunTarget => 'repo' in latest

@@ -1,3 +1,4 @@
+import type { ManualYunxiaoRequirementGate } from '../../../../shared/yunxiao-requirement-prompt-gate'
 import { formatTerminalStartFailure } from '../../../../shared/terminal/pty/lifecycle/terminal-start-failure'
 import { readableWslDistroHoldText } from '../../../../shared/remote-runtime/wsl-hosts/wsl-distro-stopped-hold'
 import { RuntimeLineageError } from '../lineage/runtime-lineage-error'
@@ -67,6 +68,7 @@ export async function createRuntimeFolderWorktree(args: {
   promisedAgentChat?: boolean
   onWorkspaceCreated?: (worktreeId: string) => void
   draftPaste?: WorktreeStartupDraftPaste
+  yunxiaoRequirementGate?: ManualYunxiaoRequirementGate | null
   deps: RuntimeFolderWorktreeCreateDeps
 }): Promise<CreateWorktreeResult> {
   const { request, repo, deps } = args
@@ -105,6 +107,7 @@ export async function createRuntimeFolderWorktree(args: {
       nestWorkspaces: settings.nestWorkspaces
     },
     ...(request.automationProvenance ? { automationProvenance: request.automationProvenance } : {}),
+    ...(args.yunxiaoRequirementGate ? { yunxiaoRequirementGate: args.yunxiaoRequirementGate } : {}),
     ...(request.cliProvenance ? { cliProvenance: request.cliProvenance } : {}),
     creatorProvenance: request.creatorProvenance ?? { kind: 'host' },
     ...(request.linkedIssue !== undefined ? { linkedIssue: request.linkedIssue } : {}),

@@ -1,3 +1,7 @@
+import {
+  assertYunxiaoRequirementAgentCommandGated,
+  ensureDfHisWorkflowPackCurrentForPrompt
+} from '../../runtime-yunxiao-requirement-gate'
 import { applyRemoteViewerLaunchEnv } from './remote-viewer-launch-env'
 import type { TerminalCreateOptions } from './terminal-create-options'
 import type { RuntimeTerminalCreate } from '../../../../shared/terminal/runtime/runtime-terminal-create-contract'
@@ -23,6 +27,8 @@ export async function createDesktopTerminal(
     )
   }
   opts = applyRemoteViewerLaunchEnv(opts, opts.terminalImageViewerSupported)
+  await ensureDfHisWorkflowPackCurrentForPrompt(opts.command)
+  assertYunxiaoRequirementAgentCommandGated(opts.command)
   runtime.assertGraphReady()
   const windowId = runtime.getAuthoritativeWindowId(NO_WORKSPACE_OR_WINDOW_MESSAGE)
   const response = await getRuntimeDesktopSurface().requestRenderer<{

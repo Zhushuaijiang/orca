@@ -229,5 +229,8 @@ export function taskListParams(input: TaskListInput, repoKey: string): HostQuery
             query
           }
         : null
+    case 'yunxiao':
+    case 'code-merge':
+      return null
   }
 }

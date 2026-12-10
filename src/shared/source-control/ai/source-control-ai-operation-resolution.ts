@@ -1,3 +1,4 @@
+import { resolveAuxiliarySourceControlOperation } from '../../auxiliary-source-control-operation'
 import { isGlobalAiTextAction } from './recipes/source-control-ai-actions'
 import {
   CUSTOM_AGENT_ID,
@@ -41,6 +42,7 @@ import type {
 } from './settings/source-control-ai-settings-types'
 
 export type ResolvedSourceControlAiGenerationParams = {
+  fallbackCandidates?: ResolvedSourceControlAiGenerationParams[]
   agentId: TuiAgent | 'custom'
   model: string
   /** Orca passed its own default (spec.defaultModelId) because no available model was picked. */
@@ -71,10 +73,12 @@ export type SourceControlAiSettingsInput = Partial<
     | 'commitMessageAi'
     | 'sourceControlAi'
     | 'disabledTuiAgents'
+    | 'auxiliaryModels'
   >
 >
 
-type ResolveSourceControlAiInput = {
+export type ResolveSourceControlAiInput = {
+  primaryAgent?: TuiAgent | null
   settings: SourceControlAiSettingsInput
   repo?: Pick<Repo, 'sourceControlAi'> | null
   operation: AiTextOperation
@@ -135,6 +139,12 @@ function resolveFailure(
 }
 
 export function resolveSourceControlAiForOperation(
+  input: ResolveSourceControlAiInput
+): ResolveSourceControlAiResult {
+  return resolveAuxiliarySourceControlOperation(input, resolveLegacySourceControlAiForOperation)
+}
+
+function resolveLegacySourceControlAiForOperation(
   input: ResolveSourceControlAiInput
 ): ResolveSourceControlAiResult {
   const legacy = input.settings.commitMessageAi

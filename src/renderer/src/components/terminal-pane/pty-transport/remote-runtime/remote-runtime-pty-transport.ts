@@ -1,3 +1,4 @@
+import { applyYunxiaoRequirementPromptGate } from '../../../../../../shared/yunxiao-requirement-prompt-gate'
 import type { TerminalOutputCadence } from '../../../../../../shared/terminal/stream/terminal-multiplex-flow-control'
 import { lastVerifiedRuntimeStatus } from '../../../../../../shared/remote-runtime/host-status/runtime-host-status'
 import { webTerminalPlacementParentTabId } from '@/runtime/hosted-terminals/placement/web-session-terminal-placement'
@@ -3670,6 +3671,9 @@ export function createRemoteRuntimePtyTransport(
       const resumeProviderSessionToSend = options.resumeProviderSession ?? resumeProviderSession
       const launchTokenToSend = options.launchToken ?? launchToken
       const launchAgentToSend = options.launchAgent ?? launchAgent
+      const agentPromptToSend = agentPrompt
+        ? applyYunxiaoRequirementPromptGate(agentPrompt)
+        : agentPrompt
       const restoreSpawnIntent = resumeProviderSessionToSend ? options.resumeSpawnIntent : undefined
       // Why only for a restore: an extra await would reorder every plain create against destroy.
       const spawnIntentParams = restoreSpawnIntent
@@ -3797,7 +3801,7 @@ export function createRemoteRuntimePtyTransport(
           composed && promptPlan && freshLaunch
             ? hostedAgentPromptRequest(promptPlan, freshLaunch.prompt, freshLaunch.promptDelivery)
             : {
-                ...(agentPrompt ? { prompt: agentPrompt } : {}),
+                ...(agentPromptToSend ? { prompt: agentPromptToSend } : {}),
                 ...(agentPromptDelivery ? { promptDelivery: agentPromptDelivery } : {})
               }
 

@@ -1,3 +1,5 @@
+import { AuxiliaryModelsPane } from '../AuxiliaryModelsPane'
+import { getAuxiliaryModelSearchEntries } from '../auxiliary-model-search'
 import { runtimeTargetEnvironmentId } from '@/runtime/rpc/targets/runtime-client-target'
 import { AccountsPane } from '../accounts/AccountsPane'
 import { getProviderAccountsOwnerKey } from '@/runtime/provider-accounts/observations/runtime-provider-accounts-client'
@@ -231,4 +233,27 @@ export function renderDesktopCapabilitySettingsSections(
       </SettingsSection>
     </>
   ) : null
+}
+
+export function renderAuxiliaryModelsSettingsSection(
+  context: SettingsRenderContext
+): React.JSX.Element {
+  const { model, view } = context
+  return (
+    <SettingsSection
+      id="auxiliary-models"
+      title={translate('auxiliary.title', 'Auxiliary models')}
+      description={translate('auxiliary.description', 'Choose an agent and model for each task.')}
+      searchEntries={getAuxiliaryModelSearchEntries()}
+    >
+      {view.isSectionMounted('auxiliary-models') ? (
+        <AuxiliaryModelsPane
+          key={model.sourceControlAiPromptDiscardSignal}
+          onDirtyChange={model.setHasUnsavedAuxiliaryModelChanges}
+          settings={model.settings}
+          updateSettings={model.updateSettingsOrThrow}
+        />
+      ) : null}
+    </SettingsSection>
+  )
 }

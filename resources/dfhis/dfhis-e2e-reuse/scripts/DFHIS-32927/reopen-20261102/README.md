@@ -1,0 +1,1 @@
+199环境受控组件回放，基线48d0e298d，修复a36aaaec0e；由dfhis-ui-test-delivery远端Docker runner执行。仅用于模拟空回调与混合明细，不是正常复制按钮端到端验收；不调用医嘱保存。凭据由DFHIS_USERNAME/DFHIS_PASSWORD注入；同目录replay-source.json为此次固定源码对照，未来改代码需刷新。测试对象是测试住院科室内的测试患者，菜单或数据变动时先只读确认。

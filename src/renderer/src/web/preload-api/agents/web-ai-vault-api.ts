@@ -140,6 +140,9 @@ export function createWebAiVaultApi(): NonNullable<Partial<PreloadApi>['aiVault'
         args.agent
       )
     },
+    // Why: the requirement-id index lives in the desktop main process; the web
+    // client has no local transcript stores, so report empty like the subagent stub.
+    searchYunxiaoSessions: () => Promise.resolve({ sessions: [] }),
     onWindowFocused: () => noopUnsubscribe,
     // Why: the runtime RPC has no progress stream, so the panel keeps its plain spinner here.
     getScanProgress: () => Promise.resolve(null),

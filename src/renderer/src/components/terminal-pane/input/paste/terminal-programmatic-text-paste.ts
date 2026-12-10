@@ -6,6 +6,8 @@ import { recordTerminalUserInputForLeaf } from '../terminal-input-activity'
 import { pasteTextIntoTerminalPane } from './terminal-pane-paste-dispatch'
 import { resolveTerminalPasteRuntime } from './terminal-paste-runtime'
 import { isTerminalPanePasteTargetCurrent } from './terminal-paste-target-state'
+import { applyYunxiaoRequirementTerminalPasteGate } from './yunxiao-terminal-paste-gate'
+import { useAppStore } from '@/store'
 
 type HandleTerminalProgrammaticTextPasteArgs = {
   detail: PasteTerminalTextDetail | undefined
@@ -49,9 +51,14 @@ export async function handleTerminalProgrammaticTextPaste({
       transport,
       ptyId
     })
+  const gatedText = applyYunxiaoRequirementTerminalPasteGate(detail.text, {
+    tabId,
+    leafId: pane.leafId,
+    agentStatusByPaneKey: useAppStore.getState().agentStatusByPaneKey
+  })
   const result = await pasteTextIntoTerminalPane({
     pane,
-    text: detail.text,
+    text: gatedText,
     source: 'programmatic',
     ptyId,
     runtime: resolveTerminalPasteRuntime({

@@ -187,6 +187,7 @@ export function getFolderWorkspaceMetaUpdates(
         'pendingFirstAgentMessageRename',
         'firstAgentMessageRenameError',
         'diffComments',
+        'requirementReviews',
         'linkedItems',
         'linkedItemsBase',
         'linkedItemsSelectionChanged',
@@ -213,6 +214,9 @@ export function getFolderWorkspaceMetaUpdates(
   }
   if (updates.linkedWorkItem !== undefined) {
     next.linkedTask = updates.linkedWorkItem
+  }
+  if (updates.requirementReviews !== undefined) {
+    next.requirementReviews = updates.requirementReviews
   }
   return next
 }

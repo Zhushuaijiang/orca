@@ -28,8 +28,10 @@ import {
 } from './session-search-message-rows'
 import { recordSessionSearchDeletedRows } from './session-search-index-compaction'
 
-/** Chunk named reads at this decoded-text threshold; anonymous reads spill before atomic publication. */
-export const SESSION_SEARCH_COMMIT_CHARS = 32 * 1024 * 1024
+// Eight concurrent reads share a 384 MB heap; each buffer must leave room for decoding and caches.
+export const SESSION_SEARCH_COMMIT_CHARS = 4 * 1024 * 1024
+// Short messages still allocate row objects, even when their text barely grows the character count.
+const SESSION_SEARCH_COMMIT_ROWS = 4096
 
 export type SessionSearchFileWrite = {
   /** Commit named chunks at the ceiling; spill anonymous reads privately until atomic publication. */
@@ -160,6 +162,7 @@ export class SessionSearchIndexWriter {
     let orphaned: number | null = null
     // Stop buffering after a fence failure rather than opening a doomed transaction per message.
     let fenced = false
+    let stagedRows = 0
 
     // A missing cursor cannot distinguish a first read from its removed source.
     const current = (): boolean => {
@@ -258,16 +261,21 @@ export class SessionSearchIndexWriter {
       }
       for (const row of rows) {
         buffer.add(row)
-        if (!buffer.ready) {
+        stagedRows++
+        if (!buffer.ready && stagedRows < SESSION_SEARCH_COMMIT_ROWS) {
           continue
         }
         const named = identity?.() ?? null
         if (!named && buffer.spillReady) {
           buffer.spill()
-        } else if (named && !write(null, named)) {
-          fenced = true
-          discard()
-          return
+          stagedRows = 0
+        } else if (named) {
+          if (!write(null, named)) {
+            fenced = true
+            discard()
+            return
+          }
+          stagedRows = 0
         }
       }
     }

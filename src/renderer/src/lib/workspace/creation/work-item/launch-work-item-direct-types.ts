@@ -13,8 +13,10 @@ export type DirectWorkItemLaunchInputs = AgentLaunchInputViews &
     actionAgentArgs?: string
   }
 
+export type LaunchableWorkItemProvider = Exclude<TaskProvider, 'code-merge'>
+
 export type LaunchableWorkItem = {
-  provider?: TaskProvider
+  provider?: LaunchableWorkItemProvider
   title: string
   url: string
   type: 'issue' | 'pr' | 'mr'

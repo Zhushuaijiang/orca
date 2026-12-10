@@ -1,3 +1,5 @@
+import { applyYunxiaoRequirementPromptGate } from '../../../../shared/yunxiao-requirement-prompt-gate'
+import { ensureDfHisWorkflowPackCurrentForPrompt } from '../../runtime-yunxiao-requirement-gate'
 import { OrcaRuntimeWithRunCreateMobileSessionTerminal } from './mobile-terminal-renderer-create'
 import type { TerminalWorkspaceLaunchScope } from '../../orchestration/terminal-authority/structured-sessions/runtime-legacy-worker-terminal-recovery-types'
 import type { WorktreeStartupLaunch } from '../../../../shared/worktree/creation/launch-types'
@@ -129,6 +131,7 @@ export abstract class OrcaRuntimeWithResolveMobileSessionTerminalCommand extends
     if (!this.store) {
       throw new Error('runtime_unavailable')
     }
+    await ensureDfHisWorkflowPackCurrentForPrompt(opts.agentPrompt)
     const settings = this.store.getSettings()
     if (!isTuiAgentEnabled(opts.agent, settings.disabledTuiAgents)) {
       throw new Error('Selected agent is disabled. Choose an enabled agent before creating.')
@@ -146,7 +149,7 @@ export abstract class OrcaRuntimeWithResolveMobileSessionTerminalCommand extends
           isRemote: Boolean(workspace.connectionId)
         })
       ),
-      prompt: opts.agentPrompt ?? '',
+      prompt: applyYunxiaoRequirementPromptGate(opts.agentPrompt ?? ''),
       allowEmptyPromptLaunch: true
     })
     if (!startupPlan) {

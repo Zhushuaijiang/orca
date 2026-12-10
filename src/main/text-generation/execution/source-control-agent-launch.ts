@@ -62,9 +62,11 @@ export const spawnSourceControlAgent: SpawnSourceControlAgent = (input) => {
     }
   }
   spawnEnv[ORCA_AGENT_HOOKS_DISABLED_ENV] = '1'
+  // Auxiliary request marker: fork routes auxiliary model work away from the primary agent.
+  spawnEnv.ORCA_AUXILIARY_REQUEST = '1'
   if (process.platform === 'win32' && wslDistro) {
     // Apply command assignments after guest login-shell setup, never to the Windows launcher.
-    const assignments = Object.entries(input.commandEnv ?? {})
+    const assignments = Object.entries({ ...input.commandEnv, ORCA_AUXILIARY_REQUEST: '1' })
       .filter(([key]) => !BACKGROUND_HOOK_ENV_KEYS.has(key))
       .map(([key, value]) => `${key}=${value}`)
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: WSL spawn pipes both output streams and supplies the configured stdin stream.

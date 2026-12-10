@@ -60,6 +60,26 @@ function validRequest(value: unknown): value is OpenCodeSqliteWorkerRequest {
       value.sessionIds.every((id) => typeof id === 'string')
     )
   }
+  if (value.kind === 'antigravity-summaries') {
+    return 'dbPath' in value && typeof value.dbPath === 'string'
+  }
+  if (value.kind === 'yunxiao-search') {
+    return (
+      'codexDb' in value &&
+      (value.codexDb === null || typeof value.codexDb === 'string') &&
+      'opencodeDb' in value &&
+      typeof value.opencodeDb === 'string' &&
+      'normalized' in value &&
+      typeof value.normalized === 'string' &&
+      'compact' in value &&
+      typeof value.compact === 'string' &&
+      'dirs' in value &&
+      Array.isArray(value.dirs) &&
+      value.dirs.every((dir) => typeof dir === 'string') &&
+      'platform' in value &&
+      typeof value.platform === 'string'
+    )
+  }
   if (value.kind === 'list') {
     return (
       'dbPaths' in value &&

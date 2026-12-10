@@ -45,7 +45,8 @@ export function findAllOriginalAiVaultSessionPanes(
           state,
           paneKey: entry.paneKey,
           worktreeIdHint: entry.worktreeId,
-          tabIdHint: entry.tabId
+          tabIdHint: entry.tabId,
+          requireLivePty: false
         })
       )
     }
@@ -64,7 +65,8 @@ export function findAllOriginalAiVaultSessionPanes(
       resolveOriginalPaneTarget({
         state,
         paneKey: conversation.paneKey,
-        worktreeIdHint: conversation.worktreeId
+        worktreeIdHint: conversation.worktreeId,
+        requireLivePty: false
       })
     )
   }
@@ -79,7 +81,8 @@ export function findAllOriginalAiVaultSessionPanes(
           state,
           paneKey: record.paneKey,
           worktreeIdHint: record.worktreeId,
-          tabIdHint: record.tabId
+          tabIdHint: record.tabId,
+          requireLivePty: false
         })
       )
     }

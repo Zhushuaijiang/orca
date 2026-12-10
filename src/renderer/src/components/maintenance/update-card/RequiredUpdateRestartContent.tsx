@@ -26,11 +26,13 @@ function RestartCountdown({ until }: { until: number }): React.JSX.Element {
 export function RequiredUpdateRestartContent({
   version,
   restart,
+  dfhis,
   requiredByOrca,
   onRestart
 }: {
   version: string
   restart: TeamUpdateRestart
+  dfhis?: boolean
   requiredByOrca?: boolean
   onRestart: () => void
 }): React.JSX.Element {
@@ -94,11 +96,13 @@ export function RequiredUpdateRestartContent({
       <p className="text-sm text-muted-foreground">{summary}</p>
       <div className="flex justify-end gap-2">
         {restart.phase === 'manual' ? (
-          <Button asChild size="sm">
-            <a href={getReleaseNotesUrlForVersion(version)} target="_blank" rel="noreferrer">
-              {t('updates.teamRequired.download', 'Open downloads')}
-            </a>
-          </Button>
+          dfhis ? null : (
+            <Button asChild size="sm">
+              <a href={getReleaseNotesUrlForVersion(version)} target="_blank" rel="noreferrer">
+                {t('updates.teamRequired.download', 'Open downloads')}
+              </a>
+            </Button>
+          )
         ) : (
           <>
             {restart.phase === 'ready' && (

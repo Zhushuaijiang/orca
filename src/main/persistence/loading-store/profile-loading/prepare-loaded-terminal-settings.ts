@@ -69,13 +69,6 @@ export function prepareLoadedTerminalSettings(
   if (migratedTerminalScrollback.needsSave) {
     markNeedsSave()
   }
-  if (
-    parsed.settings &&
-    typeof parsed.settings === 'object' &&
-    Object.hasOwn(parsed.settings, 'enableGitHubAttribution')
-  ) {
-    markNeedsSave()
-  }
   const migratedTerminalFontWeight = migrateWindowsTerminalFontWeight(
     parsed.settings,
     process.platform

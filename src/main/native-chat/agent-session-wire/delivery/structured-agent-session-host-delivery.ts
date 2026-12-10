@@ -137,6 +137,7 @@ export function createStructuredAgentSessionConversationDelivery(input: {
       openStructuredAgentSessionConversation({ deps, sessions, adoptOpened }, id)
   })
   const loop = new StructuredAgentSessionDeliveryLoop({
+    prepareUserMessage: (record, body) => deps.prepareUserMessage?.(record, body) ?? body,
     activityChanged: (id) => sessions.get(id)?.workChanged?.(),
     sessions,
     adapter: deps.adapter,

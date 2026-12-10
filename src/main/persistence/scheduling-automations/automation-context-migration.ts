@@ -1,3 +1,5 @@
+import { normalizeLoadedRunYunxiaoOutcomes } from './automation-run-todo-pool-state'
+import { normalizeAutomationYunxiaoTodoPoolSource } from './yunxiao-automation-todo-pool-source'
 import type { AutomationDefinitionOperations } from './automation-definition-operations'
 
 import type {
@@ -110,6 +112,7 @@ export function normalizeAutomationSessionReuse(automation: Automation): Automat
     ...rest,
     ...(hasExtraAgentArgs(extraAgentArgs) ? { extraAgentArgs } : {}),
     precheck: normalizeAutomationPrecheck(automation.precheck),
+    yunxiaoTodoPool: normalizeAutomationYunxiaoTodoPoolSource(automation.yunxiaoTodoPool),
     setupDecision,
     ...automationSetupTrustHash(setupDecision, setupTrustHash),
     reuseSession: automation.workspaceMode === 'existing' && automation.reuseSession === true
@@ -246,7 +249,14 @@ export function backfillLegacyAutomationContexts(
     const missingSourceContext = !Object.hasOwn(run, 'sourceContext')
     const missingPaneKey = !Object.hasOwn(run, 'terminalPaneKey')
     const missingPtyId = !Object.hasOwn(run, 'terminalPtyId')
-    if (!missingRunContext && !missingSourceContext && !missingPaneKey && !missingPtyId) {
+    const outcomes = normalizeLoadedRunYunxiaoOutcomes(run)
+    if (
+      !missingRunContext &&
+      !missingSourceContext &&
+      !missingPaneKey &&
+      !missingPtyId &&
+      !outcomes.changed
+    ) {
       return run
     }
     runsChanged = true
@@ -256,7 +266,9 @@ export function backfillLegacyAutomationContexts(
       ...(missingRunContext ? { runContext: automationContexts?.runContext ?? null } : {}),
       ...(missingSourceContext ? { sourceContext: automationContexts?.sourceContext ?? null } : {}),
       ...(missingPaneKey ? { terminalPaneKey: null } : {}),
-      ...(missingPtyId ? { terminalPtyId: null } : {})
+      ...(missingPtyId ? { terminalPtyId: null } : {}),
+      yunxiaoRequirementOutcomes: outcomes.yunxiaoRequirementOutcomes,
+      yunxiaoRequirementOutcome: outcomes.yunxiaoRequirementOutcome
     }
   })
   if (!automationsChanged && !runsChanged) {

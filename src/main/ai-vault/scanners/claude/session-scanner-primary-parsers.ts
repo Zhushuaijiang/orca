@@ -19,6 +19,7 @@ import type {
 import type { TranscriptMessageSink } from '../../transcripts/session-transcript-consumers'
 import {
   accumulatorSessionIdentity,
+  cloneSessionAccumulator,
   createAccumulator,
   finalizeSession,
   sessionIdFromFileName,
@@ -29,7 +30,11 @@ import { addSessionContent } from '../../parsing/session-scanner-messages'
 import { countSubagentTranscripts } from './session-scanner-subagent-transcripts'
 import { claudeHarnessTurnTitle } from './claude-harness-turn-title'
 import { asRecord } from '../../parsing/session-record-fields'
-import { claudeUsageTotal } from '../../parsing/session-scanner-token-values'
+import {
+  addTokenUsage,
+  claudeUsageBreakdown,
+  claudeUsageTotal
+} from '../../parsing/session-scanner-token-values'
 import {
   extractMessageText,
   normalizeTitleText
@@ -73,10 +78,7 @@ export function cloneClaudeSessionParseState(
   state: ClaudeSessionParseState
 ): ClaudeSessionParseState {
   return {
-    accumulator: {
-      ...state.accumulator,
-      previewMessages: [...state.accumulator.previewMessages]
-    },
+    accumulator: cloneSessionAccumulator(state.accumulator),
     metaTitle: state.metaTitle,
     generatedTitle: state.generatedTitle,
     firstUserTitle: state.firstUserTitle,
@@ -209,6 +211,7 @@ export function consumeClaudeSessionRecord(
       accumulator.model = model
     }
     accumulator.totalTokens += claudeUsageTotal(message?.usage)
+    addTokenUsage(accumulator, model, claudeUsageBreakdown(message?.usage))
   }
 }
 

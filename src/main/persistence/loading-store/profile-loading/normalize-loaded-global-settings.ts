@@ -1,3 +1,4 @@
+import { normalizeAuxiliaryModelSettings } from '../../../../shared/auxiliary-model-settings'
 import { normalizeAgentDefaultSurface } from '../../../../shared/native-chat/settings/native-chat-providers'
 import { normalizeUsageLimitAutoContinueDefaultOn } from '../../../../shared/native-chat/settings/native-chat-usage-limit-auto-continue'
 import { normalizeNativeChatAppearanceSettings } from '../../../../shared/native-chat/settings/native-chat-appearance-settings'
@@ -6,7 +7,6 @@ import { normalizePRBotAuthorOverrides } from '../../../../shared/source-control
 import { normalizeNewTabMenuLayout } from '../../../../shared/new-tab-menu/new-tab-menu-layout'
 import { normalizeTerminalQuickCommands } from '../../../../shared/terminal/quick-commands/terminal-quick-commands'
 import { normalizeOpenInApplications } from '../../../../shared/editor/launch/open-in-applications'
-
 import { normalizeTerminalShortcutPolicy } from '../../../../shared/keybindings/effective'
 import { normalizeAppIconId } from '../../../../shared/app-lifecycle/identity/app-icon'
 import { normalizeTerminalCustomThemes } from '../../../../shared/terminal-themes/terminal-custom-themes'
@@ -188,6 +188,8 @@ export function normalizeLoadedGlobalSettings(
     defaultTaskSource: taskProviderSettings.defaultTaskSource,
     visibleTaskProviders: taskProviderSettings.visibleTaskProviders,
     visibleTaskProvidersDefaultedForJira: true,
+    visibleTaskProvidersDefaultedForYunxiao: true,
+    visibleTaskProvidersDefaultedForCodeMerge: true,
     terminalShortcutPolicy: normalizeTerminalShortcutPolicy(
       parsed.settings?.terminalShortcutPolicy
     ),
@@ -202,6 +204,7 @@ export function normalizeLoadedGlobalSettings(
     }),
     notifications: normalizedNotifications,
     sourceControlAi: migratedSourceControlAi,
+    auxiliaryModels: normalizeAuxiliaryModelSettings(parsed.settings?.auxiliaryModels),
     sourceControlGroupOrder: normalizedSourceControlGroupOrder,
     // Refresh the legacy projection for rollback builds that still read commitMessageAi.
     commitMessageAi: projectSourceControlAiToLegacyCommitMessageAi(

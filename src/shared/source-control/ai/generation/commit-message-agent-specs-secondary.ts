@@ -1,21 +1,45 @@
 import type { TuiAgent } from '../../../agent-launch/catalog/tui-agent'
 import type {
-  CommitMessageAgentSpec,
   CommitMessageModel,
+  CommitMessageAgentSpec,
   ThinkingLevel
 } from './commit-message-agent-spec'
+import { buildCopilotCommitMessageModels } from './copilot-commit-message-models'
 
 type SecondaryAgentSpecDeps = {
   BASIC_THINKING_LEVELS: ThinkingLevel[]
   OPENAI_THINKING_LEVELS: ThinkingLevel[]
+  CLAUDE_THINKING_LEVELS: ThinkingLevel[]
   parseCursorModels: (stdout: string) => CommitMessageModel[]
   parseAntigravityModels: (stdout: string) => CommitMessageModel[]
   parseLineModels: (stdout: string) => CommitMessageModel[]
 }
 
+// Why: CodeBuddy documents its supported --model ids in `codebuddy --help`
+// (frontier models first, matching the help order). There is no list subcommand.
+const CODEBUDDY_MODEL_CATALOG: readonly { id: string; label: string }[] = [
+  { id: 'hy4-preview', label: 'Hunyuan 4 Preview' },
+  { id: 'hy4-preview-x', label: 'Hunyuan 4 Preview X' },
+  { id: 'hy3', label: 'Hunyuan 3' },
+  { id: 'hy3-x', label: 'Hunyuan 3 X' },
+  { id: 'glm-5.3', label: 'GLM 5.3' },
+  { id: 'glm-5.3-flash', label: 'GLM 5.3 Flash' },
+  { id: 'glm-5.2', label: 'GLM 5.2' },
+  { id: 'glm-5.1', label: 'GLM 5.1' },
+  { id: 'glm-5v-turbo', label: 'GLM 5V Turbo' },
+  { id: 'minimax-m3', label: 'MiniMax M3' },
+  { id: 'minimax-m2.7', label: 'MiniMax M2.7' },
+  { id: 'kimi-k3-1', label: 'Kimi K3.1' },
+  { id: 'kimi-k2.7', label: 'Kimi K2.7' },
+  { id: 'kimi-k2.6', label: 'Kimi K2.6' },
+  { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
+  { id: 'deepseek-v4-flash', label: 'DeepSeek V4 Flash' }
+]
+
 export function buildSecondaryCommitMessageAgentSpecs({
   BASIC_THINKING_LEVELS,
   OPENAI_THINKING_LEVELS,
+  CLAUDE_THINKING_LEVELS,
   parseCursorModels,
   parseAntigravityModels,
   parseLineModels
@@ -111,6 +135,40 @@ export function buildSecondaryCommitMessageAgentSpecs({
       ],
       defaultModelId: 'default'
     },
+    codebuddy: {
+      id: 'codebuddy',
+      modelFlag: [{ aliases: ['--model'] }],
+      effortFlag: [{ aliases: ['--effort'] }],
+      label: 'CodeBuddy',
+      binary: 'codebuddy',
+      // Why: CodeBuddy's -p/--print is a boolean flag (Claude-shaped) and reads
+      // the prompt from stdin when no positional prompt is given — verified live
+      // with `echo <prompt> | codebuddy -p --output-format text`. Stdin keeps
+      // large staged diffs off argv, same rationale as the Claude spec.
+      promptDelivery: 'stdin',
+      buildArgs: ({ model, thinkingLevel }) => [
+        '-p',
+        '--output-format',
+        'text',
+        ...(model && model !== 'default' ? ['--model', model] : []),
+        '--permission-mode',
+        'plan',
+        ...(thinkingLevel ? ['--effort', thinkingLevel] : [])
+      ],
+      modelSource: 'static',
+      // Why: `codebuddy --help` prints the supported --model catalog on this
+      // install; --effort is a session-level flag (minimal..max) documented for
+      // every model, so each entry shares the Claude-style effort levels.
+      models: [
+        { id: 'default', label: 'Config default' },
+        ...CODEBUDDY_MODEL_CATALOG.map((model) => ({
+          ...model,
+          thinkingLevels: CLAUDE_THINKING_LEVELS,
+          defaultThinkingLevel: 'low'
+        }))
+      ],
+      defaultModelId: 'default'
+    },
     muse: {
       id: 'muse',
       modelFlag: [{ aliases: ['--model'] }],
@@ -182,80 +240,7 @@ export function buildSecondaryCommitMessageAgentSpecs({
       ],
       modelSource: 'static',
       // Copilot filters the picker by account/org policy; retain the full hosted catalog for permitted selections.
-      models: [
-        { id: 'auto', label: 'Auto' },
-        {
-          id: 'claude-haiku-4.5',
-          label: 'Claude Haiku 4.5'
-        },
-        {
-          id: 'claude-sonnet-4.5',
-          label: 'Claude Sonnet 4.5'
-        },
-        {
-          id: 'claude-sonnet-4.6',
-          label: 'Claude Sonnet 4.6'
-        },
-        { id: 'claude-opus-4.5', label: 'Claude Opus 4.5' },
-        {
-          id: 'claude-opus-4.6',
-          label: 'Claude Opus 4.6'
-        },
-        {
-          id: 'claude-opus-4.6-fast',
-          label: 'Claude Opus 4.6 Fast'
-        },
-        {
-          id: 'claude-opus-4.7',
-          label: 'Claude Opus 4.7'
-        },
-        {
-          id: 'gpt-4.1',
-          label: 'GPT-4.1'
-        },
-        {
-          id: 'gpt-5-mini',
-          label: 'GPT-5 Mini',
-          thinkingLevels: OPENAI_THINKING_LEVELS,
-          defaultThinkingLevel: 'low'
-        },
-        {
-          id: 'gpt-5.2',
-          label: 'GPT-5.2',
-          thinkingLevels: OPENAI_THINKING_LEVELS,
-          defaultThinkingLevel: 'low'
-        },
-        {
-          id: 'gpt-5.2-codex',
-          label: 'GPT-5.2 Codex',
-          thinkingLevels: OPENAI_THINKING_LEVELS,
-          defaultThinkingLevel: 'low'
-        },
-        {
-          id: 'gpt-5.3-codex',
-          label: 'GPT-5.3 Codex',
-          thinkingLevels: OPENAI_THINKING_LEVELS,
-          defaultThinkingLevel: 'low'
-        },
-        {
-          id: 'gpt-5.4',
-          label: 'GPT-5.4',
-          thinkingLevels: OPENAI_THINKING_LEVELS,
-          defaultThinkingLevel: 'low'
-        },
-        {
-          id: 'gpt-5.4-mini',
-          label: 'GPT-5.4 Mini',
-          thinkingLevels: OPENAI_THINKING_LEVELS,
-          defaultThinkingLevel: 'low'
-        },
-        {
-          id: 'gpt-5.5',
-          label: 'GPT-5.5',
-          thinkingLevels: OPENAI_THINKING_LEVELS,
-          defaultThinkingLevel: 'low'
-        }
-      ],
+      models: buildCopilotCommitMessageModels(OPENAI_THINKING_LEVELS),
       // Plans hide models they do not offer; Auto runs on any plan.
       defaultModelId: 'auto'
     },

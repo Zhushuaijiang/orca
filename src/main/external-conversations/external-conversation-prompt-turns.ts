@@ -122,6 +122,19 @@ export class PromptTurns {
     return audience
   }
 
+  clearWhere(predicate: (paneKey: string) => boolean): void {
+    for (const paneKey of this.adopted) {
+      if (predicate(paneKey)) {
+        this.adopted.delete(paneKey)
+      }
+    }
+    for (const paneKey of this.audiences.keys()) {
+      if (predicate(paneKey)) {
+        this.audiences.delete(paneKey)
+      }
+    }
+  }
+
   clear(): void {
     this.adopted.clear()
     this.audiences.clear()

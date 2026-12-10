@@ -7,7 +7,10 @@ import type {
 } from './source-selection/task-source-context-summary'
 import type { TaskSourceContext } from '../../../../shared/work-items/task-source-context'
 import { getTaskSourceHostAvailabilityForHost } from './task-page-source-context'
-import { getTaskPageRepoSourceContext } from '../../lib/work-items/task-repo-source-context'
+import {
+  getTaskPageRepoSourceContext,
+  getGitLabProjectRefFromRepo
+} from '../../lib/work-items/task-repo-source-context'
 import { getRepoBackedProviderAvailability } from '@/components/task-page/source-selection/task-source-provider-availability'
 import { getTaskSourceAvailabilityNotice } from './source-selection/task-source-context-summary'
 import { getRepoBackedTaskEmptyState } from './task-page-empty-state'
@@ -78,7 +81,9 @@ export function useTaskPageSourceSummary(model: TaskPageSourceAvailabilityPrelud
           hostAvailability: availabilityForContexts(
             'gitlab',
             selectedRepos
-              .map((repo) => getTaskPageRepoSourceContext(repo, 'gitlab'))
+              .map((repo) =>
+                getTaskPageRepoSourceContext(repo, 'gitlab', getGitLabProjectRefFromRepo(repo))
+              )
               .filter((context): context is TaskSourceContext => context !== null)
           )
         }) ?? undefined,
@@ -115,11 +120,17 @@ export function useTaskPageSourceSummary(model: TaskPageSourceAvailabilityPrelud
     return getTaskSourceAvailabilityNotice({
       providerLabel,
       sourceCount:
-        taskSource === 'linear' || taskSource === 'jira'
+        taskSource === 'linear' ||
+        taskSource === 'jira' ||
+        taskSource === 'yunxiao' ||
+        taskSource === 'code-merge'
           ? 1
           : Math.max(1, taskSourceRepoContexts.length),
       hostAvailability:
-        taskSource === 'linear' || taskSource === 'jira'
+        taskSource === 'linear' ||
+        taskSource === 'jira' ||
+        taskSource === 'yunxiao' ||
+        taskSource === 'code-merge'
           ? accountBackedTaskSourceHostAvailability
           : taskSourceHostAvailability,
       hostLabelById

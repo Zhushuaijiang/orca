@@ -1,17 +1,13 @@
-import type {
-  ConnectorAsker,
-  ConnectorAnswer
+import {
+  cloudConversation,
+  type ConnectorAsker,
+  type ConnectorAnswer
 } from '../../shared/connectors/connector-cloud-contract'
 import type { AdmittedMessage } from '../native-chat/agent-session-wire/host/structured-agent-session-host-types'
 import { nameLinkedPlace } from './external-conversation-place'
 import { isBotAgent } from '../../shared/bot-types'
-import {
-  type ConversationChatHost,
-  chatTurnFacts,
-  watchChatNews
-} from './external-conversation-chat'
+import { type ConversationChatHost, chatTurnFacts } from './external-conversation-chat'
 import { answerConversation } from './external-conversation-answer'
-import { chatPromptFacts } from './external-conversation-chat-prompts'
 import { botChatFor } from './external-conversation-bots'
 import {
   ChatDeliveries,
@@ -22,19 +18,22 @@ import { cancelConversation } from './external-conversation-cancel'
 import { resumeRefusal } from './external-conversation-resume'
 import { ConversationChain, type QueuedWork } from './external-conversation-chain'
 import { GoneChats } from './external-conversation-gone-chats'
-import { ConversationEvents, type ConversationWatchListener } from './external-conversation-events'
+import type {
+  ConversationEvents,
+  ConversationWatchListener,
+  ConversationWatchScope
+} from './external-conversation-events'
 import { conversationOwnsTurn } from './external-conversation-chat-turns'
-import { conversationWorkerActivities } from './external-conversation-workers'
-import { chatPromptReads } from './external-conversation-prompt-standing'
+import { createSeamConversationEvents } from './external-conversation-seam-events'
 import type { DeliveryReceipts } from './external-conversation-delivery-receipts'
-import {
-  HOST_CLOCK,
-  type ExternalConversationHost,
-  type ExternalConversationSeamDeps
+import type {
+  ExternalConversationHost,
+  ExternalConversationSeamDeps
 } from './external-conversation-host'
 import {
   findLink,
   findLinkForSession,
+  findLinksForSession,
   findConversationChat,
   type LinkedConversation
 } from './external-conversation-links'
@@ -84,15 +83,35 @@ export class ExternalConversationSeam {
 
   dispose(reason: 'connectors_disabled'): void {
     this.releaseRemovals()
-    this.resetAccount()
+    this.resetAll()
     this.chatDeliveries.stopFollowing()
     this.abort.abort(reason)
   }
 
-  /** Signed out or switched account: drop what the last account's cloud was shown; keep working. */
-  resetAccount(): void {
+  private resetAll(): void {
     this.events?.reset()
     this.chatDeliveries.clear()
+  }
+
+  private isCloudSession(sessionId: string): boolean {
+    const links = findLinksForSession(this.deps.store, sessionId)
+    if (links.length > 0) {
+      return links.every(({ link }) => cloudConversation(link) !== null)
+    }
+    // Unlinked in-flight deliveries must never default to cloud (e.g. first DingTalk message).
+    const source = this.chatDeliveries.sourceOf(sessionId)
+    return source !== undefined && cloudConversation({ source, externalId: '' }) !== null
+  }
+
+  /** Orca Cloud sign-out or account switch: clear cloud watchers and cloud sessions while preserving local connectors. */
+  resetCloudAccount(): void {
+    this.events?.resetCloud()
+    this.chatDeliveries.clearWhere((sessionId) => this.isCloudSession(sessionId))
+  }
+
+  /** Backwards-compatible alias for cloud account reset. */
+  resetAccount(): void {
+    this.resetCloudAccount()
   }
 
   answer(
@@ -156,33 +175,19 @@ export class ExternalConversationSeam {
   }
 
   /** A snapshot of every linked conversation first, then its events; returns the release. */
-  watch(host: ExternalConversationHost, listener: ConversationWatchListener): () => void {
+  watch(
+    host: ExternalConversationHost,
+    listener: ConversationWatchListener,
+    options?: { scope?: ConversationWatchScope }
+  ): () => void {
     if (this.abort.signal.aborted) {
       throw new Error('connectors_disabled')
     }
-    this.events ??= new ConversationEvents({
-      store: this.deps.store,
-      readHookRow: this.deps.readHookRow,
-      onAgentPaneChange: this.deps.onAgentPaneChange,
-      ...chatPromptReads(host.chat),
-      onChatNews: (listener) => (host.chat ? watchChatNews(host.chat, listener) : () => {}),
-      onWatchDisposed: () => this.chatDeliveries.followUnwatched(host.chat),
-      chatTurnOrigin: (sessionId, turnAt) => this.chatDeliveries.origin(sessionId, turnAt),
-      ...(this.deps.actsForOf ? { actsForOf: this.deps.actsForOf } : {}),
-      chatTurnDelivered: this.turnFacts(host.chat).delivered,
-      runningTurnReported: this.turnFacts(host.chat).reported,
-      chatTurnDelivery: (sessionId, turnAt) => this.chatDeliveries.started(sessionId, turnAt),
-      chatTurnWaiting: (sessionId) => this.chatDeliveries.waiting(sessionId),
-      workLinks: async (link) => (await host.bots?.workLinks(link)) ?? [],
-      workerActivities: (links) => conversationWorkerActivities(host, links),
-      promptsAudience: () => this.deps.promptsAudience?.() === true,
-      mirrorTurn: (sessionId) => this.deps.slackMirror?.()?.turnEnded(sessionId) ?? null,
-      replyFill: () => this.deps.replyFill?.() ?? null,
-      ...chatPromptFacts(host.chat),
-      ...HOST_CLOCK
-    })
+    this.events ??= createSeamConversationEvents(this.deps, host, this.chatDeliveries, (chats) =>
+      this.turnFacts(chats)
+    )
     this.chatDeliveries.stopFollowing()
-    const release = this.events.watch(listener)
+    const release = this.events.watch(listener, options)
     this.deps.watched?.()
     return release
   }

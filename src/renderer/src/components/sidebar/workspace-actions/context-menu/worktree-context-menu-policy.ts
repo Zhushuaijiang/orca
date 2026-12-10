@@ -37,6 +37,8 @@ export const PARENT_PICKER_EXIT_ANIMATION_MS = 200
 export const EMPTY_TABS_BY_WORKTREE: AppState['tabsByWorktree'] = {}
 export const EMPTY_PTY_IDS_BY_TAB_ID: AppState['ptyIdsByTabId'] = {}
 export const EMPTY_BROWSER_TABS_BY_WORKTREE: AppState['browserTabsByWorktree'] = {}
+export const EMPTY_RECENTLY_CLOSED_TERMINAL_TABS: AppState['recentlyClosedTerminalTabsByWorktree'] =
+  {}
 export const EMPTY_UNIFIED_TABS_BY_WORKTREE: AppState['unifiedTabsByWorktree'] = {}
 export const EMPTY_AGENT_STATUS_BY_PANE_KEY: AppState['agentStatusByPaneKey'] =
   acceptedAgentStatuses()

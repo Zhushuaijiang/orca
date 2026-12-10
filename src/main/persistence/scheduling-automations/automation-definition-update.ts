@@ -39,6 +39,7 @@ import {
   automationWorkspaceSshPin,
   sshTargetGenerationForConnection
 } from './automation-owner-projection'
+import { normalizeAutomationYunxiaoTodoPoolSource } from './yunxiao-automation-todo-pool-source'
 import type { AutomationDefinitionOperations } from './automation-definition-operations'
 
 export type AutomationBatchUpdate = { id: string; updates: AutomationUpdateInput }
@@ -157,6 +158,9 @@ export function mergeAutomationUpdate(
     precheck: Object.hasOwn(definedUpdates, 'precheck')
       ? normalizeAutomationPrecheck(definedUpdates.precheck)
       : normalizeAutomationPrecheck(current.precheck),
+    yunxiaoTodoPool: Object.hasOwn(definedUpdates, 'yunxiaoTodoPool')
+      ? normalizeAutomationYunxiaoTodoPoolSource(definedUpdates.yunxiaoTodoPool)
+      : normalizeAutomationYunxiaoTodoPoolSource(current.yunxiaoTodoPool),
     projectId: repoId,
     // Why the wire object is ignored: contexts are the storing authority's own
     // registry speaking. A move restates them from that registry, anything else

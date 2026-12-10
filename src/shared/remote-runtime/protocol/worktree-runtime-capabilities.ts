@@ -59,6 +59,9 @@ export const WORKTREE_VISIBILITY_SOURCE_DEFAULTS_RUNTIME_CAPABILITY =
 // Capable clients wait for deletion and display removing rows. Legacy clients receive acceptance early, so hosts hide those rows to avoid showing them as normal workspaces.
 export const WORKTREE_BACKGROUND_REMOVAL_RUNTIME_CAPABILITY =
   'worktree.background-removal.v1' as const
+// Why: requirement reviews persist per-pane state on workspace metadata; an older host
+// strips the field, so the client must know before it reports a confirmed review.
+export const REQUIREMENT_REVIEW_RUNTIME_CAPABILITY = 'requirement-review.v1' as const
 
 // Hosts that record another owner's verified automation run on the workspaces it creates there.
 export const WORKTREE_CLIENT_AUTOMATION_PROVENANCE_RUNTIME_CAPABILITY =

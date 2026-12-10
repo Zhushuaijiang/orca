@@ -15,6 +15,7 @@ export const AI_VAULT_IPC_CHANNELS = [
   'aiVault:getFirstUserPrompt',
   'aiVault:deleteSession',
   'aiVault:searchSessions',
+  'aiVault:searchYunxiaoSessions',
   'aiVault:searchStatus',
   'aiVault:setSearchEnabled',
   'aiVault:clearSearchIndex'

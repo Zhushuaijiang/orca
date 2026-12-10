@@ -19,6 +19,11 @@ export function connectorDescription(id: BotConnectorId): string {
         'bots.connectors.slack',
         'Chat with the bot from Slack channels and direct messages.'
       )
+    case 'dingtalk':
+      return translate(
+        'bots.connectors.dingtalk',
+        'Chat with the bot directly from DingTalk groups and direct messages via local Stream mode.'
+      )
     case 'discord':
       return translate(
         'bots.connectors.discord',

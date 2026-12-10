@@ -1,7 +1,10 @@
+import {
+  getConnectionExecutionHostId,
+  normalizeHostPart
+} from '../../../../shared/execution-host/execution-host'
+import { recordYunxiaoRequirementOutcomeFromAgentStatus } from '../../runtime-yunxiao-requirement-gate'
 import { RuntimeCommandCodeCompletion } from './terminal-command-code-completion'
-
 import type { RuntimePtyWorktreeRecord } from '../records/runtime-terminal-state-records'
-
 import {
   extractLastOsc7Uri,
   extractOscScanTail
@@ -138,6 +141,12 @@ export abstract class OrcaRuntimeWithCreateTerminalSideEffectCommandCodeDetector
         )
       }
       for (const target of targets) {
+        recordYunxiaoRequirementOutcomeFromAgentStatus(
+          this.store,
+          target.worktreeId,
+          payload,
+          getConnectionExecutionHostId(normalizeHostPart(target.connectionId))
+        )
         if (!this.onTerminalAgentStatus) {
           continue
         }

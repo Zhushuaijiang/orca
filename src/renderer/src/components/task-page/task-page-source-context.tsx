@@ -3,6 +3,7 @@ import { getTaskPageRepoSourceContext } from '@/lib/work-items/task-repo-source-
 import { LIST_TABLE_SPAN_TRACKS_CLASS } from '@/lib/list-interaction/list-table-layout'
 export {
   getTaskPageRepoSourceContext,
+  getGitLabProjectRefFromRepo,
   buildGitLabProviderIdentity
 } from '@/lib/work-items/task-repo-source-context'
 import type {

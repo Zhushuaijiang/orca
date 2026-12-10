@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import { getYunxiaoRequirementCompletionGate } from '../../../../shared/yunxiao-requirement-review-policy'
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import { normalizeStoredTaskSourceContext } from '../../../../shared/work-items/task-source-context'
 import { normalizeWorkspaceLinkedItem } from '../../../../shared/workspace-attachments/workspace-linked-item'
@@ -50,7 +51,11 @@ export function mergeWorktreeMetaForWrite(
   const normalizedUpdates = normalizeWorkspaceAttachmentUpdate(existing, metaUpdates)
   const updated = {
     ...(existing ?? createDefaultWorktreeMeta()),
-    ...normalizeGitHubPRSuppressionUpdate(normalizedUpdates, existing?.linkedPR),
+    // Yunxiao gate coerces last so it rules over the status the sanitized updates carry.
+    ...coerceManualYunxiaoWorktreeCompletion(
+      existing,
+      normalizeGitHubPRSuppressionUpdate(normalizedUpdates, existing?.linkedPR)
+    ),
     ...identity
   }
   updated.linkedWorkItem = normalizeWorkspaceLinkedItem(updated.linkedWorkItem)
@@ -80,4 +85,31 @@ export function isIdentityStampWorktreeMeta(meta: WorktreeMeta): boolean {
       value === undefined ||
       isDeepStrictEqual(value, fresh[key])
   )
+}
+
+/** A manual Yunxiao gate that has not passed blocks 'completed'; park the worktree in review with the blocker recorded. */
+function coerceManualYunxiaoWorktreeCompletion(
+  existing: WorktreeMeta | undefined,
+  updates: Partial<WorktreeMeta>
+): Partial<WorktreeMeta> {
+  if (updates.workspaceStatus !== 'completed') {
+    return updates
+  }
+  const gate = updates.yunxiaoRequirementGate ?? existing?.yunxiaoRequirementGate
+  if (!gate) {
+    return updates
+  }
+  const completionGate = getYunxiaoRequirementCompletionGate(gate.requirementContract)
+  if (completionGate.ready) {
+    return updates
+  }
+  return {
+    ...updates,
+    workspaceStatus: 'in-review',
+    yunxiaoRequirementGate: {
+      ...gate,
+      lastCompletionBlocker: completionGate.gaps.join(' '),
+      updatedAt: Date.now()
+    }
+  }
 }

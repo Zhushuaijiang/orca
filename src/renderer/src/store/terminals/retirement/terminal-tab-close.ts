@@ -1,3 +1,4 @@
+import { collectRecentlyClosedAgentSessions } from '../../slices/recently-closed-agent-session-capture'
 import {
   getTerminalNoticeLifetime,
   retireTerminalNoticeLifetime
@@ -25,7 +26,7 @@ import { dropNativeChatPendingAttachmentsForTab } from '@/components/native-chat
 import { noteAgentLaunchPaneClosedByUser } from '@/lib/agent-session/launch/pane/agent-launch-pane-closes'
 import { settleAgentLaunchPaneStart } from '@/lib/agent-session/launch/pane/agent-launch-pane-start'
 import { settleAttentionRemovedBy } from '../../slices/workspace-attention/attention-removal-follow-up'
-import { runAsAutomaticDeselection } from '../../workspaces/selection/active-worktree-deselection-intent'
+import { closeRetiredTerminalUnifiedTabs } from './terminal-tab-unified-close'
 import { recordDraft, tabBucketDraft } from '../../record-transitions/keyed-record-transitions'
 
 export function createTerminalTabCloseActions(
@@ -42,6 +43,10 @@ export function createTerminalTabCloseActions(
         opts?.precomputedRetirementPlan?.tabId === tabId
           ? opts.precomputedRetirementPlan
           : buildTerminalTabRetirementPlan(get(), tabId)
+      const recentlyClosedAgentSessions =
+        closeReason === 'user' && opts?.captureRecentlyClosed !== false && retirementPlan.worktreeId
+          ? collectRecentlyClosedAgentSessions(get(), retirementPlan.worktreeId, tabId)
+          : []
       const closingPtyIds = new Set([
         ...retirementPlan.localOrSshPtyIds,
         ...retirementPlan.runtimeTerminals.map((terminal) => terminal.ptyId),
@@ -137,6 +142,9 @@ export function createTerminalTabCloseActions(
                   ...(closedTab.shellOverride ? { shellOverride: closedTab.shellOverride } : {}),
                   ...(closedTab.customTitle ? { customTitle: closedTab.customTitle } : {}),
                   ...(closedTab.color ? { color: closedTab.color } : {}),
+                  ...(recentlyClosedAgentSessions.length > 0
+                    ? { agentSessions: recentlyClosedAgentSessions }
+                    : {}),
                   ...(closedPosition ? { position: closedPosition } : {})
                 }
               : null
@@ -293,25 +301,7 @@ export function createTerminalTabCloseActions(
       }
       // Share snapshot/removal sweeps so one path cannot silently miss newly added cleanup.
       sweepRetiredTerminalTabState(get(), tabId, closingWorktreeId)
-      for (const tabs of Object.values(get().unifiedTabsByWorktree)) {
-        const workspaceItem = tabs.find(
-          (entry) => entry.contentType === 'terminal' && entry.entityId === tabId
-        )
-        if (workspaceItem) {
-          const closeUnifiedTab = (): void => {
-            get().closeUnifiedTab(workspaceItem.id, {
-              recordInteraction: opts?.recordInteraction,
-              ...(opts?.preserveWorktreeSelection ? { preserveWorktreeSelection: true } : {}),
-              terminalRetirementHandled: true
-            })
-          }
-          if (closeReason === 'pty-exit') {
-            runAsAutomaticDeselection(closeUnifiedTab)
-          } else {
-            closeUnifiedTab()
-          }
-        }
-      }
+      closeRetiredTerminalUnifiedTabs(get, tabId, closeReason, opts)
     }
   }
 }

@@ -167,11 +167,29 @@ export function useTaskPageSourceAvailabilityPrelude(model: TaskPageRuntimeHosts
       selectedJiraSiteId
     ]
   )
+  const yunxiaoTaskSourceContext = useMemo(
+    () =>
+      normalizeTaskSourceContext({
+        provider: 'yunxiao',
+        projectId: fallbackTaskSourceProjectId,
+        hostId: accountBackedTaskSourceHostId,
+        providerIdentity: {
+          provider: 'yunxiao'
+        },
+        accountLabel: 'Yunxiao'
+      }),
+    [accountBackedTaskSourceHostId, fallbackTaskSourceProjectId]
+  )
   const jiraTaskSourceScopeKey = jiraTaskSourceContext
     ? getTaskSourceCacheScope(jiraTaskSourceContext)
     : providerRuntimeContextKey
   const accountBackedTaskSourceHostAvailability = useMemo<TaskSourceHostAvailability[]>(() => {
-    if (taskSource !== 'linear' && taskSource !== 'jira') {
+    if (
+      taskSource !== 'linear' &&
+      taskSource !== 'jira' &&
+      taskSource !== 'yunxiao' &&
+      taskSource !== 'code-merge'
+    ) {
       return []
     }
     const host = hostRegistryById.get(accountBackedTaskSourceHostId)
@@ -189,6 +207,7 @@ export function useTaskPageSourceAvailabilityPrelude(model: TaskPageRuntimeHosts
     linearTaskSourceContext,
     jiraTaskSourceContext,
     jiraTaskSourceScopeKey,
+    yunxiaoTaskSourceContext,
     accountBackedTaskSourceHostAvailability
   })
 }

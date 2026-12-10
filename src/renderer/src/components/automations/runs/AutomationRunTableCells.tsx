@@ -2,7 +2,10 @@ import React from 'react'
 import { cn } from '@/lib/class-names'
 import { LIST_TABLE_SPAN_TRACKS_CLASS } from '@/lib/list-interaction/list-table-layout'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
-import type { AutomationRunStatus } from '../../../../../shared/automations/history/automation-run'
+import type {
+  AutomationRun,
+  AutomationRunStatus
+} from '../../../../../shared/automations/history/automation-run'
 import { formatAutomationDateTime } from '../automation-page-parts'
 import { formatAutomationCost } from './automation-usage-model'
 import { AutomationRunStatusLabel } from './AutomationRunStatusDot'
@@ -62,14 +65,16 @@ export function AutomationRunIdentityCell({
 }
 
 export function AutomationRunResultCell({
-  status
+  status,
+  run
 }: {
   status: AutomationRunStatus
+  run?: Pick<AutomationRun, 'error'>
 }): React.JSX.Element {
   return (
     <div className="flex min-w-0 justify-start">
       {/* Shrink so a long translation truncates instead of overflowing into Workspace. */}
-      <AutomationRunStatusLabel status={status} className="shrink" />
+      <AutomationRunStatusLabel status={status} run={run} className="shrink" />
     </div>
   )
 }

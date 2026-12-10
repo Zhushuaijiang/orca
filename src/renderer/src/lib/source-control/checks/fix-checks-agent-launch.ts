@@ -1,3 +1,4 @@
+import { resolveSourceControlDiscoveryHostKey } from '@/lib/source-control-launch-discovery-host'
 import type { StartFixChecksAgentArgs } from './fix-checks-agent-launch-request'
 import { ensureAgentLaunchPreferences } from '@/runtime/agent-launch-settings/use-host-agent-launch-preferences'
 import type { AgentLaunchPreferences } from '@/runtime/agent-launch-settings/host-agent-launch-preferences-resource'
@@ -210,10 +211,22 @@ async function launchFixChecksAgent(args: StartFixChecksAgentArgs): Promise<bool
           targetWorktree
         )
       : undefined
+    const targetRecipe = structuredClone(
+      resolveSourceControlActionRecipe({
+        settings: latestStore.settings,
+        repo: targetRepo,
+        actionId: 'fixChecks',
+        discoveryHostKey: resolveSourceControlDiscoveryHostKey(
+          latestStore,
+          targetWorktreeId,
+          repo?.connectionId ?? null
+        )
+      })
+    )
     const { commandInput: projectedPrompt, ...projection } = projectSourceControlActionLaunch(
-      recipe,
+      targetRecipe,
       agent,
-      { renderedPrompt: prompt, settings: store.settings }
+      { renderedPrompt: prompt, settings: latestStore.settings }
     )
     let revealFailed = false
     const result = launchAgentInNewTabWithOutcome({

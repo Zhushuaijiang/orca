@@ -95,6 +95,7 @@ export function TaskPageGitHubListChrome({
     setNewIssueLabels,
     setNewIssueAssignees,
     setNewIssueRepoId,
+    resetNewIssueProviderToGithub,
     newIssueTargetRepo,
     activeGithubTaskKind,
     appliedTaskQuery,
@@ -284,6 +285,7 @@ export function TaskPageGitHubListChrome({
               setNewIssueLabels(seed.labels)
               setNewIssueAssignees(seed.assignees)
               setNewIssueRepoId(seed.repoId)
+              resetNewIssueProviderToGithub()
               setNewIssueOpen(true)
             }}
           />

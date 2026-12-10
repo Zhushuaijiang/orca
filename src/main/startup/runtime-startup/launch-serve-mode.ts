@@ -1,3 +1,4 @@
+import { startConfiguredAgentSkillServices } from '../configured-agent-skill-services'
 import { ORCA_LAYOUT_OWNER_IS_MAIN } from '../../../shared/workspace-layout/layout-owner-switch'
 import { placeUnshownLiveTerminalsBestEffort } from '../../runtime/terminal/adoption/unshown-live-terminal-placement'
 import type { OrcaRuntimeRpcServer } from '../../runtime/rpc/server/runtime-rpc'
@@ -101,6 +102,8 @@ export async function launchServeMode(
   await registerCliForHeadlessServe()
   // Headless automation cannot wait for a renderer that never opens.
   state.core.automations?.start()
+  // Serve hosts must start configured skill review/routing services too.
+  startConfiguredAgentSkillServices(() => state.store?.getSettings())
   // Arm history-removal GC without a window so interrupted serve deletions do not leak until desktop launch.
   void scheduleAllPendingHistoryTreeRemovals()
   emitServeBrowserIdentityActionLine(getBrowserIdentityModeStatus())

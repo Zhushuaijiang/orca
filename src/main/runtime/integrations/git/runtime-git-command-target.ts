@@ -33,6 +33,7 @@ export type RuntimeGitTarget = {
 }
 
 export type RuntimeGitCommandHost = {
+  resolveRuntimeAuxiliaryTarget?(selector: string): Promise<RuntimeGitTarget>
   resolveRuntimeGitTarget(selector: string): Promise<RuntimeGitTarget>
   getRuntimeSettings(): SourceControlAiSettingsInput
   getCommitMessageAgentEnvironment?(): CommitMessageAgentEnvironmentResolvers | undefined

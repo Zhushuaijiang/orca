@@ -8,6 +8,8 @@ import { TaskPageGitHubList } from './github/listing/List'
 import { TaskPageGitLabTodoList } from './gitlab/TodoList'
 import { TaskPageGitLabItemList } from './gitlab/ItemList'
 import { TaskPageJiraContent } from './jira/Content'
+import { TaskPageYunxiaoWorkItemList } from '@/components/task-page-yunxiao-work-item-list'
+import { TaskPageCodeMergeWorkspace } from '@/components/task-page-code-merge-workspace'
 export function TaskPageContent({
   model
 }: {
@@ -27,7 +29,9 @@ export function TaskPageContent({
     setDialogWorkItem,
     handleDialogReviewRequestsChange,
     closeTaskDetailPage,
-    handleUseWorkItem
+    handleUseWorkItem,
+    handleUseYunxiaoItem,
+    openComposerForCodeMerge
   } = model
   return taskSource === 'github' && dialogWorkItem ? (
     dialogWorkItem.type === 'pr' ? (
@@ -75,6 +79,10 @@ export function TaskPageContent({
     <TaskPageGitLabTodoList model={model} />
   ) : taskSource === 'gitlab' ? (
     <TaskPageGitLabItemList model={model} />
+  ) : taskSource === 'code-merge' ? (
+    <TaskPageCodeMergeWorkspace onOpenCodeMergeComposer={openComposerForCodeMerge} />
+  ) : taskSource === 'yunxiao' ? (
+    <TaskPageYunxiaoWorkItemList onStartWorkspace={handleUseYunxiaoItem} />
   ) : (
     <TaskPageJiraContent model={model} />
   )

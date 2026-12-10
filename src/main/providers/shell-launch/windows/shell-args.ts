@@ -1,3 +1,5 @@
+import { planWindowsCmdStartupCommand } from '../../windows-cmd-startup-command'
+import { getPowerShellEncodedStartupCommand } from '../../windows-powershell-startup-command'
 import { win32 as pathWin32 } from 'node:path'
 import { isWindowsGitBashShellPath } from '../../../pty/shell-startup/git-bash'
 import { parseWslPath } from '../../../wsl/filesystem/unc-path-access'
@@ -10,19 +12,10 @@ import {
 import { quotePosixShell } from '../../../../shared/shell/launch/shell-argument-quoting'
 import { getBashWrapperLaunchArgs } from '../../local-pty/local-pty-shell-ready'
 import { ensureShellReadyWrappersAt } from '../../local-pty/local-pty-shell-ready-wrapper-generation'
-import { encodePowerShellCommand } from '../../../../shared/shell/launch/powershell-command-encoding'
-import {
-  getPowerShellOsc133Bootstrap,
-  getPowerShellOsc133StartupCommandMark
-} from '../../../pty/shell-startup/powershell-osc133-bootstrap'
-import { quoteStartupArg } from '../../../../shared/agent-launch/startup/tui-agent-startup-shell'
 import { WSL_GUEST_ROOT_MARKER_COMMAND } from '../../../../shared/shell/wsl/wsl-guest-root-marker'
 
 /** cmd.exe's own documented ceiling; callers that go through sshd budget below it. */
-export const CMD_EXE_COMMAND_LINE_MAX_CHARS = 8191
-const STARTUP_COMMAND_TEXT_MAX_CHARS = 6000
-// Includes ~400 encoded chars for the startup command mark so real commands keep the prior budget.
-const POWERSHELL_ENCODED_COMMAND_ARG_MAX_CHARS = 28_400
+export { CMD_EXE_COMMAND_LINE_MAX_CHARS } from '../../windows-cmd-startup-command'
 const CMD_UTF8_SETUP_COMMAND = 'chcp 65001 > nul'
 export const ORCA_CODEX_LAUNCH_PREFLIGHT_CMD_QUOTE_ENV = 'ORCA_CODEX_LAUNCH_PREFLIGHT_CMD_QUOTE'
 const CMD_CODEX_LAUNCH_PREFLIGHT = `if defined ORCA_CODEX_LAUNCH_PREFLIGHT call %${ORCA_CODEX_LAUNCH_PREFLIGHT_CMD_QUOTE_ENV}%%ORCA_CODEX_LAUNCH_PREFLIGHT%%${ORCA_CODEX_LAUNCH_PREFLIGHT_CMD_QUOTE_ENV}% agent hooks prepare-codex > nul 2>&1`
@@ -47,6 +40,8 @@ export type WindowsShellLaunchArgs = {
   shellArgs: string[]
   /** Startup is already in argv; suppress a second stdin write. */
   startupCommandDeliveredInShellArgs?: boolean
+  /** Command read by the shell bootstrap instead of typed into the terminal. */
+  startupCommandEnv?: string
   /** Native node-pty cwd; WSL launches from Windows home and performs guest cd through argv. */
   effectiveCwd: string
   /** Requested path to validate even when WSL launches from a different native cwd. */
@@ -58,54 +53,9 @@ export type WindowsShellWslContext = {
   treatPosixCwdAsWsl?: boolean
 }
 
-function getCmdShellArgStartupCommand(command?: string): string | null {
-  if (!command || command.length > STARTUP_COMMAND_TEXT_MAX_CHARS) {
-    return null
-  }
-  // node-pty C-runtime escaping changes cmd /K quotes; interactive stdin preserves them.
-  if (command.includes('"')) {
-    return null
-  }
-  const commandArg = `${CMD_UTF8_SETUP_COMMAND} & ${command}`
-  if (commandArg.length > CMD_EXE_COMMAND_LINE_MAX_CHARS) {
-    return null
-  }
-  return command
-}
-
-function getPowerShellRestoreCwdCommand(cwd: string): string {
-  // Profiles may change directory; restore requested PTY cwd afterward.
-  return [
-    '',
-    `try { Set-Location -LiteralPath ${quoteStartupArg(cwd, 'powershell')} -ErrorAction Stop } catch { Write-Warning "Failed to restore working directory: $_" }`
-  ].join('\n')
-}
-
-function getPowerShellEncodedCommand(
-  cwd: string,
-  startupCommand?: string
-): {
-  encodedCommand: string
-  startupCommandDeliveredInShellArgs?: boolean
-} {
-  const bootstrap = `${getPowerShellOsc133Bootstrap()}${getPowerShellRestoreCwdCommand(cwd)}`
-  if (!startupCommand || startupCommand.length > STARTUP_COMMAND_TEXT_MAX_CHARS) {
-    return { encodedCommand: encodePowerShellCommand(bootstrap) }
-  }
-
-  const command = `${bootstrap}\n${getPowerShellOsc133StartupCommandMark()}\n${startupCommand}`
-  const encodedCommand = encodePowerShellCommand(command)
-  // UTF-16/base64 expands payloads; leave margin under CreateProcess 32,767-character limit.
-  if (encodedCommand.length > POWERSHELL_ENCODED_COMMAND_ARG_MAX_CHARS) {
-    return { encodedCommand: encodePowerShellCommand(bootstrap) }
-  }
-
-  return {
-    encodedCommand,
-    startupCommandDeliveredInShellArgs: true
-  }
-}
-
+/**
+ * Builds wsl.exe arguments that enter the target directory through the distro shell.
+ */
 function buildWslShellArgs(linuxCwd: string, distro?: string): string[] {
   ensureShellReadyWrappersAt()
   const setupCommand = [
@@ -132,27 +82,32 @@ export function resolveWindowsShellLaunchArgs(
   const nativeCwd = msysDrivePathToWindows(cwd)
 
   if (shellBasename === 'cmd.exe') {
-    const shellArgStartupCommand = getCmdShellArgStartupCommand(startupCommand)
     const startupCommands = [
       CMD_UTF8_SETUP_COMMAND,
-      ...(codexLaunchPreflightCommand ? [CMD_CODEX_LAUNCH_PREFLIGHT] : []),
-      ...(shellArgStartupCommand ? [shellArgStartupCommand] : [])
+      ...(codexLaunchPreflightCommand ? [CMD_CODEX_LAUNCH_PREFLIGHT] : [])
     ]
+    const startup = planWindowsCmdStartupCommand(startupCommand, startupCommands.join(' & '))
+    if (startup.command) {
+      startupCommands.push(startup.command)
+    }
     return {
       shellArgs: ['/K', startupCommands.join(' & ')],
-      ...(shellArgStartupCommand ? { startupCommandDeliveredInShellArgs: true } : {}),
+      ...(startup.command ? { startupCommandDeliveredInShellArgs: true } : {}),
       effectiveCwd: nativeCwd,
       validationCwd: nativeCwd
     }
   }
 
   if (shellBasename === 'powershell.exe' || shellBasename === 'pwsh.exe') {
-    const powerShellCommand = getPowerShellEncodedCommand(nativeCwd, startupCommand)
+    const powerShellCommand = getPowerShellEncodedStartupCommand(nativeCwd, startupCommand)
     // Windows status requires OSC 133 prompt/readline hooks after profiles; encoded delivery follows powershell-osc133-bootstrap.ts MDE review.
     return {
       shellArgs: ['-NoLogo', '-NoExit', '-EncodedCommand', powerShellCommand.encodedCommand],
       ...(powerShellCommand.startupCommandDeliveredInShellArgs
         ? { startupCommandDeliveredInShellArgs: true }
+        : {}),
+      ...(powerShellCommand.startupCommandEnv !== undefined
+        ? { startupCommandEnv: powerShellCommand.startupCommandEnv }
         : {}),
       effectiveCwd: nativeCwd,
       validationCwd: nativeCwd

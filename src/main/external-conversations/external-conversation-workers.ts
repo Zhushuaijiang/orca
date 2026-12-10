@@ -285,6 +285,29 @@ export class ConversationWorkers {
     }
   }
 
+  clearWhere(predicate: (paneKey: string) => boolean): void {
+    for (const paneKey of this.tracked.keys()) {
+      if (predicate(paneKey)) {
+        this.tracked.delete(paneKey)
+      }
+    }
+    for (const paneKey of this.known) {
+      if (predicate(paneKey)) {
+        this.known.delete(paneKey)
+      }
+    }
+    for (const [paneKey, entry] of this.pending) {
+      if (predicate(paneKey)) {
+        settle(entry)
+        this.pending.delete(paneKey)
+      }
+    }
+    if (this.openPanes().length === 0) {
+      this.poll?.cancel()
+      this.poll = null
+    }
+  }
+
   clear(): void {
     this.generation++
     this.poll?.cancel()

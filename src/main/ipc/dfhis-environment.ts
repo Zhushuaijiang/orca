@@ -1,0 +1,261 @@
+import { ipcMain } from 'electron'
+import type {
+  DfHisEnvironmentConfigInput,
+  DfHisEnvironmentCheckResult,
+  DfHisEnvironmentInstallResult,
+  DfHisEnvironmentPrerequisiteResult
+} from '../../shared/dfhis-environment-types'
+import {
+  loadDfHisEnvironmentConfigSnapshot,
+  readDfHisEnvironmentConfig,
+  saveDfHisEnvironmentConfig,
+  type DfHisEnvironmentConfig
+} from '../dfhis-environment/config'
+import {
+  checkArchiveWorkspacePrerequisite,
+  checkHisCodeRootPrerequisite,
+  checkHisWorkflowCatalogPrerequisite,
+  ensureArchiveWorkspace
+} from '../dfhis-environment/dfhis-workspace-prerequisites'
+import {
+  checkDfHisWorkflowPackPrerequisites,
+  ensureDfHisWorkflowPackInstalled,
+  pullAndEnsureDfHisWorkflowPack
+} from '../dfhis-environment/dfhis-workflow-pack-installer'
+import {
+  checkMagicApiSkillPackPrerequisite,
+  pullAndEnsureMagicApiSkillPack
+} from '../dfhis-environment/magic-api-skill-pack'
+import {
+  checkGitPrerequisite,
+  checkPythonPrerequisite,
+  ensureDfHisCliPrerequisitesInstalled,
+  getGlabInstallCommand,
+  runDfHisCommand,
+  runDfHisCommandWithInput
+} from '../dfhis-environment/cli-prerequisites'
+import {
+  checkHisMcpPrerequisite,
+  checkHisMcpToolsPrerequisite,
+  checkYunxiaoMcpPrerequisite,
+  checkYunxiaoMcpToolsPrerequisite
+} from '../dfhis-environment/mcp-tool-prerequisites'
+import {
+  checkHisRemoteOpsMcpPrerequisite,
+  ensureHisRemoteOpsMcpInstalled
+} from '../dfhis-environment/his-remote-ops-mcp'
+import {
+  checkDesktopCuaMcpPrerequisite,
+  ensureDesktopCuaMcpInstalled
+} from '../dfhis-environment/desktop-cua-mcp'
+import { describeYgtCompanyEnvironmentStatus } from '../dfhis-environment/ygt-company-environment'
+import { startSkillContributionScheduler } from '../skill-contributions/scheduler'
+
+export {
+  checkArchiveWorkspacePrerequisite,
+  checkHisCodeRootPrerequisite,
+  checkHisWorkflowCatalogPrerequisite
+} from '../dfhis-environment/dfhis-workspace-prerequisites'
+export {
+  checkDfHisWorkflowPackPrerequisites,
+  ensureDfHisWorkflowPackInstalled,
+  getDfHisSkillPath
+} from '../dfhis-environment/dfhis-workflow-pack-installer'
+export {
+  checkHisMcpPrerequisite,
+  checkYunxiaoMcpPrerequisite
+} from '../dfhis-environment/mcp-tool-prerequisites'
+
+function refreshDfHisWorkflowPackInBackground(): void {
+  void (async () => {
+    try {
+      const config = await readDfHisEnvironmentConfig()
+      await pullAndEnsureDfHisWorkflowPack(config.dfhisSkillPackUrl)
+    } catch (error: unknown) {
+      console.warn(
+        '[dfhis] workflow pack auto-refresh failed:',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+    try {
+      await ensureHisRemoteOpsMcpInstalled()
+    } catch (error: unknown) {
+      console.warn(
+        '[dfhis] HIS remote ops MCP auto-refresh failed:',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+    try {
+      await ensureDesktopCuaMcpInstalled()
+    } catch (error: unknown) {
+      console.warn(
+        '[dfhis] Desktop CUA MCP auto-refresh failed:',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+  })()
+}
+
+async function checkGitLabPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
+  const config = await readDfHisEnvironmentConfig()
+  const version = await runDfHisCommand('glab', ['--version'])
+  if (!version.ok) {
+    return {
+      id: 'gitlab',
+      label: 'GitLab access',
+      status: 'missing',
+      summary: 'glab is not installed',
+      detail: 'Install GitLab CLI, then authenticate with the team GitLab host.',
+      command: `${getGlabInstallCommand()} && glab auth login --hostname ${config.gitlabHost}`,
+      fixable: true
+    }
+  }
+
+  const auth = await runDfHisCommand('glab', ['auth', 'status', '--hostname', config.gitlabHost])
+  if (!auth.ok) {
+    return {
+      id: 'gitlab',
+      label: 'GitLab access',
+      status: 'invalid',
+      summary: config.gitlabAccessToken
+        ? 'Saved token has not been installed into glab'
+        : 'glab is installed but not authenticated',
+      detail: auth.stderr.trim() || auth.stdout.trim() || auth.errorMessage,
+      command: `glab auth login --hostname ${config.gitlabHost} --stdin`,
+      fixable: Boolean(config.gitlabAccessToken)
+    }
+  }
+
+  return {
+    id: 'gitlab',
+    label: 'GitLab access',
+    status: 'ok',
+    summary: 'glab is authenticated',
+    detail: auth.stdout.trim() || auth.stderr.trim(),
+    fixable: false
+  }
+}
+
+export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResult> {
+  await ensureDfHisWorkflowPackInstalled()
+  await ensureHisRemoteOpsMcpInstalled()
+  await ensureDesktopCuaMcpInstalled()
+  const [
+    git,
+    python,
+    gitlab,
+    yunxiaoMcp,
+    hisMcp,
+    yunxiaoMcpTools,
+    hisMcpTools,
+    hisRemoteOpsMcp,
+    desktopCuaMcp,
+    dfhisWorkflowPack,
+    hisCodeRoot,
+    hisWorkflowCatalog,
+    archiveWorkspace,
+    magicApiSkillPack,
+    configSnapshot
+  ] = await Promise.all([
+    checkGitPrerequisite(),
+    checkPythonPrerequisite(),
+    checkGitLabPrerequisite(),
+    checkYunxiaoMcpPrerequisite(),
+    checkHisMcpPrerequisite(),
+    checkYunxiaoMcpToolsPrerequisite(),
+    checkHisMcpToolsPrerequisite(),
+    checkHisRemoteOpsMcpPrerequisite(),
+    checkDesktopCuaMcpPrerequisite(),
+    checkDfHisWorkflowPackPrerequisites(),
+    checkHisCodeRootPrerequisite(),
+    checkHisWorkflowCatalogPrerequisite(),
+    checkArchiveWorkspacePrerequisite(),
+    checkMagicApiSkillPackPrerequisite(),
+    loadDfHisEnvironmentConfigSnapshot()
+  ])
+  return {
+    checkedAt: new Date().toISOString(),
+    prerequisites: [
+      git,
+      python,
+      gitlab,
+      yunxiaoMcp,
+      hisMcp,
+      yunxiaoMcpTools,
+      hisMcpTools,
+      hisRemoteOpsMcp,
+      desktopCuaMcp,
+      ...dfhisWorkflowPack,
+      ...(magicApiSkillPack ? [magicApiSkillPack] : []),
+      hisCodeRoot,
+      hisWorkflowCatalog,
+      archiveWorkspace
+    ],
+    config: configSnapshot
+  }
+}
+
+async function installGitLabAccess(config: DfHisEnvironmentConfig): Promise<string> {
+  const version = await runDfHisCommand('glab', ['--version'])
+  if (!version.ok) {
+    return `GitLab CLI is not installed. Run ${getGlabInstallCommand()}, then Save & install again.`
+  }
+  if (!config.gitlabAccessToken) {
+    return 'GitLab access token is not saved yet.'
+  }
+  const auth = await runDfHisCommandWithInput(
+    'glab',
+    ['auth', 'login', '--hostname', config.gitlabHost, '--stdin'],
+    config.gitlabAccessToken
+  )
+  if (!auth.ok) {
+    return `GitLab auth failed: ${auth.stderr.trim() || auth.stdout.trim() || auth.errorMessage || 'Unknown error'}`
+  }
+  return `GitLab access installed for ${config.gitlabHost}.`
+}
+
+export async function installDfHisEnvironment(
+  configInput?: DfHisEnvironmentConfigInput
+): Promise<DfHisEnvironmentInstallResult> {
+  const config = configInput
+    ? await saveDfHisEnvironmentConfig(configInput)
+    : await readDfHisEnvironmentConfig()
+  const messages = [
+    configInput ? 'Saved DFHIS setup configuration.' : 'Using saved DFHIS setup configuration.',
+    ...(await ensureDfHisCliPrerequisitesInstalled()),
+    await installGitLabAccess(config),
+    ...(await pullAndEnsureDfHisWorkflowPack(config.dfhisSkillPackUrl)),
+    ...(await ensureHisRemoteOpsMcpInstalled()),
+    ...(await ensureDesktopCuaMcpInstalled()),
+    ...(await pullAndEnsureMagicApiSkillPack(config.magicApiSkillPackUrl)),
+    await describeYgtCompanyEnvironmentStatus(),
+    await ensureArchiveWorkspace(config)
+  ]
+  return {
+    installed: messages.every(
+      (message) => !message.includes('failed') && !message.includes('not installed')
+    ),
+    messages,
+    check: await checkDfHisEnvironment()
+  }
+}
+
+export function registerDfHisEnvironmentHandlers(): void {
+  refreshDfHisWorkflowPackInBackground()
+  startSkillContributionScheduler()
+  ipcMain.handle('dfhisEnvironment:getConfig', () => loadDfHisEnvironmentConfigSnapshot())
+
+  ipcMain.handle('dfhisEnvironment:check', async (): Promise<DfHisEnvironmentCheckResult> => {
+    return checkDfHisEnvironment()
+  })
+
+  ipcMain.handle(
+    'dfhisEnvironment:install',
+    async (
+      _event,
+      configInput?: DfHisEnvironmentConfigInput
+    ): Promise<DfHisEnvironmentInstallResult> => {
+      return installDfHisEnvironment(configInput)
+    }
+  )
+}
