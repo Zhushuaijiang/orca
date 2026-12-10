@@ -6,7 +6,7 @@ import {
 } from '../../../../shared/source-control/ai/generation/commit-message-agent-spec'
 import { isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'
 import { getAgentSessionOptionLaunchCatalog } from '../../../../shared/agent-session/options/agent-session-option-catalog'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
@@ -33,6 +33,7 @@ export function AuxiliaryModelRouteFields({
   id,
   onChange
 }: Props): React.JSX.Element {
+  const t = useTranslate()
   const agents = listCommitMessageAgentCapabilities('commitMessage').filter(
     (agent) =>
       !settings.disabledTuiAgents?.includes(agent.id) &&
@@ -70,7 +71,7 @@ export function AuxiliaryModelRouteFields({
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label htmlFor={`${id}-agent`}>{translate('auxiliary.agent', 'Agent')}</Label>
+          <Label htmlFor={`${id}-agent`}>{t('auxiliary.agent', 'Agent')}</Label>
           <Select
             value={route?.agentId ?? '__inherit'}
             onValueChange={(value) =>
@@ -86,9 +87,7 @@ export function AuxiliaryModelRouteFields({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__inherit">
-                {translate('auxiliary.inherit', 'Use default')}
-              </SelectItem>
+              <SelectItem value="__inherit">{t('auxiliary.inherit', 'Use default')}</SelectItem>
               {agents.map((agent) => (
                 <SelectItem key={agent.id} value={agent.id}>
                   {agent.label}
@@ -98,7 +97,7 @@ export function AuxiliaryModelRouteFields({
           </Select>
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`${id}-model`}>{translate('auxiliary.model', 'Model')}</Label>
+          <Label htmlFor={`${id}-model`}>{t('auxiliary.model', 'Model')}</Label>
           <Select
             value={modelId || '__inherit'}
             disabled={!capability}
@@ -108,9 +107,7 @@ export function AuxiliaryModelRouteFields({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__inherit">
-                {translate('auxiliary.inherit', 'Use default')}
-              </SelectItem>
+              <SelectItem value="__inherit">{t('auxiliary.inherit', 'Use default')}</SelectItem>
               {models.map((entry) => (
                 <SelectItem key={entry.id} value={entry.id}>
                   {entry.label}
@@ -126,7 +123,7 @@ export function AuxiliaryModelRouteFields({
       {capability?.modelSource === 'dynamic' ? (
         <div className="space-y-2">
           <Label htmlFor={`${id}-custom-model`}>
-            {translate('auxiliary.customModel', 'Exact model ID (optional)')}
+            {t('auxiliary.customModel', 'Exact model ID (optional)')}
           </Label>
           <Input
             id={`${id}-custom-model`}
@@ -138,9 +135,7 @@ export function AuxiliaryModelRouteFields({
       ) : null}
       {model?.thinkingLevels?.length ? (
         <div className="space-y-2">
-          <Label htmlFor={`${id}-thinking`}>
-            {translate('auxiliary.thinking', 'Reasoning effort')}
-          </Label>
+          <Label htmlFor={`${id}-thinking`}>{t('auxiliary.thinking', 'Reasoning effort')}</Label>
           <Select
             value={route?.thinkingByHost?.[hostKey] ?? '__inherit'}
             onValueChange={(value) => {
@@ -162,9 +157,7 @@ export function AuxiliaryModelRouteFields({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__inherit">
-                {translate('auxiliary.inherit', 'Use default')}
-              </SelectItem>
+              <SelectItem value="__inherit">{t('auxiliary.inherit', 'Use default')}</SelectItem>
               {model.thinkingLevels.map((level) => (
                 <SelectItem key={level.id} value={level.id}>
                   {level.label}
@@ -182,10 +175,7 @@ export function AuxiliaryModelRouteFields({
             onCheckedChange={(fallbackToDefault) => onChange({ ...route, fallbackToDefault })}
           />
           <Label htmlFor={`${id}-fallback`}>
-            {translate(
-              'auxiliary.fallback',
-              'Retry with the original task model if generation fails'
-            )}
+            {t('auxiliary.fallback', 'Retry with the original task model if generation fails')}
           </Label>
         </div>
       ) : null}

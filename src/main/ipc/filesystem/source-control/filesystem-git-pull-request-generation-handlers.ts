@@ -1,4 +1,7 @@
-import { getCommitMessageModelDiscoveryHostKeyForLocalRuntime } from '../../../../shared/source-control/ai/generation/commit-message-host-key'
+import {
+  getCommitMessageModelDiscoveryHostKey,
+  getCommitMessageModelDiscoveryHostKeyForLocalRuntime
+} from '../../../../shared/source-control/ai/generation/commit-message-host-key'
 import {
   textGenerationFailure,
   textGenerationFailureCodeFields
@@ -14,7 +17,6 @@ import {
   resolveCommitMessageSettings,
   type GeneratePullRequestFieldsResult
 } from '../../../text-generation/commit-message-text-generation'
-import { getCommitMessageModelDiscoveryHostKey } from '../../../../shared/source-control/ai/generation/commit-message-host-key'
 import { getPullRequestDraftContext } from '../../../text-generation/pull-request-context/pull-request-context'
 import { prepareLocalCommitMessageAgentEnv } from '../../../text-generation/execution/commit-message-agent-environment'
 import { SSH_HOST_NOT_SERVED_MESSAGE } from '../../../providers/ssh-host-not-served-error'

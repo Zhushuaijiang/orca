@@ -47,7 +47,9 @@ export type AiVaultScanNoticeSummary = {
   otherNoticesDropped: number
 }
 
-export function summarizeAiVaultScanNotices(result: AiVaultScanIssueView): AiVaultScanNoticeSummary {
+export function summarizeAiVaultScanNotices(
+  result: AiVaultScanIssueView
+): AiVaultScanNoticeSummary {
   const oversizedPaths = new Set<string>()
   const otherNotices: AiVaultScanIssue[] = []
   for (const issue of aiVaultScanNoticeIssues(result)) {

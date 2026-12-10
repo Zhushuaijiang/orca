@@ -67,16 +67,7 @@ function collectOpenAgentSessions(
     worktreeId === workspaceId || tabIds.has(paneKey.slice(0, paneKey.indexOf(':')))
   const identities: OpenAgentSessionIdentity[] = []
 
-  const liveEntries =
-    typeof (state.agentStatusByPaneKey as { values?: unknown }).values === 'function'
-      ? Array.from(state.agentStatusByPaneKey.values())
-      : Object.values(
-          state.agentStatusByPaneKey as unknown as Record<
-            string,
-            NonNullable<ReturnType<AppState['agentStatusByPaneKey']['get']>>
-          >
-        )
-  for (const entry of liveEntries) {
+  for (const entry of state.agentStatusByPaneKey.values()) {
     if (entry.providerSession && belongsToWorkspace(entry.worktreeId, entry.paneKey)) {
       identities.push({ agent: entry.agentType, sessionId: entry.providerSession.id })
     }

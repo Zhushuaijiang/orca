@@ -211,6 +211,14 @@ export async function listDirectory(
   return parsePropfindBody(await response.text(), connection.username, selfPath)
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return isRecord(value) ? value : null
+}
+
 export async function whoAmI(
   fetchLike: FetchLike,
   connection: NextcloudConnection
@@ -231,26 +239,14 @@ export async function whoAmI(
       `Nextcloud 返回 ${response.status} ${response.statusText}`
     )
   }
-  const payload = (await response.json()) as {
-    ocs?: { data?: { id?: string; 'display-name'?: string } }
-  }
-  const data = payload.ocs?.data
-  if (!data?.id) {
+  const payload: unknown = await response.json()
+  const data = asRecord(asRecord(asRecord(payload)?.ocs)?.data)
+  const id = typeof data?.id === 'string' ? data.id : ''
+  if (!id) {
     throw new NextcloudError('action_failed', '无法读取用户信息：响应缺少 ocs.data.id')
   }
-  return { id: data.id, displayName: data['display-name'] ?? null }
-}
-
-type OcsSearchPayload = {
-  ocs?: {
-    data?: {
-      entries?: {
-        title?: string
-        subline?: string
-        attributes?: { fileId?: string; path?: string; dir?: boolean }
-      }[]
-    }
-  }
+  const displayName = typeof data?.['display-name'] === 'string' ? data['display-name'] : null
+  return { id, displayName }
 }
 
 /** Parse a `Link: <...>; rel="next"` header's cursor out of a search response. */
@@ -271,20 +267,23 @@ export function parseSearchCursor(linkHeader: string | null): string | null {
 }
 
 export function parseSearchPayload(payload: unknown): KbSearchEntry[] {
-  const entries = (payload as OcsSearchPayload)?.ocs?.data?.entries ?? []
+  const rawEntries = asRecord(asRecord(asRecord(payload)?.ocs)?.data)?.entries
+  const entries = Array.isArray(rawEntries) ? rawEntries : []
   const mapped: KbSearchEntry[] = []
-  for (const entry of entries) {
-    const title = entry.title
+  for (const item of entries) {
+    const entry = asRecord(item)
+    const title = entry?.title
     if (typeof title !== 'string' || title.length === 0) {
       continue
     }
-    const rawPath = entry.attributes?.path
+    const attributes = asRecord(entry?.attributes)
+    const rawPath = attributes?.path
     const path = typeof rawPath === 'string' ? rawPath : ''
     mapped.push({
       name: title,
       path,
-      dir: entry.attributes?.dir === true,
-      subline: entry.subline ?? ''
+      dir: attributes?.dir === true,
+      subline: typeof entry?.subline === 'string' ? entry.subline : ''
     })
   }
   return mapped

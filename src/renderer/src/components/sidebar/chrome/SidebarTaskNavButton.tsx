@@ -1,4 +1,3 @@
-import { translate } from '@/i18n/i18n'
 import React from 'react'
 import { Cloud, EyeOff, GitMerge, Github, Gitlab, List } from 'lucide-react'
 import { JiraIcon } from '@/components/icons/JiraIcon'
@@ -211,10 +210,7 @@ export function SidebarTaskNavButton(): React.JSX.Element | null {
             ) : null}
             {visibleTaskProviders.includes('yunxiao') ? (
               <TaskProviderShortcut
-                label={translate(
-                  'auto.components.sidebar.SidebarNav.yunxiaoTasks',
-                  'Open Yunxiao tasks'
-                )}
+                label={t('auto.components.sidebar.SidebarNav.yunxiaoTasks', 'Open Yunxiao tasks')}
                 onOpen={() => openTaskPage({ taskSource: 'yunxiao' })}
               >
                 <Cloud className="size-3.5" />
@@ -222,7 +218,7 @@ export function SidebarTaskNavButton(): React.JSX.Element | null {
             ) : null}
             {visibleTaskProviders.includes('code-merge') ? (
               <TaskProviderShortcut
-                label={translate(
+                label={t(
                   'auto.components.sidebar.SidebarNav.codeMergeTasks',
                   'Open code merge tasks'
                 )}

@@ -288,7 +288,9 @@ describe('Yunxiao requirement gate', () => {
     const archiveWorkspacePath = await mkdtemp(join(tmpdir(), 'orca-runtime-yunxiao-archive-'))
     const requirementDirectory = join(archiveWorkspacePath, 'DFHIS-31721')
     await mkdir(requirementDirectory)
-    const spawn = vi.fn().mockResolvedValue({ id: 'pty-yunxiao-folder' })
+    const spawn = vi.fn(async (_opts: { cwd?: string; env?: Record<string, string> }) => ({
+      id: 'pty-yunxiao-folder'
+    }))
     const folderWorkspace = makeFolderWorkspace({
       folderPath: archiveWorkspacePath,
       name: 'DFHIS-31721',
@@ -317,9 +319,7 @@ describe('Yunxiao requirement gate', () => {
         worktreeId: TEST_FOLDER_WORKSPACE_KEY
       })
 
-      const spawnCall = spawn.mock.calls[0]?.[0] as
-        | { cwd?: string; env?: Record<string, string> }
-        | undefined
+      const spawnCall = spawn.mock.calls[0]?.[0]
       expect(spawnCall?.cwd).toBe(requirementDirectory)
       expect(spawnCall?.env?.ORCA_WORKSPACE_ROOT).toBe(requirementDirectory)
       expect(spawnCall?.env?.YUNXIAO_REQUIREMENT_DIR).toBe(requirementDirectory)

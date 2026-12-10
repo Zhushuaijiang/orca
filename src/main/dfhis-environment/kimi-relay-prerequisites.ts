@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs'
-import { appendFile, copyFile, readFile, writeFile } from 'node:fs/promises'
+import { access, appendFile, copyFile, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { DfHisEnvironmentPrerequisiteResult } from '../../shared/dfhis-environment-types'
@@ -42,13 +41,30 @@ export function getKimiInstallCommand(platform: NodeJS.Platform = process.platfo
     : 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash'
 }
 
+async function pathExists(filePath: string): Promise<boolean> {
+  try {
+    await access(filePath)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function readTextIfPresent(filePath: string): Promise<string> {
+  try {
+    return await readFile(filePath, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
 async function findKimiBinary(kimiHome: string): Promise<string | null> {
   const candidates =
     process.platform === 'win32'
       ? [path.join(kimiHome, 'bin', 'kimi.exe'), path.join(kimiHome, 'bin', 'kimi.cmd')]
       : [path.join(kimiHome, 'bin', 'kimi')]
   for (const candidate of candidates) {
-    if (existsSync(candidate)) {
+    if (await pathExists(candidate)) {
       return candidate
     }
   }
@@ -87,7 +103,7 @@ export async function checkRelayExecModelPrerequisite(
 ): Promise<DfHisEnvironmentPrerequisiteResult> {
   const kimiHome = resolveKimiHome(process.env, homedir())
   const configPath = path.join(kimiHome, 'config.toml')
-  const text = existsSync(configPath) ? await readFile(configPath, 'utf8') : ''
+  const text = await readTextIfPresent(configPath)
   if (hasKimiModelAlias(text, config.relayExecModel)) {
     return {
       id: 'relay-exec-model',
@@ -145,7 +161,7 @@ async function installKimiCli(): Promise<string> {
 async function installRelayExecModel(config: DfHisEnvironmentConfig): Promise<string> {
   const kimiHome = resolveKimiHome(process.env, homedir())
   const configPath = path.join(kimiHome, 'config.toml')
-  const text = existsSync(configPath) ? await readFile(configPath, 'utf8') : ''
+  const text = await readTextIfPresent(configPath)
   if (hasKimiModelAlias(text, config.relayExecModel)) {
     return `Relay exec model already configured: kimi:${config.relayExecModel}.`
   }
@@ -156,7 +172,7 @@ async function installRelayExecModel(config: DfHisEnvironmentConfig): Promise<st
   if (!block) {
     return `Relay exec model auto-install skipped: ${config.relayExecModel} is not a known template. Add it in kimi (/provider) manually.`
   }
-  if (existsSync(configPath)) {
+  if (await pathExists(configPath)) {
     await copyFile(configPath, `${configPath}.bak-relay`)
     await appendFile(configPath, block, 'utf8')
   } else {

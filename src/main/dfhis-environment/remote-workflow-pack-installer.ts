@@ -68,21 +68,32 @@ function getCachedSkillPackMetadataPath(options: RemoteSkillPackOptions): string
   return path.join(getRemoteWorkflowPackCacheRoot(options.cacheDirectoryName), 'metadata.json')
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 async function readCacheMetadata(
   options: RemoteSkillPackOptions
 ): Promise<RemoteWorkflowPackCacheMetadata | null> {
   try {
-    const metadata = JSON.parse(
+    const parsed: unknown = JSON.parse(
       await readFile(getCachedSkillPackMetadataPath(options), 'utf8')
-    ) as Partial<RemoteWorkflowPackCacheMetadata>
+    )
     if (
-      metadata.schemaVersion !== 1 ||
-      typeof metadata.appVersion !== 'string' ||
-      !metadata.appVersion.trim()
+      !isRecord(parsed) ||
+      parsed.schemaVersion !== 1 ||
+      typeof parsed.appVersion !== 'string' ||
+      !parsed.appVersion.trim()
     ) {
       return null
     }
-    return metadata as RemoteWorkflowPackCacheMetadata
+    return {
+      schemaVersion: 1,
+      appVersion: parsed.appVersion,
+      ...(typeof parsed.manifestVersion === 'string'
+        ? { manifestVersion: parsed.manifestVersion }
+        : {})
+    }
   } catch {
     return null
   }
@@ -110,23 +121,39 @@ export function getCachedDfHisWorkflowPackPathIfPresent(): Promise<string | null
   return getCachedRemoteSkillPackPathIfPresent(DFHIS_REMOTE_PACK)
 }
 
+function parseManifestFile(entry: unknown, label: string): RemoteWorkflowPackFile {
+  if (!isRecord(entry)) {
+    throw new Error(`Remote ${label} manifest has an unsupported schema.`)
+  }
+  return {
+    path: typeof entry.path === 'string' ? entry.path : '',
+    sha256: typeof entry.sha256 === 'string' ? entry.sha256 : '',
+    ...(typeof entry.content === 'string' ? { content: entry.content } : {}),
+    ...(typeof entry.contentBase64 === 'string' ? { contentBase64: entry.contentBase64 } : {})
+  }
+}
+
 function parseManifest(
   value: unknown,
   expectedPackId: string,
   label: string
 ): RemoteWorkflowPackManifest {
-  if (!value || typeof value !== 'object') {
+  if (!isRecord(value)) {
     throw new Error(`Remote ${label} manifest is not an object.`)
   }
-  const manifest = value as Partial<RemoteWorkflowPackManifest>
   if (
-    manifest.schemaVersion !== 1 ||
-    manifest.skillPackId !== expectedPackId ||
-    !Array.isArray(manifest.files)
+    value.schemaVersion !== 1 ||
+    value.skillPackId !== expectedPackId ||
+    !Array.isArray(value.files)
   ) {
     throw new Error(`Remote ${label} manifest has an unsupported schema.`)
   }
-  return manifest as RemoteWorkflowPackManifest
+  return {
+    schemaVersion: 1,
+    skillPackId: value.skillPackId,
+    ...(typeof value.version === 'string' ? { version: value.version } : {}),
+    files: value.files.map((entry) => parseManifestFile(entry, label))
+  }
 }
 
 function normalizeManifestFilePath(filePath: string): string {
@@ -181,7 +208,7 @@ async function readManifestText(urlOrPath: string): Promise<string> {
       await cancelUnreadResponseBody(response)
       throw new Error(`HTTP ${response.status} ${response.statusText}`)
     }
-    return response.text()
+    return await response.text()
   } finally {
     clearTimeout(timeout)
   }

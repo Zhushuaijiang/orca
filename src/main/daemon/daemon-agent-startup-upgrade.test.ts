@@ -1,6 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { TUI_AGENT_CONFIG, isTuiAgent } from '../../shared/agent-launch/catalog/tui-agent-config'
-import { vi } from 'vitest'
 import type { DaemonPtyAdapter } from './providers/adapter/daemon-pty-adapter'
 
 function createAdapter(

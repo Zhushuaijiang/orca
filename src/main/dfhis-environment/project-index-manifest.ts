@@ -1,7 +1,15 @@
-import { existsSync } from 'node:fs'
-import { chmod, mkdir, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { DfHisEnvironmentConfig } from './config'
+
+async function pathExists(targetPath: string): Promise<boolean> {
+  try {
+    await access(targetPath)
+    return true
+  } catch {
+    return false
+  }
+}
 
 export async function writeProjectIndexManifest(config: DfHisEnvironmentConfig): Promise<void> {
   const projects: Record<string, unknown>[] = []
@@ -20,14 +28,17 @@ export async function writeProjectIndexManifest(config: DfHisEnvironmentConfig):
   if (config.ygtWorkspaceRoot) {
     const ygtRoot = path.join(config.ygtWorkspaceRoot, 'df-ygt')
     const baseRoot = path.join(config.ygtWorkspaceRoot, 'df-base')
-    const codeRoots = [ygtRoot, baseRoot].filter((root) => existsSync(root))
+    const [hasYgt, hasBase] = await Promise.all([pathExists(ygtRoot), pathExists(baseRoot)])
+    const codeRoots = [hasYgt ? ygtRoot : null, hasBase ? baseRoot : null].filter(
+      (root): root is string => root !== null
+    )
     if (codeRoots.length > 0) {
       projects.push({
         id: 'ygt',
         label: '医共体 / YGT',
         aliases: ['医共体', 'YGT'],
         codeRoots,
-        knowledgeRoots: existsSync(ygtRoot) ? [ygtRoot] : [],
+        knowledgeRoots: hasYgt ? [ygtRoot] : [],
         historyRoots: config.archiveWorkspacePath ? [config.archiveWorkspacePath] : [],
         historyPriority: 100,
         repositoryPatterns: ['df-ygt', 'df-web-ygt', '医共体', 'YGT']

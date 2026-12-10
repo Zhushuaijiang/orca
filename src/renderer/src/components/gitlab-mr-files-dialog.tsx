@@ -10,7 +10,9 @@ import {
 } from '@/components/ui/dialog'
 import { GitLabMRFileDiff } from '@/components/gitlab-mr-file-diff'
 import { cn } from '@/lib/class-names'
+import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { GitLabMRFile, GitLabWorkItem, GitLabWorkItemDetails } from '../../../shared/types'
 import type { TaskSourceContext } from '../../../shared/work-items/task-source-context'
 
@@ -42,14 +44,22 @@ function getFileKey(file: GitLabMRFile): string {
   return `${file.oldPath ?? ''}->${file.path}`
 }
 
-export function GitLabMRFilesDialog({
+export function GitLabMRFilesDialog(props: Props): React.JSX.Element {
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      {props.open ? <GitLabMRFilesDialogBody key={props.item?.id ?? 'none'} {...props} /> : null}
+    </Dialog>
+  )
+}
+
+function GitLabMRFilesDialogBody({
   open,
   item,
   repoPath,
   repoId,
-  sourceContext,
-  onOpenChange
+  sourceContext
 }: Props): React.JSX.Element {
+  const t = useTranslate()
   const [details, setDetails] = useState<GitLabWorkItemDetails | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -66,15 +76,6 @@ export function GitLabMRFilesDialog({
       ...(sourceContext ? { sourceContext } : {})
     }
   }, [repoId, repoPath, sourceContext])
-
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-    setError(null)
-    setSelectedFileKey(null)
-    setFullScreen(false)
-  }, [item?.id, open])
 
   useEffect(() => {
     if (!open || !item || item.type !== 'mr' || !repoSelector) {
@@ -96,7 +97,7 @@ export function GitLabMRFilesDialog({
           setDetails(null)
           return
         }
-        setDetails(data as GitLabWorkItemDetails)
+        setDetails(data)
       })
       .catch((err) => {
         if (!stale) {
@@ -130,16 +131,17 @@ export function GitLabMRFilesDialog({
   }, [])
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className={cn(
-          'flex flex-col gap-0 overflow-hidden p-0',
-          fullScreen
-            ? 'h-[calc(100vh-1rem)] w-[calc(100vw-1rem)] !max-w-[calc(100vw-1rem)]'
-            : 'h-[min(86vh,900px)] w-[min(1280px,calc(100vw-2rem))] !max-w-[min(1280px,calc(100vw-2rem))]'
-        )}
-      >
-        <DialogHeader className="border-b border-border/50 px-4 py-3 text-left">
+    <DialogContent
+      surface="panel"
+      className={cn(
+        'flex flex-col overflow-hidden',
+        fullScreen
+          ? 'h-[calc(100vh-1rem)] w-[calc(100vw-1rem)] !max-w-[calc(100vw-1rem)]'
+          : 'h-[min(86vh,900px)] w-[min(1280px,calc(100vw-2rem))] !max-w-[min(1280px,calc(100vw-2rem))]'
+      )}
+    >
+      <div className="border-b border-border/50 px-4 py-3 text-left">
+        <DialogHeader>
           <div className="flex items-start justify-between gap-3 pr-8">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -148,24 +150,20 @@ export function GitLabMRFilesDialog({
                 {files.length > 0 ? (
                   <>
                     <span>
-                      {translate(
-                        'auto.components.GitLabMRFilesDialog.filesCount',
-                        '{{value0}} files',
-                        {
-                          value0: files.length
-                        }
-                      )}
+                      {t('auto.components.GitLabMRFilesDialog.filesCount', '{{value0}} files', {
+                        value0: files.length
+                      })}
                     </span>
                     <span className="text-[var(--git-decoration-added)]">+{totalAdditions}</span>
                     <span className="text-[var(--git-decoration-deleted)]">-{totalDeletions}</span>
                   </>
                 ) : null}
               </div>
-              <DialogTitle className="mt-1 truncate text-base leading-tight">
-                {visibleTitle}
+              <DialogTitle className="mt-1">
+                <span className="block truncate">{visibleTitle}</span>
               </DialogTitle>
               <DialogDescription className="sr-only">
-                {translate(
+                {t(
                   'auto.components.GitLabMRFilesDialog.description',
                   'Review changed files for this GitLab merge request.'
                 )}
@@ -175,7 +173,7 @@ export function GitLabMRFilesDialog({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={translate('auto.components.GitLabMRFilesDialog.refresh', 'Refresh')}
+                aria-label={t('auto.components.GitLabMRFilesDialog.refresh', 'Refresh')}
                 disabled={loading}
                 onClick={handleRefresh}
               >
@@ -190,11 +188,8 @@ export function GitLabMRFilesDialog({
                 size="icon-sm"
                 aria-label={
                   fullScreen
-                    ? translate(
-                        'auto.components.GitLabMRFilesDialog.exitFullScreen',
-                        'Exit full screen'
-                      )
-                    : translate('auto.components.GitLabMRFilesDialog.fullScreen', 'Full screen')
+                    ? t('auto.components.GitLabMRFilesDialog.exitFullScreen', 'Exit full screen')
+                    : t('auto.components.GitLabMRFilesDialog.fullScreen', 'Full screen')
                 }
                 onClick={() => setFullScreen((current) => !current)}
               >
@@ -207,14 +202,11 @@ export function GitLabMRFilesDialog({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={translate(
-                  'auto.components.GitLabMRFilesDialog.openGitLab',
-                  'Open in GitLab'
-                )}
+                aria-label={t('auto.components.GitLabMRFilesDialog.openGitLab', 'Open in GitLab')}
                 disabled={!canOpenGitLab}
-                onClick={() => {
+                onClick={(event) => {
                   if (item?.url) {
-                    void window.api.shell.openUrl(item.url)
+                    openAppHttpLink(item.url, { event })
                   }
                 }}
               >
@@ -223,100 +215,98 @@ export function GitLabMRFilesDialog({
             </div>
           </div>
         </DialogHeader>
+      </div>
 
-        <div className="min-h-0 flex-1">
-          {loading && !details ? (
-            <div className="flex h-full items-center justify-center">
-              <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
-            </div>
-          ) : error ? (
-            <div className="px-4 py-8 text-sm text-muted-foreground">{error}</div>
-          ) : details?.filesUnavailable ? (
-            <div className="px-4 py-8 text-sm text-muted-foreground">
-              {translate(
-                'auto.components.GitLabMRFilesDialog.filesUnavailable',
-                "Couldn't load changed files."
-              )}
-            </div>
-          ) : files.length === 0 ? (
-            <div className="px-4 py-8 text-sm text-muted-foreground">
-              {translate('auto.components.GitLabMRFilesDialog.noFiles', 'No changed files.')}
-            </div>
-          ) : (
-            <div className="grid h-full min-h-0 grid-cols-[280px_minmax(0,1fr)]">
-              <aside className="min-h-0 overflow-auto border-r border-border/50 bg-muted/15 scrollbar-sleek">
-                <div className="space-y-1 p-2">
-                  {files.map((file) => {
-                    const fileKey = getFileKey(file)
-                    const selected = selectedFile ? getFileKey(selectedFile) === fileKey : false
-                    return (
-                      <button
-                        type="button"
-                        key={fileKey}
-                        onClick={() => setSelectedFileKey(fileKey)}
-                        className={cn(
-                          'w-full rounded-md px-2 py-2 text-left hover:bg-accent',
-                          selected && 'bg-accent'
-                        )}
-                      >
-                        <div className="truncate font-mono text-xs text-foreground">
-                          {file.path}
-                        </div>
-                        <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-                          <span>{formatFileStatus(file)}</span>
-                          <span className="text-[var(--git-decoration-added)]">
-                            +{file.additions}
-                          </span>
-                          <span className="text-[var(--git-decoration-deleted)]">
-                            -{file.deletions}
-                          </span>
-                        </div>
-                      </button>
-                    )
-                  })}
-                </div>
-              </aside>
-              <section className="flex min-h-0 min-w-0 flex-col">
-                {selectedFile ? (
-                  <>
-                    <div className="flex items-center justify-between gap-3 border-b border-border/50 px-3 py-2">
-                      <div className="min-w-0">
-                        <div className="truncate font-mono text-xs text-foreground">
-                          {selectedFile.path}
-                        </div>
-                        {selectedFile.oldPath ? (
-                          <div className="truncate font-mono text-[11px] text-muted-foreground">
-                            {translate('auto.components.GitLabMRFilesDialog.from', 'from')}{' '}
-                            {selectedFile.oldPath}
-                          </div>
-                        ) : null}
-                      </div>
-                      <div className="shrink-0 text-[11px] text-muted-foreground">
+      <div className="min-h-0 flex-1">
+        {loading && !details ? (
+          <div className="flex h-full items-center justify-center">
+            <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : error ? (
+          <div className="px-4 py-8 text-sm text-muted-foreground">{error}</div>
+        ) : details?.filesUnavailable ? (
+          <div className="px-4 py-8 text-sm text-muted-foreground">
+            {t(
+              'auto.components.GitLabMRFilesDialog.filesUnavailable',
+              "Couldn't load changed files."
+            )}
+          </div>
+        ) : files.length === 0 ? (
+          <div className="px-4 py-8 text-sm text-muted-foreground">
+            {t('auto.components.GitLabMRFilesDialog.noFiles', 'No changed files.')}
+          </div>
+        ) : (
+          <div className="grid h-full min-h-0 grid-cols-[280px_minmax(0,1fr)]">
+            <aside className="min-h-0 overflow-auto border-r border-border/50 bg-muted/15 scrollbar-sleek">
+              <div className="space-y-1 p-2">
+                {files.map((file) => {
+                  const fileKey = getFileKey(file)
+                  const selected = selectedFile ? getFileKey(selectedFile) === fileKey : false
+                  return (
+                    <button
+                      type="button"
+                      key={fileKey}
+                      onClick={() => setSelectedFileKey(fileKey)}
+                      className={cn(
+                        'w-full rounded-md px-2 py-2 text-left hover:bg-accent',
+                        selected && 'bg-accent'
+                      )}
+                    >
+                      <div className="truncate font-mono text-xs text-foreground">{file.path}</div>
+                      <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+                        <span>{formatFileStatus(file)}</span>
                         <span className="text-[var(--git-decoration-added)]">
-                          +{selectedFile.additions}
-                        </span>{' '}
+                          +{file.additions}
+                        </span>
                         <span className="text-[var(--git-decoration-deleted)]">
-                          -{selectedFile.deletions}
+                          -{file.deletions}
                         </span>
                       </div>
-                    </div>
-                    {selectedFile.diff ? (
-                      <GitLabMRFileDiff diff={selectedFile.diff} fill />
-                    ) : (
-                      <div className="px-3 py-3 text-xs text-muted-foreground">
-                        {translate(
-                          'auto.components.GitLabMRFilesDialog.diffUnavailable',
-                          'Diff content unavailable.'
-                        )}
+                    </button>
+                  )
+                })}
+              </div>
+            </aside>
+            <section className="flex min-h-0 min-w-0 flex-col">
+              {selectedFile ? (
+                <>
+                  <div className="flex items-center justify-between gap-3 border-b border-border/50 px-3 py-2">
+                    <div className="min-w-0">
+                      <div className="truncate font-mono text-xs text-foreground">
+                        {selectedFile.path}
                       </div>
-                    )}
-                  </>
-                ) : null}
-              </section>
-            </div>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+                      {selectedFile.oldPath ? (
+                        <div className="truncate font-mono text-[11px] text-muted-foreground">
+                          {t('auto.components.GitLabMRFilesDialog.from', 'from')}{' '}
+                          {selectedFile.oldPath}
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="shrink-0 text-[11px] text-muted-foreground">
+                      <span className="text-[var(--git-decoration-added)]">
+                        +{selectedFile.additions}
+                      </span>{' '}
+                      <span className="text-[var(--git-decoration-deleted)]">
+                        -{selectedFile.deletions}
+                      </span>
+                    </div>
+                  </div>
+                  {selectedFile.diff ? (
+                    <GitLabMRFileDiff diff={selectedFile.diff} fill />
+                  ) : (
+                    <div className="px-3 py-3 text-xs text-muted-foreground">
+                      {t(
+                        'auto.components.GitLabMRFilesDialog.diffUnavailable',
+                        'Diff content unavailable.'
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </section>
+          </div>
+        )}
+      </div>
+    </DialogContent>
   )
 }

@@ -2,7 +2,7 @@ import { prefixRpcMethodGroup, type LazyRpcMethodGroup } from '../lazy-rpc-metho
 
 export const LAZY_INTEGRATION_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
   prefixRpcMethodGroup(
-    ['bots.', 'mcpServers.', 'webhooks.'],
+    ['bots.', 'dingtalk.', 'mcpServers.', 'webhooks.'],
     async () => (await import('./bot-rpc-methods')).BOT_RPC_METHODS,
     { exactNames: ['worktree.releaseBotHome'] }
   ),
@@ -62,6 +62,14 @@ export const LAZY_INTEGRATION_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] =
     { streamingNames: ['jira.attachmentImage', 'jira.getIssueStream', 'jira.issueCommentsStream'] }
   ),
   prefixRpcMethodGroup(['yunxiao.'], async () => (await import('./yunxiao')).YUNXIAO_METHODS),
+  prefixRpcMethodGroup(
+    ['auxiliary.'],
+    async () => (await import('./auxiliary-generation')).AUXILIARY_GENERATION_METHODS
+  ),
+  prefixRpcMethodGroup(
+    ['dfhisEnvironment.'],
+    async () => (await import('./dfhis-environment')).DFHIS_ENVIRONMENT_METHODS
+  ),
   prefixRpcMethodGroup(
     ['computer.'],
     async () => (await import('./computer/computer')).COMPUTER_METHODS

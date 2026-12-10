@@ -10,11 +10,12 @@ let calls: RecordedCall[] = []
 let reply: (call: RecordedCall) => ToolReply = () => ({ text: '' })
 const originalEnv = { ...process.env }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
-  // SAFETY: every caller only reads known string keys, and non-objects map to an empty record.
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
+  return isRecord(value) ? value : {}
 }
 
 function jsonrpcResult(id: unknown, result: unknown): unknown {
@@ -32,7 +33,8 @@ async function readBody(request: IncomingMessage): Promise<string> {
 async function startFakeMcp(): Promise<void> {
   server = createServer((request, response) => {
     void (async () => {
-      const body = asRecord(JSON.parse(await readBody(request)) as unknown)
+      const parsed: unknown = JSON.parse(await readBody(request))
+      const body = asRecord(parsed)
       const method = typeof body.method === 'string' ? body.method : ''
       if (method === 'initialize') {
         response.setHeader('Mcp-Session-Id', 'session-1')

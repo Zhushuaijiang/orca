@@ -1,4 +1,3 @@
-import { normalizeTaskProviderSettings } from '../../../../../shared/work-items/task-providers'
 import * as chatSettings from './web-native-chat-settings'
 import type { PreloadApi } from '../../../../../preload/api-types'
 import { getDefaultSettings } from '../../../../../shared/orca-profiles/constants'
@@ -6,8 +5,10 @@ import { normalizeWorktreeVisibilityDefaults } from '../../../../../shared/workt
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import type { PersistedUIState } from '../../../../../shared/orca-profiles/persisted-ui-state-types'
 import { osc52ClipboardDefaultOnOverridesPersistedOff } from '../../../../../shared/terminal/clipboard/osc52-clipboard-settings'
-import { normalizePRBotAuthorOverrides } from '../../../../../shared/source-control/review-comments/pr-bot-author-overrides'
-import { updateRuntimePRBotAuthorOverrideWithStore } from './web-preferences-pr-bot-overrides'
+import {
+  applyPRBotAuthorOverride,
+  normalizePRBotAuthorOverrides
+} from '../../../../../shared/source-control/review-comments/pr-bot-author-overrides'
 import { readStoredWebRuntimeEnvironment } from '../../pairing/web-runtime-environment'
 import {
   mergeSettings,
@@ -15,7 +16,8 @@ import {
   migrateStoredWebSettings,
   needsChatUiChoiceCarry,
   retainOriginalWebChatSetting,
-  runtimeChatPermissionSetting
+  runtimeChatPermissionSetting,
+  runtimeTaskProviderSettings
 } from './web-preference-normalization'
 import { callRuntimeResult } from '../../runtime/client/web-runtime-calls'
 import { followHostVoiceSettings } from '../agents/web-speech-api'
@@ -184,20 +186,7 @@ export async function getRuntimeBackedStoredSettings(): Promise<GlobalSettings> 
     // Read-only host capability; a host without a sharing service omits it, which must not keep a stale local grant.
     runtimeSettings.artifactSharingEnabled = result.settings.artifactSharingEnabled === true
     runtimeSettings.agentSkillSharingEnabled = result.settings.agentSkillSharingEnabled === true
-    // Why: the paired host owns task-provider availability (e.g. yunxiao), so its
-    // provider list and default win over stale web-local values.
-    if (
-      result.settings.defaultTaskSource !== undefined ||
-      result.settings.visibleTaskProviders !== undefined
-    ) {
-      Object.assign(
-        runtimeSettings,
-        normalizeTaskProviderSettings({
-          defaultTaskSource: result.settings.defaultTaskSource ?? local.defaultTaskSource,
-          visibleTaskProviders: result.settings.visibleTaskProviders ?? local.visibleTaskProviders
-        })
-      )
-    }
+    Object.assign(runtimeSettings, runtimeTaskProviderSettings(result.settings, local))
     return settingsForActiveVisibilityOwner(settleRuntimeSettings(runtimeSettings))
   } catch {
     // Why: unpaired/offline web clients keep a local settings fallback.
@@ -296,13 +285,29 @@ export async function syncRuntimeBackedSettings(
   return getStoredSettings()
 }
 
-export function updateRuntimePRBotAuthorOverride(args: {
+export async function updateRuntimePRBotAuthorOverride(args: {
   author: string
   isBot: boolean
 }): Promise<GlobalSettings> {
-  return updateRuntimePRBotAuthorOverrideWithStore(args, {
-    getStoredSettings,
-    writeStoredSettings,
-    settleRuntimeSettings
+  if (requireActiveEnvironmentOrNull()) {
+    // Why: don't report a successful mark the authoritative runtime failed to persist and will later overwrite.
+    const result = await callRuntimeResult<SettingsResult>(
+      'settings.updatePRBotAuthorOverride',
+      args,
+      15_000
+    )
+    return settleRuntimeSettings({
+      prBotAuthorOverrides: normalizePRBotAuthorOverrides(result.settings.prBotAuthorOverrides)
+    })
+  }
+  const local = getStoredSettings()
+  const next = mergeSettings(local, {
+    prBotAuthorOverrides: applyPRBotAuthorOverride(
+      local.prBotAuthorOverrides,
+      args.author,
+      args.isBot
+    )
   })
+  writeStoredSettings(next)
+  return next
 }

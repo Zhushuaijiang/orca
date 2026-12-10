@@ -11,7 +11,7 @@ import {
   DialogTitle,
   DialogTrigger
 } from '../ui/dialog'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 export type DfHisWorkflowGateState = {
   rcE2eGate: boolean
@@ -32,6 +32,7 @@ export function DfHisWorkflowGateDialog({
   disabled,
   onSave
 }: DfHisWorkflowGateDialogProps): JSX.Element {
+  const t = useTranslate()
   const [open, setOpen] = useState(false)
   const [local, setLocal] = useState<DfHisWorkflowGateState>(value)
 
@@ -52,7 +53,7 @@ export function DfHisWorkflowGateDialog({
       <DialogTrigger asChild>
         <Button type="button" variant="outline" size="sm" disabled={disabled}>
           <Workflow className="size-4" />
-          {translate(
+          {t(
             'auto.components.settings.DfHisWorkflowGateDialog.button',
             'Requirement delivery workflow'
           )}
@@ -61,13 +62,13 @@ export function DfHisWorkflowGateDialog({
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
           <DialogTitle>
-            {translate(
+            {t(
               'auto.components.settings.DfHisWorkflowGateDialog.title',
               'Requirement delivery workflow'
             )}
           </DialogTitle>
           <DialogDescription>
-            {translate(
+            {t(
               'auto.components.settings.DfHisWorkflowGateDialog.description',
               'Gates for HIS requirement delivery. Saved as hisWorkflow in dfhis-environment.json.'
             )}
@@ -78,13 +79,13 @@ export function DfHisWorkflowGateDialog({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <span className="text-xs font-medium text-foreground">
-                {translate(
+                {t(
                   'auto.components.settings.DfHisWorkflowGateDialog.rcE2eGate',
                   'Run RC acceptance flow (merge to RC → Jenkins 152 → Docker e2e → upload evidence)'
                 )}
               </span>
               <p className="text-xs leading-5 text-muted-foreground">
-                {translate(
+                {t(
                   'auto.components.settings.DfHisWorkflowGateDialog.rcE2eGateHint',
                   'When on, delivery must merge to the latest RC branch, compile on Jenkins 152, run the Docker sandbox e2e, and upload screenshots/videos to Yunxiao attachments.'
                 )}
@@ -100,10 +101,10 @@ export function DfHisWorkflowGateDialog({
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-            {translate('auto.components.settings.DfHisWorkflowGateDialog.cancel', 'Cancel')}
+            {t('auto.components.settings.DfHisWorkflowGateDialog.cancel', 'Cancel')}
           </Button>
           <Button type="button" onClick={handleSave}>
-            {translate('auto.components.settings.DfHisWorkflowGateDialog.save', 'Save')}
+            {t('auto.components.settings.DfHisWorkflowGateDialog.save', 'Save')}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -17,7 +17,6 @@ import {
   getFolderWorkspacePathStatus,
   getResolvedFolderWorkspacePathStatus
 } from '../../../project-groups/folder-workspace-path-status'
-import { resolveDfHisFolderWorkspacePath } from './dfhis-workspace-env'
 import {
   isWslMoveCwdFenced,
   isWslMoveWorkspaceBlocked,
@@ -134,14 +133,27 @@ export function resolvePtySpawnStartupCwd(
   worktreeId: string | undefined,
   cwd: string | undefined,
   missingDirFallback?: TerminalStartupCwdMissingDirFallback,
-  _connectionId?: string | null
+  connectionId?: string | null
 ): string | undefined {
   return resolveTerminalStartupCwdForWorkspace({
     workspaceId: worktreeId,
     requestedCwd: cwd,
     missingDirFallback,
     resolveFolderWorkspacePath: (folderWorkspaceId) =>
-      resolveDfHisFolderWorkspacePath(store, folderWorkspaceId) ?? null
+      store
+        ? (() => {
+            const result = resolveQualifiedFolderWorkspaceResult(
+              {
+                folderWorkspaces: store.getFolderWorkspaces(),
+                projectGroups: store.getProjectGroups(),
+                repos: store.getRepos()
+              },
+              folderWorkspaceId,
+              getConnectionExecutionHostId(connectionId)
+            )
+            return result.kind === 'selected' ? result.value.workspace.folderPath : undefined
+          })()
+        : undefined
   })
 }
 

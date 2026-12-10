@@ -31,12 +31,12 @@ import { mergeSystemCodexConfigIntoRuntime } from './codex-config-mirror-merge'
 // Mirrored MCP environment tokens require owner-only writes.
 const RUNTIME_CONFIG_WRITE = { mode: 0o600 } as const
 
-const defaultMirrorHomes = (): CodexSettingsPromotionHomes => ({
-  runtimeHomePath: getOrcaManagedCodexHomePath(),
-  systemHomePath: getSystemCodexHomePath()
-})
-
-export function syncSystemConfigIntoManagedCodexHome(homes = defaultMirrorHomes()): boolean {
+export function syncSystemConfigIntoManagedCodexHome(
+  homes: CodexSettingsPromotionHomes = {
+    runtimeHomePath: getOrcaManagedCodexHomePath(),
+    systemHomePath: getSystemCodexHomePath()
+  }
+): boolean {
   const result = mirrorSystemConfigIntoManagedCodexHome(homes)
   // Apply the daemon guard even on mirror stalls so long home paths can still launch Codex.
   if (!result.ran) {
@@ -330,5 +330,3 @@ function syncSystemConfigIntoManagedCodexHomeUnsafe(
     mirroredMcpServerRoot
   }
 }
-
-export { prepareWslRuntimeSeedConfig } from './codex-config-mirror-source'

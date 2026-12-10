@@ -1,5 +1,5 @@
 import React from 'react'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { Checkbox } from '@/components/ui/checkbox'
 import type { NewIssueProvider } from './use-task-page-github-issue-draft'
 
@@ -18,6 +18,7 @@ export function IssueDialogYunxiaoOptions({
   newIssueArchiveYunxiao: boolean
   setNewIssueArchiveYunxiao: (next: boolean) => void
 }): React.JSX.Element | null {
+  const t = useTranslate()
   if (newIssueProvider === 'gitlab') {
     return (
       <div className="flex flex-col gap-2 rounded-md border border-border/50 bg-muted/30 px-3 py-2">
@@ -27,10 +28,7 @@ export function IssueDialogYunxiaoOptions({
             disabled={newIssueSubmitting}
             onCheckedChange={(checked) => setNewIssueLinkYunxiao(checked === true)}
           />
-          {translate(
-            'auto.components.TaskPage.e65804f357',
-            'Create and link a Yunxiao requirement'
-          )}
+          {t('auto.components.TaskPage.e65804f357', 'Create and link a Yunxiao requirement')}
         </label>
         {newIssueLinkYunxiao ? (
           <label className="flex items-center gap-2 pl-6 text-xs text-muted-foreground">
@@ -39,7 +37,7 @@ export function IssueDialogYunxiaoOptions({
               disabled={newIssueSubmitting}
               onCheckedChange={(checked) => setNewIssueArchiveYunxiao(checked === true)}
             />
-            {translate(
+            {t(
               'auto.components.TaskPage.72c283c5e8',
               'Archive and dispatch to the Yunxiao requirement skill after creation'
             )}
@@ -56,7 +54,7 @@ export function IssueDialogYunxiaoOptions({
           disabled={newIssueSubmitting}
           onCheckedChange={(checked) => setNewIssueArchiveYunxiao(checked === true)}
         />
-        {translate(
+        {t(
           'auto.components.TaskPage.72c283c5e8',
           'Archive and dispatch to the Yunxiao requirement skill after creation'
         )}

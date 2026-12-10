@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { DfHisEnvironmentConfig } from './config'
@@ -25,7 +24,7 @@ type WorkspaceMountRule = {
 }
 
 async function isDirectory(targetPath: string): Promise<boolean> {
-  if (!targetPath || !existsSync(targetPath)) {
+  if (!targetPath) {
     return false
   }
   try {
@@ -66,12 +65,20 @@ async function addLocalGitExclude(
 }
 
 async function isManagedOrMissing(configPath: string): Promise<boolean> {
-  if (!existsSync(configPath)) {
-    return true
+  let content: string
+  try {
+    content = await readFile(configPath, 'utf8')
+  } catch (error) {
+    return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
   }
   try {
-    const parsed = JSON.parse(await readFile(configPath, 'utf8')) as { managedBy?: unknown }
-    return parsed?.managedBy === MANAGED_BY_MARKER
+    const parsed: unknown = JSON.parse(content)
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'managedBy' in parsed &&
+      parsed.managedBy === MANAGED_BY_MARKER
+    )
   } catch {
     return false
   }

@@ -39,6 +39,10 @@ function response(
   })
 }
 
+function errorCode(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
+}
+
 test('normalizeServerUrl adds scheme and strips trailing slashes', () => {
   assert.equal(normalizeServerUrl('192.168.1.10:18100/'), 'http://192.168.1.10:18100')
   assert.equal(normalizeServerUrl('https://nc.example.org///'), 'https://nc.example.org')
@@ -92,9 +96,9 @@ test('listDirectory sends PROPFIND Depth 1 with basic auth and parses the body',
   const entries = await listDirectory(fetchLike, connection, '/')
   assert.equal(seen.url, 'http://192.168.1.10:18100/remote.php/dav/files/ncadmin/')
   assert.equal(seen.init?.method, 'PROPFIND')
-  const headers = (seen.init?.headers ?? {}) as Record<string, string>
-  assert.equal(headers.Depth, '1')
-  assert.match(headers.Authorization ?? '', /^Basic /)
+  const headers = new Headers(seen.init?.headers)
+  assert.equal(headers.get('Depth'), '1')
+  assert.match(headers.get('Authorization') ?? '', /^Basic /)
   assert.equal(entries.length, 5)
 })
 
@@ -102,7 +106,7 @@ test('listDirectory maps 401 to an invalid_params error', async () => {
   const fetchLike: FetchLike = () => Promise.resolve(response('', { status: 401 }))
   await assert.rejects(
     () => listDirectory(fetchLike, connection, '/'),
-    (error: unknown) => (error as { code?: string }).code === 'invalid_params'
+    (error: unknown) => errorCode(error) === 'invalid_params'
   )
 })
 
@@ -151,7 +155,7 @@ test('searchFiles passes term and cursor and returns paged entries', async () =>
 test('writeFile sends If-Match and maps 412 to a conflict error', async () => {
   const seen: { ifMatch?: string } = {}
   const okFetch: FetchLike = (_url, init) => {
-    seen.ifMatch = (init.headers as Record<string, string>)?.['If-Match']
+    seen.ifMatch = new Headers(init.headers).get('If-Match') ?? undefined
     return Promise.resolve(response('', { headers: { 'OC-ETag': '"new-etag"' } }))
   }
   const result = await writeFile(okFetch, connection, '/东昉协作/部署 手册.md', 'hello', 'old-etag')
@@ -161,18 +165,18 @@ test('writeFile sends If-Match and maps 412 to a conflict error', async () => {
   const conflictFetch: FetchLike = () => Promise.resolve(response('', { status: 412 }))
   await assert.rejects(
     () => writeFile(conflictFetch, connection, '/a.md', 'hello', 'old-etag'),
-    (error: unknown) => (error as { code?: string }).code === 'conflict'
+    (error: unknown) => errorCode(error) === 'conflict'
   )
 })
 
 test('writeFile omits If-Match when creating without a base etag', async () => {
-  const seen: { headers?: Record<string, string> }[] = []
+  const seen: Headers[] = []
   const fetchLike: FetchLike = (_url, init) => {
-    seen.push(init.headers as Record<string, string>)
+    seen.push(new Headers(init.headers))
     return Promise.resolve(response(''))
   }
   await writeFile(fetchLike, connection, '/新文件.md', 'hello', null)
-  assert.equal('If-Match' in (seen[0] ?? {}), false)
+  assert.equal(seen[0]?.has('If-Match') ?? false, false)
 })
 
 test('isTextPath matches common text and code extensions', () => {
@@ -188,7 +192,9 @@ test('bytesToBase64 encodes files larger than V8 spread-argument limits', () => 
   assert.equal(bytesToBase64(bytes), 'QUFB'.repeat(100_000))
 })
 
-function buildMinimalZip(entries: { name: string; data: Uint8Array; deflate?: boolean }[]): Uint8Array {
+function buildMinimalZip(
+  entries: { name: string; data: Uint8Array; deflate?: boolean }[]
+): Uint8Array {
   const encoder = new TextEncoder()
   const locals: Uint8Array[] = []
   const centrals: Uint8Array[] = []
@@ -306,8 +312,7 @@ test('readFile extracts text from deflated .docx archives and reports errors on 
       new Response(zipBytes.slice().buffer, {
         status: 200,
         headers: {
-          'Content-Type':
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
           'OC-ETag': '"docx-etag"'
         }
       })
@@ -323,6 +328,6 @@ test('readFile extracts text from deflated .docx archives and reports errors on 
   const badFetch: FetchLike = () => Promise.resolve(response('not-a-zip'))
   await assert.rejects(
     () => readFile(badFetch, connection, '/docs/坏文件.docx', 512 * 1024),
-    (error: unknown) => (error as { code?: string }).code === 'action_failed'
+    (error: unknown) => errorCode(error) === 'action_failed'
   )
 })

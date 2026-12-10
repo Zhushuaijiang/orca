@@ -5,7 +5,7 @@ import type {
 } from '../../../../shared/dfhis-environment-types'
 import { Input } from '../ui/input'
 import { Textarea } from '../ui/textarea'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 // Why: the form edits plain string fields; hisWorkflow is handled by the workflow gate dialog.
 export type DfHisEnvironmentConfigFormState = Required<
@@ -63,17 +63,18 @@ export function DfHisEnvironmentConfigForm({
   onChange,
   advancedSlots
 }: DfHisEnvironmentConfigFormProps): JSX.Element {
+  const t = useTranslate()
   return (
     <div className="space-y-4 rounded-lg border border-border/50 bg-background/40 px-4 py-4">
       <div className="grid gap-3 md:grid-cols-2">
         <label className="space-y-1.5">
           <span className="text-xs font-medium text-foreground">
-            {translate('auto.components.settings.DfHisEnvironmentPane.gitlabHost', 'GitLab host')}
+            {t('auto.components.settings.DfHisEnvironmentPane.gitlabHost', 'GitLab host')}
           </span>
           <Input
             value={value.gitlabHost}
             onChange={(event) => onChange('gitlabHost', event.target.value)}
-            placeholder={translate(
+            placeholder={t(
               'auto.components.settings.DfHisEnvironmentPane.gitlabHostPlaceholder',
               'gitlab.df-mic.com'
             )}
@@ -82,15 +83,12 @@ export function DfHisEnvironmentConfigForm({
         </label>
         <label className="space-y-1.5">
           <span className="text-xs font-medium text-foreground">
-            {translate(
-              'auto.components.settings.DfHisEnvironmentPane.gitlabToken',
-              'GitLab access token'
-            )}
+            {t('auto.components.settings.DfHisEnvironmentPane.gitlabToken', 'GitLab access token')}
           </span>
           <Input
             value={value.gitlabAccessToken}
             onChange={(event) => onChange('gitlabAccessToken', event.target.value)}
-            placeholder={translate(
+            placeholder={t(
               'auto.components.settings.DfHisEnvironmentPane.gitlabTokenPlaceholder',
               'glpat-...'
             )}
@@ -99,10 +97,7 @@ export function DfHisEnvironmentConfigForm({
         </label>
         <label className="space-y-1.5">
           <span className="text-xs font-medium text-foreground">
-            {translate(
-              'auto.components.settings.DfHisEnvironmentPane.yunxiaoMcpUrl',
-              'Yunxiao MCP URL'
-            )}
+            {t('auto.components.settings.DfHisEnvironmentPane.yunxiaoMcpUrl', 'Yunxiao MCP URL')}
           </span>
           <Input
             value={value.yunxiaoMcpUrl}
@@ -112,7 +107,7 @@ export function DfHisEnvironmentConfigForm({
         </label>
         <label className="space-y-1.5">
           <span className="text-xs font-medium text-foreground">
-            {translate(
+            {t(
               'auto.components.settings.DfHisEnvironmentPane.yunxiaoToken',
               'Yunxiao access token'
             )}
@@ -120,7 +115,7 @@ export function DfHisEnvironmentConfigForm({
           <Input
             value={value.yunxiaoAccessToken}
             onChange={(event) => onChange('yunxiaoAccessToken', event.target.value)}
-            placeholder={translate(
+            placeholder={t(
               'auto.components.settings.DfHisEnvironmentPane.yunxiaoTokenPlaceholder',
               'YUNXIAO_ACCESS_TOKEN'
             )}
@@ -129,7 +124,7 @@ export function DfHisEnvironmentConfigForm({
         </label>
         <label className="space-y-1.5">
           <span className="text-xs font-medium text-foreground">
-            {translate('auto.components.settings.DfHisEnvironmentPane.hisMcpUrl', 'HIS MCP URL')}
+            {t('auto.components.settings.DfHisEnvironmentPane.hisMcpUrl', 'HIS MCP URL')}
           </span>
           <Input
             value={value.hisMcpUrl}
@@ -139,12 +134,12 @@ export function DfHisEnvironmentConfigForm({
         </label>
         <label className="space-y-1.5">
           <span className="text-xs font-medium text-foreground">
-            {translate('auto.components.settings.DfHisEnvironmentPane.hisToken', 'HIS MCP token')}
+            {t('auto.components.settings.DfHisEnvironmentPane.hisToken', 'HIS MCP token')}
           </span>
           <Input
             value={value.hisMcpToken}
             onChange={(event) => onChange('hisMcpToken', event.target.value)}
-            placeholder={translate(
+            placeholder={t(
               'auto.components.settings.DfHisEnvironmentPane.hisTokenPlaceholder',
               'HIS_MCP_TOKEN'
             )}
@@ -155,7 +150,7 @@ export function DfHisEnvironmentConfigForm({
 
       <div className="space-y-3 border-t border-border/50 pt-4">
         <p className="text-xs font-medium text-foreground">
-          {translate(
+          {t(
             'auto.components.settings.DfHisEnvironmentPane.magicApiSectionTitle',
             'MagicAPI publishing'
           )}
@@ -163,7 +158,7 @@ export function DfHisEnvironmentConfigForm({
         <div className="grid gap-3 md:grid-cols-2">
           <label className="space-y-1.5 md:col-span-2">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiEnvironments',
                 'MagicAPI sites'
               )}
@@ -171,7 +166,7 @@ export function DfHisEnvironmentConfigForm({
             <Textarea
               value={value.magicApiEnvironments}
               onChange={(event) => onChange('magicApiEnvironments', event.target.value)}
-              placeholder={translate(
+              placeholder={t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiEnvironmentsPlaceholder',
                 'one per line: site name = http://host:port/magic/web'
               )}
@@ -181,7 +176,7 @@ export function DfHisEnvironmentConfigForm({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiBaseUrl',
                 'MagicAPI publish URL'
               )}
@@ -189,7 +184,7 @@ export function DfHisEnvironmentConfigForm({
             <Input
               value={value.magicApiBaseUrl}
               onChange={(event) => onChange('magicApiBaseUrl', event.target.value)}
-              placeholder={translate(
+              placeholder={t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiBaseUrlPlaceholder',
                 'http://192.168.1.152:9059/magic/web'
               )}
@@ -198,7 +193,7 @@ export function DfHisEnvironmentConfigForm({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiVersion',
                 'Verified MagicAPI version'
               )}
@@ -206,7 +201,7 @@ export function DfHisEnvironmentConfigForm({
             <Input
               value={value.magicApiVersion}
               onChange={(event) => onChange('magicApiVersion', event.target.value)}
-              placeholder={translate(
+              placeholder={t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiVersionPlaceholder',
                 '2.2.2 / magic-script 1.9.0'
               )}
@@ -215,7 +210,7 @@ export function DfHisEnvironmentConfigForm({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiUsername',
                 'MagicAPI username'
               )}
@@ -223,7 +218,7 @@ export function DfHisEnvironmentConfigForm({
             <Input
               value={value.magicApiUsername}
               onChange={(event) => onChange('magicApiUsername', event.target.value)}
-              placeholder={translate(
+              placeholder={t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiUsernamePlaceholder',
                 'admin'
               )}
@@ -232,7 +227,7 @@ export function DfHisEnvironmentConfigForm({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiPassword',
                 'MagicAPI password'
               )}
@@ -240,7 +235,7 @@ export function DfHisEnvironmentConfigForm({
             <Input
               value={value.magicApiPassword}
               onChange={(event) => onChange('magicApiPassword', event.target.value)}
-              placeholder={translate(
+              placeholder={t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiPasswordPlaceholder',
                 'MAGIC_PASSWORD'
               )}
@@ -249,7 +244,7 @@ export function DfHisEnvironmentConfigForm({
           </label>
           <label className="space-y-1.5 md:col-span-2">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiSkillPackUrl',
                 'MagicAPI skill pack URL'
               )}
@@ -257,7 +252,7 @@ export function DfHisEnvironmentConfigForm({
             <Input
               value={value.magicApiSkillPackUrl}
               onChange={(event) => onChange('magicApiSkillPackUrl', event.target.value)}
-              placeholder={translate(
+              placeholder={t(
                 'auto.components.settings.DfHisEnvironmentPane.magicApiSkillPackUrlPlaceholder',
                 'https://.../magic-api-skill-pack.json'
               )}
@@ -274,7 +269,7 @@ export function DfHisEnvironmentConfigForm({
       ) : null}
 
       <p className="text-xs leading-5 text-muted-foreground">
-        {translate(
+        {t(
           'auto.components.settings.DfHisEnvironmentPane.configStorageNote',
           'Tokens and Yunxiao fallback paths are saved only on this machine under Orca user data.'
         )}

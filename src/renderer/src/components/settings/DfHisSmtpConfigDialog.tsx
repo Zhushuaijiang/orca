@@ -11,7 +11,7 @@ import {
   DialogTitle,
   DialogTrigger
 } from '../ui/dialog'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 export type DfHisSmtpConfigState = {
   smtpHost: string
@@ -46,6 +46,7 @@ export function DfHisSmtpConfigDialog({
   disabled,
   onSave
 }: DfHisSmtpConfigDialogProps): JSX.Element {
+  const t = useTranslate()
   const [open, setOpen] = useState(false)
   const [local, setLocal] = useState<DfHisSmtpConfigState>(value)
 
@@ -66,22 +67,16 @@ export function DfHisSmtpConfigDialog({
       <DialogTrigger asChild>
         <Button type="button" variant="outline" size="sm" disabled={disabled}>
           <Mail className="size-4" />
-          {translate(
-            'auto.components.settings.DfHisSmtpConfigDialog.button',
-            'SMTP email settings'
-          )}
+          {t('auto.components.settings.DfHisSmtpConfigDialog.button', 'SMTP email settings')}
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
           <DialogTitle>
-            {translate(
-              'auto.components.settings.DfHisSmtpConfigDialog.title',
-              'SMTP email settings'
-            )}
+            {t('auto.components.settings.DfHisSmtpConfigDialog.title', 'SMTP email settings')}
           </DialogTitle>
           <DialogDescription>
-            {translate(
+            {t(
               'auto.components.settings.DfHisSmtpConfigDialog.description',
               'Used by the requirement quality audit skill to send notification emails. Saved to the same dfhis-environment.json.'
             )}
@@ -92,7 +87,7 @@ export function DfHisSmtpConfigDialog({
           <div className="grid grid-cols-3 gap-3">
             <label className="col-span-2 space-y-1.5">
               <span className="text-xs font-medium text-foreground">
-                {translate('auto.components.settings.DfHisSmtpConfigDialog.host', 'SMTP host')}
+                {t('auto.components.settings.DfHisSmtpConfigDialog.host', 'SMTP host')}
               </span>
               <Input
                 value={local.smtpHost}
@@ -103,7 +98,7 @@ export function DfHisSmtpConfigDialog({
             </label>
             <label className="space-y-1.5">
               <span className="text-xs font-medium text-foreground">
-                {translate('auto.components.settings.DfHisSmtpConfigDialog.port', 'Port')}
+                {t('auto.components.settings.DfHisSmtpConfigDialog.port', 'Port')}
               </span>
               <Input
                 value={local.smtpPort}
@@ -115,10 +110,7 @@ export function DfHisSmtpConfigDialog({
           </div>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
-                'auto.components.settings.DfHisSmtpConfigDialog.user',
-                'SMTP user (from email)'
-              )}
+              {t('auto.components.settings.DfHisSmtpConfigDialog.user', 'SMTP user (from email)')}
             </span>
             <Input
               value={local.smtpUser}
@@ -129,10 +121,7 @@ export function DfHisSmtpConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
-                'auto.components.settings.DfHisSmtpConfigDialog.password',
-                'SMTP password'
-              )}
+              {t('auto.components.settings.DfHisSmtpConfigDialog.password', 'SMTP password')}
             </span>
             <Input
               type="password"
@@ -140,7 +129,7 @@ export function DfHisSmtpConfigDialog({
               onChange={(e) => setLocal((s) => ({ ...s, smtpPassword: e.target.value }))}
               placeholder={
                 hasPassword
-                  ? translate(
+                  ? t(
                       'auto.components.settings.DfHisSmtpConfigDialog.passwordKeepHint',
                       '•••••• (leave empty to keep current)'
                     )
@@ -151,7 +140,7 @@ export function DfHisSmtpConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate('auto.components.settings.DfHisSmtpConfigDialog.fromName', 'From name')}
+              {t('auto.components.settings.DfHisSmtpConfigDialog.fromName', 'From name')}
             </span>
             <Input
               value={local.smtpFromName}
@@ -162,7 +151,7 @@ export function DfHisSmtpConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisSmtpConfigDialog.cc',
                 'CC recipients (comma-separated)'
               )}
@@ -178,10 +167,10 @@ export function DfHisSmtpConfigDialog({
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-            {translate('auto.components.settings.DfHisSmtpConfigDialog.cancel', 'Cancel')}
+            {t('auto.components.settings.DfHisSmtpConfigDialog.cancel', 'Cancel')}
           </Button>
           <Button type="button" onClick={handleSave}>
-            {translate('auto.components.settings.DfHisSmtpConfigDialog.save', 'Save')}
+            {t('auto.components.settings.DfHisSmtpConfigDialog.save', 'Save')}
           </Button>
         </DialogFooter>
       </DialogContent>

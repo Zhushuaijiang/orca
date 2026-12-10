@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { homedir } from 'node:os'
 import type { FolderWorkspace } from '../../shared/types'
-import { readDfHisEnvironmentConfigSync } from './config'
+import { readDfHisEnvironmentConfig } from './config'
 import { resolveDfHisProjectRuntime } from './project-runtime'
 import { getYgtCompanyEnvironment } from './ygt-company-environment'
 
@@ -31,15 +31,15 @@ export function getYunxiaoRequirementDirectory(
     : path.join(normalizedRoot, cleanIdentifier)
 }
 
-export function buildYunxiaoTerminalEnv(
+export async function buildYunxiaoTerminalEnv(
   folderWorkspace: Pick<FolderWorkspace, 'linkedTask'> | null | undefined,
   baseEnv: Record<string, string>,
   options: { codeWorkspaceRoot?: string | null; workspaceRoot?: string | null } = {}
-): Record<string, string> {
+): Promise<Record<string, string>> {
   if (folderWorkspace?.linkedTask?.provider !== 'yunxiao') {
     return baseEnv
   }
-  const config = readDfHisEnvironmentConfigSync()
+  const config = await readDfHisEnvironmentConfig()
   const env = { ...baseEnv }
   const identifier = folderWorkspace.linkedTask.yunxiaoIdentifier?.trim()
   if (identifier) {
@@ -78,14 +78,16 @@ export function buildYunxiaoTerminalEnv(
     'HIS_CODE_INDEX_PATH',
     path.join(path.dirname(config.hisFactIndexPath), 'code-paths.json')
   )
-  const ygtCompanyEnvironment = getYgtCompanyEnvironment()
+  const codeWorkspaceRoot = options.codeWorkspaceRoot || config.hisCodeRoot
+  const [ygtCompanyEnvironment, runtime] = await Promise.all([
+    getYgtCompanyEnvironment(),
+    resolveDfHisProjectRuntime(codeWorkspaceRoot)
+  ])
   if (ygtCompanyEnvironment) {
     for (const [key, value] of Object.entries(ygtCompanyEnvironment.variables)) {
       addIfMissing(env, key, value)
     }
   }
-  const codeWorkspaceRoot = options.codeWorkspaceRoot || config.hisCodeRoot
-  const runtime = resolveDfHisProjectRuntime(codeWorkspaceRoot)
   addIfMissing(env, 'DFHIS_PROJECT_FAMILY', runtime.family)
   addIfMissing(env, 'DFHIS_NODE_MAJOR', runtime.nodeMajor?.toString())
   addIfMissing(env, 'DFHIS_NODE_SOURCE', runtime.nodeSource)

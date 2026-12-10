@@ -5,7 +5,8 @@ import type {
   YunxiaoRequirementReviewCheck,
   YunxiaoRequirementReviewTier,
   YunxiaoRequirementRiskProfile,
-  YunxiaoRequirementVerificationEvidence
+  YunxiaoRequirementVerificationEvidence,
+  YunxiaoRequirementVerificationEvidenceType
 } from '../../../shared/yunxiao-types'
 import {
   normalizeOptionalNonEmptyString,
@@ -16,13 +17,33 @@ function normalizeYunxiaoRequirementReviewTier(value: unknown): YunxiaoRequireme
   return value === 'focused' || value === 'mandatory' ? value : 'none'
 }
 
+function isYunxiaoRequirementVerificationEvidenceType(
+  value: unknown
+): value is YunxiaoRequirementVerificationEvidenceType {
+  return (
+    value === 'failing_test' ||
+    value === 'passing_test' ||
+    value === 'command' ||
+    value === 'runtime' ||
+    value === 'business' ||
+    value === 'database' ||
+    value === 'build' ||
+    value === 'jenkins' ||
+    value === 'deployment' ||
+    value === 'smoke' ||
+    value === 'screenshot' ||
+    value === 'artifact' ||
+    value === 'yunxiao'
+  )
+}
+
 export function normalizeYunxiaoRequirementRiskProfile(
   value: unknown
 ): YunxiaoRequirementRiskProfile | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoRequirementRiskProfile>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   return {
     reviewTier: normalizeYunxiaoRequirementReviewTier(candidate.reviewTier),
     reasons: Array.isArray(candidate.reasons)
@@ -46,7 +67,7 @@ export function normalizeYunxiaoRequirementReviewCheck(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoRequirementReviewCheck>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   if (
     candidate.role !== 'prd_gate' &&
     candidate.role !== 'architecture' &&
@@ -84,7 +105,7 @@ function normalizeYunxiaoRequirementDesignAlternative(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoRequirementDesignAlternative>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   const summary = normalizeOptionalNonEmptyString(candidate.summary)
   if (!summary) {
     return null
@@ -109,7 +130,7 @@ function normalizeYunxiaoRequirementImplementationPlanSnapshot(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoRequirementImplementationPlanSnapshot>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   return {
     status:
       candidate.status === 'not_required' ||
@@ -131,29 +152,14 @@ function normalizeYunxiaoRequirementVerificationEvidence(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoRequirementVerificationEvidence>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   const summary = normalizeOptionalNonEmptyString(candidate.summary)
   if (!summary) {
     return null
   }
   return {
     id: normalizeOptionalNonEmptyString(candidate.id) ?? `VE-${String(index + 1).padStart(3, '0')}`,
-    type:
-      candidate.type === 'failing_test' ||
-      candidate.type === 'passing_test' ||
-      candidate.type === 'command' ||
-      candidate.type === 'runtime' ||
-      candidate.type === 'business' ||
-      candidate.type === 'database' ||
-      candidate.type === 'build' ||
-      candidate.type === 'jenkins' ||
-      candidate.type === 'deployment' ||
-      candidate.type === 'smoke' ||
-      candidate.type === 'screenshot' ||
-      candidate.type === 'artifact' ||
-      candidate.type === 'yunxiao'
-        ? candidate.type
-        : 'command',
+    type: isYunxiaoRequirementVerificationEvidenceType(candidate.type) ? candidate.type : 'command',
     command: normalizeOptionalNonEmptyString(candidate.command),
     artifactPath: normalizeOptionalNonEmptyString(candidate.artifactPath),
     result:
@@ -171,7 +177,7 @@ export function normalizeYunxiaoRequirementMethodologyGate(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoRequirementMethodologyGate>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   const alternatives = Array.isArray(candidate.alternatives)
     ? candidate.alternatives
         .map((alternative, index) =>
@@ -191,23 +197,7 @@ export function normalizeYunxiaoRequirementMethodologyGate(
   const requiredEvidenceTypes = Array.isArray(candidate.requiredEvidenceTypes)
     ? [
         ...new Set(
-          candidate.requiredEvidenceTypes.filter((type) =>
-            [
-              'failing_test',
-              'passing_test',
-              'command',
-              'runtime',
-              'business',
-              'database',
-              'build',
-              'jenkins',
-              'deployment',
-              'smoke',
-              'screenshot',
-              'artifact',
-              'yunxiao'
-            ].includes(type)
-          )
+          candidate.requiredEvidenceTypes.filter(isYunxiaoRequirementVerificationEvidenceType)
         )
       ].slice(0, 13)
     : []

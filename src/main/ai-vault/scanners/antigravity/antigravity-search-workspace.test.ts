@@ -1,7 +1,19 @@
 import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../opencode/reader-transport/session-scanner-opencode-sqlite-shared-client', async () => {
+  const { OpenCodeSqliteWorkerClient } =
+    await import('../opencode/reader-transport/session-scanner-opencode-sqlite-worker-client')
+  const { handleOpenCodeSqliteRequest } =
+    await import('../opencode/reader-transport/session-scanner-opencode-sqlite-dispatch')
+  const { inProcessWorker } = await import('../../../worker-threads/in-process-worker.test-fixture')
+  const client = new OpenCodeSqliteWorkerClient({
+    workerFactory: inProcessWorker(handleOpenCodeSqliteRequest).factory
+  })
+  return { getNativeOpenCodeSqliteClient: async () => client }
+})
 import SyncDatabase from '../../../sqlite/sync-database'
 import { SessionSearchEngine } from '../../../ai-vault-search/query/session-search-engine'
 import { registerSessionSearchIndexConsumer } from '../../../ai-vault-search/indexing/session-search-index-consumer'

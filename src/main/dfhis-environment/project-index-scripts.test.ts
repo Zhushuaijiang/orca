@@ -51,7 +51,8 @@ async function runJson(script: string, args: string[]): Promise<ScriptResult> {
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024
   })
-  return JSON.parse(stdout) as ScriptResult
+  const parsed: ScriptResult = JSON.parse(stdout)
+  return parsed
 }
 
 afterEach(async () => {

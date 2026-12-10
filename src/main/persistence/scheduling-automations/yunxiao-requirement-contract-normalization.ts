@@ -29,7 +29,7 @@ export function normalizeYunxiaoRequirementContract(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoRequirementContractSnapshot>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   const status = normalizeYunxiaoRequirementContractStatus(candidate.status)
   if (!status) {
     return null
@@ -72,7 +72,7 @@ function normalizeYunxiaoRequirementGateOutcome(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoRequirementGateOutcome>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   const itemId = normalizeOptionalNonEmptyString(candidate.itemId)
   const poolStatus =
     candidate.poolStatus === null || candidate.poolStatus === undefined

@@ -1,4 +1,3 @@
-import { translate } from '@/i18n/i18n'
 import type { TaskPageComposerActionsModel } from '../../use-task-page-composer-actions'
 import { useRef, useState } from 'react'
 import { getGitHubRuntimeRepoId } from '@/lib/work-items/github/github-source-runtime-context'
@@ -32,6 +31,11 @@ import { IssueDialogYunxiaoOptions } from './IssueDialogYunxiaoOptions'
 import { Button } from '@/components/ui/button'
 import { LoaderCircle } from 'lucide-react'
 import { getNewIssueProviderLabel, type NewIssueProvider } from './use-task-page-github-issue-draft'
+
+function isNewIssueProvider(value: string): value is NewIssueProvider {
+  return value === 'github' || value === 'gitlab' || value === 'yunxiao'
+}
+
 export function TaskPageGitHubIssueDialog({
   model
 }: {
@@ -98,8 +102,8 @@ export function TaskPageGitHubIssueDialog({
         <DialogHeader>
           <DialogTitle>
             {newIssueProvider === 'yunxiao'
-              ? translate('auto.components.TaskPage.7c80f6a313', 'New Yunxiao requirement')
-              : translate('auto.components.TaskPage.2fc21cc61c', 'New {{value0}} issue', {
+              ? t('auto.components.TaskPage.7c80f6a313', 'New Yunxiao requirement')
+              : t('auto.components.TaskPage.2fc21cc61c', 'New {{value0}} issue', {
                   value0: getNewIssueProviderLabel(newIssueProvider)
                 })}
           </DialogTitle>
@@ -107,7 +111,7 @@ export function TaskPageGitHubIssueDialog({
             if (newIssueProvider === 'yunxiao') {
               return (
                 <DialogDescription>
-                  {translate(
+                  {t(
                     'auto.components.TaskPage.c57bf5f830',
                     'Submits through official Yunxiao MCP. After creation, Orca can archive it and dispatch it to the Yunxiao requirement skill.'
                   )}
@@ -132,13 +136,13 @@ export function TaskPageGitHubIssueDialog({
             ) {
               return (
                 <DialogDescription>
-                  {translate('auto.components.TaskPage.a4498dc284', 'Filing GitLab issue in')}{' '}
+                  {t('auto.components.TaskPage.a4498dc284', 'Filing GitLab issue in')}{' '}
                   {target ??
-                    translate(
+                    t(
                       'auto.components.TaskPage.filingInThisRepository',
                       'Filing in this repository'
                     )}
-                  {translate('auto.components.TaskPage.c4e4b59344', ', code changes in')}{' '}
+                  {t('auto.components.TaskPage.c4e4b59344', ', code changes in')}{' '}
                   {newIssueWorkspaceRepo.displayName}
                 </DialogDescription>
               )
@@ -200,15 +204,17 @@ export function TaskPageGitHubIssueDialog({
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-medium text-muted-foreground">
-              {translate('auto.components.TaskPage.1d4de0491e', 'Target')}
+              {t('auto.components.TaskPage.1d4de0491e', 'Target')}
             </label>
             <Select
               value={newIssueProvider}
               onValueChange={(value) => {
-                const provider = value as NewIssueProvider
-                setNewIssueProvider(provider)
-                setNewIssueLinkYunxiao(provider === 'gitlab')
-                if (provider !== 'github') {
+                if (!isNewIssueProvider(value)) {
+                  return
+                }
+                setNewIssueProvider(value)
+                setNewIssueLinkYunxiao(value === 'gitlab')
+                if (value !== 'github') {
                   setNewIssueLabels([])
                   setNewIssueAssignees([])
                 }
@@ -220,13 +226,13 @@ export function TaskPageGitHubIssueDialog({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="github">
-                  {translate('auto.components.TaskPage.c7759fab5d', 'GitHub issue')}
+                  {t('auto.components.TaskPage.c7759fab5d', 'GitHub issue')}
                 </SelectItem>
                 <SelectItem value="gitlab">
-                  {translate('auto.components.TaskPage.3b86ec0b27', 'GitLab issue')}
+                  {t('auto.components.TaskPage.3b86ec0b27', 'GitLab issue')}
                 </SelectItem>
                 <SelectItem value="yunxiao">
-                  {translate('auto.components.TaskPage.14cb2e282f', 'Yunxiao requirement')}
+                  {t('auto.components.TaskPage.14cb2e282f', 'Yunxiao requirement')}
                 </SelectItem>
               </SelectContent>
             </Select>
@@ -234,7 +240,7 @@ export function TaskPageGitHubIssueDialog({
           {newIssueProvider === 'gitlab' && newIssueWorkspaceRepo ? (
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-medium text-muted-foreground">
-                {translate('auto.components.TaskPage.c5769a85fd', 'Code workspace')}
+                {t('auto.components.TaskPage.c5769a85fd', 'Code workspace')}
               </label>
               <div className="flex min-h-9 items-center justify-between gap-3 rounded-md border border-border/50 bg-muted/30 px-3 py-2 text-sm">
                 <RepoBadgeLabel
@@ -244,7 +250,7 @@ export function TaskPageGitHubIssueDialog({
                 />
                 {newIssueTargetRepo && newIssueWorkspaceRepo.id !== newIssueTargetRepo.id ? (
                   <span className="truncate text-xs text-muted-foreground">
-                    {translate(
+                    {t(
                       'auto.components.TaskPage.7dd5845268',
                       'Used for code changes after creation'
                     )}
@@ -384,7 +390,7 @@ export function TaskPageGitHubIssueDialog({
                 {t('auto.components.TaskPage.8ff6fdc368', 'Creating…')}
               </>
             ) : newIssueProvider === 'yunxiao' ? (
-              translate('auto.components.TaskPage.56851d859e', 'Create requirement')
+              t('auto.components.TaskPage.56851d859e', 'Create requirement')
             ) : (
               t('auto.components.TaskPage.e15ba2d2eb', 'Create issue')
             )}

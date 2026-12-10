@@ -43,7 +43,7 @@ export async function callOfficialYunxiaoTool(
   if (process.env.YUNXIAO_MCP_TRANSPORT?.trim().toLowerCase() === 'stdio') {
     return callStdioTool(toolName, toolArgs, timeoutMs)
   }
-  const connection = getOfficialYunxiaoConnection()
+  const connection = await getOfficialYunxiaoConnection()
   if (!connection) {
     throw new Error('Set YUNXIAO_ACCESS_TOKEN to create Yunxiao requirements via official MCP.')
   }
@@ -164,7 +164,7 @@ async function createOfficialYunxiaoRequirement(
 }
 
 async function archiveMessage(workItemIdOrUrl: string, dispatch: boolean, reviewMode = 'deep') {
-  const connection = getHisMcpConnection()
+  const connection = await getHisMcpConnection()
   if (!connection.bearerToken && !connection.hasQueryToken) {
     throw new Error(
       'Set HIS_MCP_TOKEN or set HIS_MCP_URL to a Yunxiao MCP URL with a t query token.'
@@ -200,11 +200,11 @@ export async function createYunxiaoRequirement(
     return { ok: false, error: 'Title is required.' }
   }
   try {
-    if (getOfficialYunxiaoConnection()) {
+    if (await getOfficialYunxiaoConnection()) {
       return await createOfficialYunxiaoRequirement({ ...args, title })
     }
 
-    const connection = getHisMcpConnection()
+    const connection = await getHisMcpConnection()
     if (!connection.bearerToken && !connection.hasQueryToken) {
       throw new Error('Set YUNXIAO_ACCESS_TOKEN, or configure HIS_MCP_URL/HIS_MCP_TOKEN.')
     }
@@ -250,7 +250,7 @@ export async function archiveYunxiaoRequirement(
   }
   try {
     let directError: Error | null = null
-    if (getOfficialYunxiaoConnection()) {
+    if (await getOfficialYunxiaoConnection()) {
       try {
         const direct = await runDirectYunxiaoArchive(target)
         if (direct.ok) {

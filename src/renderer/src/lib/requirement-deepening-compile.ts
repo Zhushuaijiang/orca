@@ -36,7 +36,7 @@ export async function requestRequirementDeepening(args: {
   if (!body) {
     return {
       ok: false,
-      error: translate('requirementDeepening.emptyBody', '先填写需求正文。')
+      error: translate('requirementDeepening.emptyBody', 'Write the requirement body first.')
     }
   }
   if (!args.worktreeId) {
@@ -44,7 +44,7 @@ export async function requestRequirementDeepening(args: {
       ok: false,
       error: translate(
         'requirementDeepening.noWorkspace',
-        '深化需要在一个已打开的工作区里调用辅助模型。'
+        'Deepening needs an open workspace to reach the auxiliary model.'
       )
     }
   }
@@ -52,7 +52,10 @@ export async function requestRequirementDeepening(args: {
     const spec = getAuxiliaryBaselineAgentSpec(args.settings, 'requirementDeepening')
     if (!spec) {
       throw new Error(
-        translate('requirementDeepening.noAgent', '先在设置里选择一个可用的辅助智能体。')
+        translate(
+          'requirementDeepening.noAgent',
+          'Choose an enabled auxiliary agent in settings first.'
+        )
       )
     }
     const resolved = resolveAuxiliaryGenerationParams(
@@ -89,7 +92,10 @@ export async function requestRequirementDeepening(args: {
     const parsed = parseRequirementDeepeningOutput(result.rawOutput)
     if (!parsed.brief.rewritten) {
       throw new Error(
-        translate('requirementDeepening.missingRewrite', '模型没有返回重写稿，换一个辅助模型重试。')
+        translate(
+          'requirementDeepening.missingRewrite',
+          'The model returned no rewrite. Switch the auxiliary model and retry.'
+        )
       )
     }
     return { ok: true, brief: parsed.brief }

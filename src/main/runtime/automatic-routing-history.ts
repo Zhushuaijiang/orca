@@ -1,26 +1,29 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import { AutomaticTaskDecisionSchema } from '../../shared/automatic-task-routing'
 import { isTuiAgent } from '../../shared/agent-launch/catalog/tui-agent-config'
 import type { TuiAgent } from '../../shared/agent-launch/catalog/tui-agent'
 import { writePluginFileAtomically } from '../plugins/installation/plugin-atomic-file-write'
 
-export const RoutingHistoryRecordSchema = z.object({
-  id: z.string().uuid(),
-  createdAt: z.string(),
-  workspace: z.string(),
-  executionHost: z.string(),
-  primaryAgent: z.custom<TuiAgent>(isTuiAgent),
-  decision: AutomaticTaskDecisionSchema.optional(),
-  action: z.enum(['keep-primary', 'generate', 'worker']),
-  agentId: z.custom<TuiAgent>(isTuiAgent).optional(),
-  modelId: z.string().optional(),
-  thinkingLevel: z.string().optional(),
-  reason: z.string().max(2000),
-  error: z.string().max(2000).optional()
-})
+export const RoutingHistoryRecordSchema = lazyZodSchema(() =>
+  z.object({
+    id: z.string().uuid(),
+    createdAt: z.string(),
+    workspace: z.string(),
+    executionHost: z.string(),
+    primaryAgent: z.custom<TuiAgent>(isTuiAgent),
+    decision: AutomaticTaskDecisionSchema.optional(),
+    action: z.enum(['keep-primary', 'generate', 'worker']),
+    agentId: z.custom<TuiAgent>(isTuiAgent).optional(),
+    modelId: z.string().optional(),
+    thinkingLevel: z.string().optional(),
+    reason: z.string().max(2000),
+    error: z.string().max(2000).optional()
+  })
+)
 export type RoutingHistoryRecord = z.infer<typeof RoutingHistoryRecordSchema>
 const queues = new Map<string, Promise<void>>()
 

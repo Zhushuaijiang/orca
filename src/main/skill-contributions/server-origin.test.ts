@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DfHisEnvironmentConfig } from '../dfhis-environment/config'
+import {
+  normalizeDfHisEnvironmentConfig,
+  type DfHisEnvironmentConfig
+} from '../dfhis-environment/config'
 
 import {
   EXTERNAL_SKILL_SERVER_ORIGIN,
@@ -8,11 +11,11 @@ import {
   skillPackUrlForOrigin
 } from './server-origin'
 
-const baseConfig = {
+const baseConfig: DfHisEnvironmentConfig = normalizeDfHisEnvironmentConfig({
   dfhisSkillPackUrl: 'http://192.168.1.10:18800/static/downloads/dfhis/dfhis-skill-pack.json'
-} as DfHisEnvironmentConfig
+})
 
-const fetchMock = vi.fn()
+const fetchMock = vi.fn<(input: string) => Promise<{ ok: boolean }>>()
 
 beforeEach(() => {
   resetSkillContributionServerOriginCache()
@@ -33,7 +36,7 @@ describe('resolveSkillContributionServerOrigin', () => {
 
     expect(origin).toBe('http://192.168.1.10:18800')
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect((fetchMock.mock.calls[0] as [string])[0]).toBe('http://192.168.1.10:18800/')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://192.168.1.10:18800/')
   })
 
   it('falls back to the public domain when the intranet is unreachable', async () => {
@@ -69,9 +72,11 @@ describe('resolveSkillContributionServerOrigin', () => {
   })
 
   it('skips the probe when the configured origin is already the public domain', async () => {
-    const origin = await resolveSkillContributionServerOrigin({
-      dfhisSkillPackUrl: `${EXTERNAL_SKILL_SERVER_ORIGIN}/static/downloads/dfhis/dfhis-skill-pack.json`
-    } as DfHisEnvironmentConfig)
+    const origin = await resolveSkillContributionServerOrigin(
+      normalizeDfHisEnvironmentConfig({
+        dfhisSkillPackUrl: `${EXTERNAL_SKILL_SERVER_ORIGIN}/static/downloads/dfhis/dfhis-skill-pack.json`
+      })
+    )
 
     expect(origin).toBe(EXTERNAL_SKILL_SERVER_ORIGIN)
     expect(fetchMock).not.toHaveBeenCalled()

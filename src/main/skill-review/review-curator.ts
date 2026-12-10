@@ -1,6 +1,6 @@
 import type { GlobalSettings } from '../../shared/global-settings-types'
 import { applyAuxiliaryReviewModel, resolveAuxiliaryReviewRoute } from './auxiliary-review-route'
-import { existsSync } from 'node:fs'
+import { access } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { TuiAgent } from '../../shared/types'
@@ -20,14 +20,19 @@ const CURATOR_TIMEOUT_MS = 10 * 60_000
 // Why: 整理 agent 不需要工作区上下文，cwd 只是 hook/工具的落点。
 const CURATOR_AGENT_PRIORITY: readonly TuiAgent[] = ['kimi', 'claude']
 
-function findBinaryOnPath(binary: string): boolean {
+async function findBinaryOnPath(binary: string): Promise<boolean> {
   const extensions = process.platform === 'win32' ? ['', '.exe', '.cmd', '.bat'] : ['']
   for (const entry of (process.env.PATH ?? '').split(path.delimiter)) {
     if (!entry) {
       continue
     }
     for (const extension of extensions) {
-      if (existsSync(path.join(entry, `${binary}${extension}`))) {
+      const candidate = path.join(entry, `${binary}${extension}`)
+      const found = await access(candidate).then(
+        () => true,
+        () => false
+      )
+      if (found) {
         return true
       }
     }
@@ -40,7 +45,7 @@ export type SkillReviewCuratorDeps = {
   homeDirectory?: string
   stateDirectory?: string
   spawnProcess?: SpawnReviewProcess
-  binaryExists?: (binary: string) => boolean
+  binaryExists?: (binary: string) => boolean | Promise<boolean>
   isEnabled?: () => boolean
 }
 
@@ -63,7 +68,13 @@ export async function runSkillReviewCuratorOnce(deps: SkillReviewCuratorDeps = {
   try {
     const homeDirectory = deps.homeDirectory ?? homedir()
     const binaryExists = deps.binaryExists ?? findBinaryOnPath
-    const agent = CURATOR_AGENT_PRIORITY.find((candidate) => binaryExists(candidate))
+    let agent: TuiAgent | undefined
+    for (const candidate of CURATOR_AGENT_PRIORITY) {
+      if (await binaryExists(candidate)) {
+        agent = candidate
+        break
+      }
+    }
     if (!agent) {
       console.warn('[skill-review] curator: no supported agent binary on PATH; skipped')
       return
@@ -116,10 +127,13 @@ export function startSkillReviewCurator(deps: SkillReviewCuratorDeps = {}): void
     return
   }
   started = true
-  const firstRun = setTimeout(() => {
-    void runSkillReviewCuratorOnce(deps)
-    const interval = setInterval(() => void runSkillReviewCuratorOnce(deps), RUN_INTERVAL_MS)
-    interval.unref()
-  }, FIRST_RUN_DELAY_MS)
-  firstRun.unref()
+  const schedule = (delayMs: number): void => {
+    const timer = setTimeout(() => {
+      void runSkillReviewCuratorOnce(deps).finally(() => {
+        schedule(RUN_INTERVAL_MS)
+      })
+    }, delayMs)
+    timer.unref()
+  }
+  schedule(FIRST_RUN_DELAY_MS)
 }

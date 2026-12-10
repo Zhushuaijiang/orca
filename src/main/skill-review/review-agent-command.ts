@@ -1,5 +1,4 @@
-import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { access, copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { TuiAgent } from '../../shared/types'
 import {
@@ -105,6 +104,15 @@ const KIMI_STAGING_DIRECTORIES = ['credentials', 'oauth'] as const
  * kimi 硬沙箱：独立 KIMI_CODE_HOME（复制 provider/凭据，替换 Orca managed
  * hooks 为写保护 hook）。评审会话的 hook 因此不回贴 Orca，也不可能触发二次评审。
  */
+async function pathExists(filePath: string): Promise<boolean> {
+  try {
+    await access(filePath)
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function prepareKimiStagingHome(
   stagingHome: string,
   realKimiHome: string,
@@ -113,13 +121,13 @@ async function prepareKimiStagingHome(
   await mkdir(stagingHome, { recursive: true })
   for (const file of KIMI_STAGING_FILES) {
     const source = path.join(realKimiHome, file)
-    if (existsSync(source)) {
+    if (await pathExists(source)) {
       await copyFile(source, path.join(stagingHome, file))
     }
   }
   for (const directory of KIMI_STAGING_DIRECTORIES) {
     const source = path.join(realKimiHome, directory)
-    if (existsSync(source)) {
+    if (await pathExists(source)) {
       await cp(source, path.join(stagingHome, directory), { recursive: true })
     }
   }
@@ -132,7 +140,7 @@ async function prepareKimiStagingHome(
   const guardCommand = `node "${toHookPath(guardPath)}" --roots-file "${toHookPath(rootsPath)}"`
 
   const configPath = path.join(stagingHome, 'config.toml')
-  const current = existsSync(configPath) ? await readFile(configPath, 'utf8') : ''
+  const current = await readFile(configPath, 'utf8').catch(() => '')
   // Why: 剥掉 Orca managed hooks（评审会话不该回贴 Orca），只挂 PreToolUse 写保护。
   // Same ownership test as kimi/hook-service.ts so the strip never eats user hooks.
   const { text: stripped } = removeManagedKimiHooks(

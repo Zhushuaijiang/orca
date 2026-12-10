@@ -15,6 +15,7 @@ import type {
 } from '../../../../shared/ai-vault/contracts/ai-vault-types'
 import type { DashboardAgentRow as DashboardAgentRowData } from '@/components/dashboard/rows/dashboard-agent-row'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { SessionActionMenuItems } from '../right-sidebar/ai-vault/session-list/AiVaultSessionActionMenuItems'
 import {
   aiVaultSessionResumeLabel,
@@ -69,6 +70,7 @@ export function WorktreeAgentSessionContextMenu({
   onActivate,
   children
 }: Props): React.JSX.Element {
+  const t = useTranslate()
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuPoint, setMenuPoint] = useState({ x: 0, y: 0 })
   const [resolution, setResolution] = useState<SessionResolution>({ status: 'loading' })
@@ -255,13 +257,13 @@ export function WorktreeAgentSessionContextMenu({
               onCopyId={(session) =>
                 void copyText(
                   session.sessionId,
-                  translate('auto.components.right.sidebar.AiVaultPanel.sessionId', 'Session ID')
+                  t('auto.components.right.sidebar.AiVaultPanel.sessionId', 'Session ID')
                 )
               }
               onCopyPath={(session) =>
                 void copyText(
                   session.filePath,
-                  translate('auto.components.right.sidebar.AiVaultPanel.logPath', 'Log path')
+                  t('auto.components.right.sidebar.AiVaultPanel.logPath', 'Log path')
                 )
               }
             />
@@ -269,7 +271,7 @@ export function WorktreeAgentSessionContextMenu({
             <>
               <DropdownMenuItem onSelect={handleJumpToOriginalPane}>
                 <LocateFixed className="size-3.5" />
-                {translate(
+                {t(
                   'auto.components.right.sidebar.AiVaultSessionRow.jumpToOriginalPane',
                   'Jump to Original Pane'
                 )}
@@ -278,7 +280,7 @@ export function WorktreeAgentSessionContextMenu({
               {resolution.status === 'loading' ? (
                 <DropdownMenuItem disabled>
                   <LoaderCircle className="size-3.5 animate-spin" />
-                  {translate(
+                  {t(
                     'auto.components.right.sidebar.AiVaultPanelControls.scanningSessions',
                     'Scanning sessions'
                   )}
@@ -286,13 +288,13 @@ export function WorktreeAgentSessionContextMenu({
               ) : (
                 <>
                   <DropdownMenuItem disabled>
-                    {translate(
+                    {t(
                       'auto.components.right.sidebar.AiVaultPanel.noAgentSessionsFound',
                       'No agent sessions found'
                     )}
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={handleCopySessionId}>
-                    {translate(
+                    {t(
                       'auto.components.right.sidebar.AiVaultSessionRow.copySessionId',
                       'Copy Session ID'
                     )}

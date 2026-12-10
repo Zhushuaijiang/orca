@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { rmSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { PersistedState } from '../../../shared/orca-profiles/persisted-state-types'
 import type {
   YunxiaoRequirementContractSnapshot,
   YunxiaoRequirementGateOutcome,
@@ -13,7 +12,7 @@ import {
   testState,
   createStore,
   closeTestStores,
-  readPersistedStateJson,
+  readPersistedState,
   writePersistedStateJson,
   makeRepo,
   dataFile
@@ -109,7 +108,7 @@ describe('Yunxiao todo pool gate outcomes', () => {
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
     })
-    const run = store.createAutomationRun(automation, Date.now(), 'manual')
+    const run = store.createAutomationRun(automation, 1_800_000_000_000, 'manual')
     store.claimYunxiaoTodoPoolItems({
       automationId: automation.id,
       runId: run.id,
@@ -118,7 +117,7 @@ describe('Yunxiao todo pool gate outcomes', () => {
     })
     store.setAutomationRunYunxiaoTodoPoolClaim(run.id, {
       itemIds: [item.id],
-      claimedAt: Date.now()
+      claimedAt: 1_800_000_000_000
     })
     store.updateAutomationRun({
       runId: run.id,
@@ -157,7 +156,7 @@ describe('Yunxiao todo pool gate outcomes', () => {
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
     })
-    const run = store.createAutomationRun(automation, Date.now(), 'manual')
+    const run = store.createAutomationRun(automation, 1_800_000_000_000, 'manual')
     store.claimYunxiaoTodoPoolItems({
       automationId: automation.id,
       runId: run.id,
@@ -259,7 +258,7 @@ describe('Yunxiao todo pool gate outcomes', () => {
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
     })
-    const run = store.createAutomationRun(automation, Date.now(), 'manual')
+    const run = store.createAutomationRun(automation, 1_800_000_000_000, 'manual')
     store.claimYunxiaoTodoPoolItems({
       automationId: automation.id,
       runId: run.id,
@@ -268,7 +267,7 @@ describe('Yunxiao todo pool gate outcomes', () => {
     })
     store.setAutomationRunYunxiaoTodoPoolClaim(run.id, {
       itemIds: [first.id, second.id],
-      claimedAt: Date.now()
+      claimedAt: 1_800_000_000_000
     })
 
     store.updateAutomationRun({
@@ -326,7 +325,7 @@ describe('Yunxiao todo pool gate outcomes', () => {
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
     })
-    const run = store.createAutomationRun(automation, Date.now(), 'manual')
+    const run = store.createAutomationRun(automation, 1_800_000_000_000, 'manual')
     store.claimYunxiaoTodoPoolItems({
       automationId: automation.id,
       runId: run.id,
@@ -404,16 +403,17 @@ describe('Yunxiao todo pool gate outcomes', () => {
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
     })
-    const run = store.createAutomationRun(automation, Date.now(), 'manual')
+    const run = store.createAutomationRun(automation, 1_800_000_000_000, 'manual')
     store.claimYunxiaoTodoPoolItems({
       automationId: automation.id,
       runId: run.id,
       statuses: ['queued'],
       limit: 1
     })
-    const outcome = {
+    const outcome: YunxiaoRequirementGateOutcome = {
       itemId: 'DFHIS-31687',
-      poolStatus: 'ready_to_verify',
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test intentionally injects legacy underscore status 'ready_to_verify' to exercise runtime normalization.
+      poolStatus: 'ready_to_verify' as unknown as YunxiaoRequirementGateOutcome['poolStatus'],
       evidence: 'Pushed and verified.',
       updatedAt: 2,
       requirementContract: {
@@ -451,7 +451,7 @@ describe('Yunxiao todo pool gate outcomes', () => {
           ]
         }
       }
-    } as unknown as YunxiaoRequirementGateOutcome
+    }
 
     store.updateAutomationRun({
       runId: run.id,
@@ -487,7 +487,7 @@ describe('Yunxiao todo pool gate outcomes', () => {
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
     })
-    const run = store.createAutomationRun(automation, Date.now(), 'manual')
+    const run = store.createAutomationRun(automation, 1_800_000_000_000, 'manual')
     store.claimYunxiaoTodoPoolItems({
       automationId: automation.id,
       runId: run.id,
@@ -496,13 +496,13 @@ describe('Yunxiao todo pool gate outcomes', () => {
     })
     store.setAutomationRunYunxiaoTodoPoolClaim(run.id, {
       itemIds: [item.id],
-      claimedAt: Date.now()
+      claimedAt: 1_800_000_000_000
     })
     store.updateYunxiaoTodoPoolItem(item.id, { poolStatus: 'ready-to-build' })
     store.flushOrThrow()
     await closeTestStores()
 
-    const persisted = JSON.parse(readPersistedStateJson(dataFile())) as PersistedState
+    const persisted = readPersistedState(dataFile())
     persisted.automationRuns = persisted.automationRuns?.map((entry) =>
       entry.id === run.id
         ? {

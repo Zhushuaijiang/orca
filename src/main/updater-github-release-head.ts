@@ -6,9 +6,7 @@ export type ReleaseReadiness = 'ready' | 'not-ready' | 'unavailable'
 
 type ReleaseHeadResponse = { statusCode: number; redirectUrl?: string }
 
-export function requestGitHubReleaseHead(
-  assetUrl: string
-): Promise<ReleaseHeadResponse | null> {
+export function requestGitHubReleaseHead(assetUrl: string): Promise<ReleaseHeadResponse | null> {
   return new Promise((resolve) => {
     const request = net.request({ method: 'HEAD', url: assetUrl, redirect: 'manual' })
     let settled = false
@@ -43,9 +41,7 @@ export function requestGitHubReleaseHead(
   })
 }
 
-export async function getGitHubReleaseAssetReadiness(
-  assetUrl: string
-): Promise<ReleaseReadiness> {
+export async function getGitHubReleaseAssetReadiness(assetUrl: string): Promise<ReleaseReadiness> {
   const response = await requestGitHubReleaseHead(assetUrl)
   if (!response) {
     return 'unavailable'

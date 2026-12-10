@@ -1,4 +1,4 @@
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import type { AutomaticTaskRoutingSettings } from '../../../../shared/automatic-task-routing-types'
 import { AuxiliaryModelRouteFields } from './AuxiliaryModelRouteFields'
@@ -41,6 +41,7 @@ export function AutomaticTaskRoutingCard({
   hostKey: string
   onChange: (value: AutomaticTaskRoutingSettings) => void
 }): React.JSX.Element {
+  const t = useTranslate()
   const keepComplex = value?.keepComplexInPrimary ?? !value?.tiers?.complex
   return (
     <Card>
@@ -53,17 +54,17 @@ export function AutomaticTaskRoutingCard({
               onCheckedChange={(enabled) => onChange({ ...value, enabled })}
             />
             <Label htmlFor="automatic-task-routing">
-              {translate('auxiliary.automatic.enabled', 'Automatically route coding tasks')}
+              {t('auxiliary.automatic.enabled', 'Automatically route coding tasks')}
             </Label>
           </div>
           <p className="text-sm text-muted-foreground">
-            {translate(
+            {t(
               'auxiliary.automatic.description',
               'The primary agent classifies your request and delegates using these difficulty routes. Uncertain tasks stay with the primary agent. File changes use supervised workers.'
             )}
           </p>
           <p className="text-xs text-muted-foreground">
-            {translate(
+            {t(
               'auxiliary.automatic.classifier',
               'The Task classification auxiliary model makes the routing decision. Configure a fast model for that task. Changes here apply to all primary agents.'
             )}
@@ -72,9 +73,9 @@ export function AutomaticTaskRoutingCard({
             ? TIERS.map((tier) => (
                 <div key={tier.id} className="space-y-3 border-t pt-4">
                   <div>
-                    <h3 className="text-sm font-medium">{translate(tier.titleKey, tier.title)}</h3>
+                    <h3 className="text-sm font-medium">{t(tier.titleKey, tier.title)}</h3>
                     <p className="text-xs text-muted-foreground">
-                      {translate(tier.descriptionKey, tier.description)}
+                      {t(tier.descriptionKey, tier.description)}
                     </p>
                   </div>
                   {tier.id === 'complex' ? (
@@ -91,7 +92,7 @@ export function AutomaticTaskRoutingCard({
                         }
                       />
                       <Label htmlFor="automatic-complex-primary">
-                        {translate(
+                        {t(
                           'auxiliary.automatic.keepComplex',
                           'Keep complex tasks in the primary agent'
                         )}

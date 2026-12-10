@@ -25,12 +25,13 @@ type YunxiaoTodoPoolStore = Pick<
 
 type YunxiaoTodoPoolStoreHost = { store?: YunxiaoTodoPoolStore | null }
 
-type StoreDelegator = (this: YunxiaoTodoPoolStoreHost, ...args: never[]) => unknown
-
-function defineStoreDelegator(
-  target: object,
-  name: keyof RuntimeYunxiaoCommandSurface,
-  delegator: StoreDelegator
+function defineStoreDelegator<K extends keyof RuntimeYunxiaoCommandSurface>(
+  target: RuntimeYunxiaoCommandSurface,
+  name: K,
+  delegator: (
+    this: YunxiaoTodoPoolStoreHost,
+    ...args: Parameters<RuntimeYunxiaoCommandSurface[K]>
+  ) => ReturnType<RuntimeYunxiaoCommandSurface[K]>
 ): void {
   Object.defineProperty(target, name, {
     configurable: true,
@@ -47,7 +48,7 @@ export function installRuntimeYunxiaoCommandSurface(target: RuntimeYunxiaoComman
       throw new Error('runtime_unavailable')
     }
     return store.getYunxiaoTodoPool()
-  } as StoreDelegator)
+  })
   defineStoreDelegator(
     target,
     'addYunxiaoTodoPoolItems',
@@ -57,7 +58,7 @@ export function installRuntimeYunxiaoCommandSurface(target: RuntimeYunxiaoComman
         throw new Error('runtime_unavailable')
       }
       return store.addYunxiaoTodoPoolItems(items)
-    } as StoreDelegator
+    }
   )
   defineStoreDelegator(
     target,
@@ -68,7 +69,7 @@ export function installRuntimeYunxiaoCommandSurface(target: RuntimeYunxiaoComman
         throw new Error('runtime_unavailable')
       }
       return store.updateYunxiaoTodoPoolItem(id, updates)
-    } as StoreDelegator
+    }
   )
   defineStoreDelegator(
     target,
@@ -79,6 +80,6 @@ export function installRuntimeYunxiaoCommandSurface(target: RuntimeYunxiaoComman
         throw new Error('runtime_unavailable')
       }
       return store.removeYunxiaoTodoPoolItem(id)
-    } as StoreDelegator
+    }
   )
 }

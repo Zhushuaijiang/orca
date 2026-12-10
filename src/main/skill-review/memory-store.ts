@@ -1,5 +1,4 @@
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { access, appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { TuiAgent } from '../../shared/types'
 
@@ -35,7 +34,11 @@ export function getAgentMemoryFilePath(homeDirectory: string): string {
 export async function ensureAgentMemoryFile(homeDirectory: string): Promise<string> {
   const memoryPath = getAgentMemoryFilePath(homeDirectory)
   await mkdir(path.dirname(memoryPath), { recursive: true })
-  if (!existsSync(memoryPath)) {
+  const exists = await access(memoryPath).then(
+    () => true,
+    () => false
+  )
+  if (!exists) {
     await writeFile(memoryPath, MEMORY_FILE_HEADER, 'utf8')
   }
   return memoryPath
@@ -56,9 +59,6 @@ export async function appendMemoryPointerToInstructionFiles(
       continue
     }
     const instructionPath = path.join(homeDirectory, ...relativeSegments)
-    if (!existsSync(instructionPath)) {
-      continue
-    }
     const current = await readFile(instructionPath, 'utf8').catch(() => null)
     if (current === null || current.includes(pointer)) {
       continue

@@ -65,13 +65,14 @@ function streamResponse(chunks: Uint8Array[]): Response {
 
 function makeDeps(overrides: Partial<Parameters<typeof checkDfhisUpdate>[1]> = {}) {
   const statuses: UpdateStatus[] = []
+  const platform: NodeJS.Platform = 'darwin'
   return {
     statuses,
     deps: {
       fetchImpl: vi.fn(async () => jsonResponse(manifest)),
       getCurrentVersion: () => '1.4.164-dfhis.15',
       getTempDir: () => tmpdir(),
-      platform: 'darwin' as NodeJS.Platform,
+      platform,
       sendStatus: (status: UpdateStatus) => statuses.push(status),
       revealPath: vi.fn(),
       showInstallInstructions: vi.fn(async () => {}),
@@ -299,10 +300,7 @@ describe('installDfhisUpdate', () => {
     await installDfhisUpdate(deps)
 
     expect(submitDetachedInstaller).toHaveBeenCalledOnce()
-    const submitted = submitDetachedInstaller.mock.calls[0][0] as {
-      label: string
-      scriptPath: string
-    }
+    const submitted = submitDetachedInstaller.mock.calls[0][0]
     expect(submitted.label).toContain('1.4.164-dfhis.16')
     const script = await readFile(submitted.scriptPath, 'utf8')
     expect(script).toContain('EXPECTED_VERSION=')

@@ -16,6 +16,7 @@ import {
 import {
   getDfHisEnvironmentConfigPath,
   saveDfHisEnvironmentConfig,
+  loadDfHisEnvironmentConfigSnapshot,
   snapshotDfHisEnvironmentConfig
 } from '../dfhis-environment/config'
 import { installRemoteDfHisWorkflowPack } from '../dfhis-environment/remote-workflow-pack-installer'
@@ -25,7 +26,6 @@ import {
   UNIVERSAL_AGENT_SKILL_HOME_DIRECTORY
 } from '../../shared/agent-skill-home-directories'
 import { setAppEnvironment } from '../../shared/app-lifecycle/app-environment'
-import type { TuiAgent } from '../../shared/types'
 
 vi.mock('electron', () => ({
   app: {
@@ -353,9 +353,7 @@ describe('dfhis-environment', () => {
     const missing = await checkDfHisWorkflowPackPrerequisites(homeDirectory)
     const expectedIds = [
       'dfhis-workflow-pack-agent-skills',
-      ...(Object.keys(AGENT_SKILL_HOME_DIRECTORIES) as TuiAgent[]).map(
-        (agent) => `dfhis-workflow-pack-${agent}`
-      )
+      ...Object.keys(AGENT_SKILL_HOME_DIRECTORIES).map((agent) => `dfhis-workflow-pack-${agent}`)
     ]
     expect(
       missing
@@ -615,8 +613,8 @@ describe('dfhis-environment', () => {
     )
   })
 
-  it('reports Yunxiao MCP token readiness without exposing the token', () => {
-    expect(checkYunxiaoMcpPrerequisite()).toMatchObject({
+  it('reports Yunxiao MCP token readiness without exposing the token', async () => {
+    expect(await checkYunxiaoMcpPrerequisite()).toMatchObject({
       id: 'yunxiao-mcp',
       status: 'missing',
       command:
@@ -626,13 +624,13 @@ describe('dfhis-environment', () => {
     })
 
     process.env.YUNXIAO_ACCESS_TOKEN = 'secret-token'
-    const result = checkYunxiaoMcpPrerequisite()
+    const result = await checkYunxiaoMcpPrerequisite()
     expect(result.status).toBe('ok')
     expect(result.detail).not.toContain('secret-token')
   })
 
-  it('reports HIS MCP credential readiness without exposing the token', () => {
-    expect(checkHisMcpPrerequisite()).toMatchObject({
+  it('reports HIS MCP credential readiness without exposing the token', async () => {
+    expect(await checkHisMcpPrerequisite()).toMatchObject({
       id: 'his-mcp',
       status: 'missing',
       summary: 'HIS MCP credentials are required for business-semantics verification',
@@ -640,7 +638,7 @@ describe('dfhis-environment', () => {
     })
 
     process.env.HIS_MCP_TOKEN = 'secret-token'
-    const result = checkHisMcpPrerequisite()
+    const result = await checkHisMcpPrerequisite()
     expect(result.status).toBe('ok')
     expect(result.detail).not.toContain('secret-token')
   })
@@ -661,7 +659,7 @@ describe('dfhis-environment', () => {
       archiveWorkspacePath
     })
 
-    expect(snapshotDfHisEnvironmentConfig()).toMatchObject({
+    expect(await loadDfHisEnvironmentConfigSnapshot()).toMatchObject({
       gitlabAccessToken: 'gitlab-secret',
       hasGitlabAccessToken: true,
       yunxiaoAccessToken: 'yunxiao-secret',
@@ -672,10 +670,10 @@ describe('dfhis-environment', () => {
       hisWorkflowCatalogPath,
       archiveWorkspacePath
     })
-    expect(checkYunxiaoMcpPrerequisite()).toMatchObject({ status: 'ok' })
-    expect(checkHisMcpPrerequisite()).toMatchObject({ status: 'ok' })
-    expect(JSON.stringify(checkYunxiaoMcpPrerequisite())).not.toContain('yunxiao-secret')
-    expect(JSON.stringify(checkHisMcpPrerequisite())).not.toContain('his-secret')
+    expect(await checkYunxiaoMcpPrerequisite()).toMatchObject({ status: 'ok' })
+    expect(await checkHisMcpPrerequisite()).toMatchObject({ status: 'ok' })
+    expect(JSON.stringify(await checkYunxiaoMcpPrerequisite())).not.toContain('yunxiao-secret')
+    expect(JSON.stringify(await checkHisMcpPrerequisite())).not.toContain('his-secret')
 
     if (process.platform !== 'win32') {
       const mode = (await stat(getDfHisEnvironmentConfigPath(userDataDirectory))).mode & 0o777

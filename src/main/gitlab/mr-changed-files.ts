@@ -46,6 +46,41 @@ function mapMRFile(raw: GitLabRawMRFile): GitLabMRFile {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function toRawMRFile(value: unknown): GitLabRawMRFile | null {
+  if (!isRecord(value)) {
+    return null
+  }
+  return {
+    new_path: typeof value.new_path === 'string' ? value.new_path : undefined,
+    old_path: typeof value.old_path === 'string' ? value.old_path : undefined,
+    diff: typeof value.diff === 'string' ? value.diff : undefined,
+    new_file: typeof value.new_file === 'boolean' ? value.new_file : undefined,
+    deleted_file: typeof value.deleted_file === 'boolean' ? value.deleted_file : undefined,
+    renamed_file: typeof value.renamed_file === 'boolean' ? value.renamed_file : undefined,
+    binary: typeof value.binary === 'boolean' ? value.binary : undefined,
+    too_large: typeof value.too_large === 'boolean' ? value.too_large : undefined
+  }
+}
+
+function mapRawMRFiles(items: unknown[]): GitLabMRFile[] {
+  const files: GitLabMRFile[] = []
+  for (const item of items) {
+    const raw = toRawMRFile(item)
+    if (!raw) {
+      continue
+    }
+    const mapped = mapMRFile(raw)
+    if (mapped.path) {
+      files.push(mapped)
+    }
+  }
+  return files
+}
+
 function hasKnownChangedFiles(changesCount?: string | null): boolean {
   const value = changesCount?.trim()
   return Boolean(value && value !== '0')
@@ -68,8 +103,11 @@ async function fetchMRDiffFiles(
     ],
     glabRepoExecOptions(repoPath, connectionId, localGitOptions)
   )
-  const data = JSON.parse(stdout) as GitLabRawMRFile[]
-  return data.map(mapMRFile).filter((file) => file.path)
+  const data: unknown = JSON.parse(stdout)
+  if (!Array.isArray(data)) {
+    throw new Error('Unexpected GitLab MR diffs response')
+  }
+  return mapRawMRFiles(data)
 }
 
 async function fetchMRLegacyChangeFiles(
@@ -89,8 +127,9 @@ async function fetchMRLegacyChangeFiles(
     ],
     glabRepoExecOptions(repoPath, connectionId, localGitOptions)
   )
-  const data = JSON.parse(stdout) as { changes?: GitLabRawMRFile[] }
-  return (data.changes ?? []).map(mapMRFile).filter((file) => file.path)
+  const data: unknown = JSON.parse(stdout)
+  const changes = isRecord(data) && Array.isArray(data.changes) ? data.changes : []
+  return mapRawMRFiles(changes)
 }
 
 export async function fetchMRFiles(

@@ -38,6 +38,7 @@ Dispatch `explore` sub-agents for independent investigation paths. Each sub-agen
 - ✅ Good: "Search `df-web-yewugymk` for: anchor point registration (`maoDianEnum`), plugin SDK method signatures (`DfApp.plugin.*`), iframe sandbox setup. Report: (1) how anchors map to plugins, (2) what SDK methods are available, (3) parameter passing mechanism."
 
 Rules:
+
 - Dispatch 2-4 sub-agents in parallel when investigation areas are independent.
 - Each sub-agent should cover one repo, one subsystem, or one concern.
 - Sub-agents are **explore-only** — they read and analyze, never modify files.
@@ -46,6 +47,7 @@ Rules:
 ### Analysis Output
 
 Produce a structured analysis document covering:
+
 - Current state: what already exists that can be reused.
 - Gap analysis: what's missing that must be built.
 - Risk profile: external dependencies, crypto/format compatibility, network reachability, multi-repo coordination.
@@ -67,6 +69,7 @@ Measured impact: one session (DFHIS-31796) spent 8 days and 6 failed fix rounds 
 Goal: resolve all architecture-level unknowns before writing code.
 
 Use `AskUserQuestion` or equivalent structured flow:
+
 - Present 1-3 questions, each with a recommended option and impact description.
 - **Listen for user-proposed alternatives** — users often know a simpler path (e.g., "use a dynamic script instead of modifying Java code"). Evaluate seriously before pushing back.
 - Record every decision in a **decision ledger** with rationale.
@@ -78,21 +81,22 @@ Track requirement status with a YAML frontmatter block:
 
 ```yaml
 status: needs_clarification | ready_to_build | blocked | ready_to_verify | delivered
-intent: "One sentence: the user outcome this requirement achieves."
+intent: 'One sentence: the user outcome this requirement achieves.'
 decisions:
   - id: D1
-    decision: "Concrete architecture/implementation choice"
-    source: "user | agent | code-evidence"
+    decision: 'Concrete architecture/implementation choice'
+    source: 'user | agent | code-evidence'
 blocking_questions:
   - id: Q1
-    question: "Specific decision question"
+    question: 'Specific decision question'
     options:
-      - label: "Recommended option"
-        impact: "What this choice means for implementation"
-    why_blocking: "Why implementation diverges without this answer"
+      - label: 'Recommended option'
+        impact: 'What this choice means for implementation'
+    why_blocking: 'Why implementation diverges without this answer'
 ```
 
 Rules:
+
 - Never write code while status is `needs_clarification`.
 - Any decision change that affects behavior, data, or workflow = new contract revision. Invalidate prior evidence.
 - Keep the contract compact — details go in the analysis document below it.
@@ -128,14 +132,14 @@ Goal: deliver complete evidence, not just code.
 
 Classify every piece of evidence into one of these types:
 
-| Type | Description | Example |
-|------|-------------|---------|
-| `build` | Compilation/package success | `npm run build` exit 0, Jenkins green |
-| `runtime` | Endpoint/script executes correctly | API returns expected response |
-| `screenshot` | Visual proof of behavior | UI shows correct data |
-| `business` | Business semantics confirmed by domain expert | SME confirms field meaning |
-| `database` | Read-only query confirms data state | `SELECT` returns expected rows |
-| `integration` | External system interaction verified | Third-party API returns valid response |
+| Type          | Description                                   | Example                                |
+| ------------- | --------------------------------------------- | -------------------------------------- |
+| `build`       | Compilation/package success                   | `npm run build` exit 0, Jenkins green  |
+| `runtime`     | Endpoint/script executes correctly            | API returns expected response          |
+| `screenshot`  | Visual proof of behavior                      | UI shows correct data                  |
+| `business`    | Business semantics confirmed by domain expert | SME confirms field meaning             |
+| `database`    | Read-only query confirms data state           | `SELECT` returns expected rows         |
+| `integration` | External system interaction verified          | Third-party API returns valid response |
 
 Each evidence item must have: what was tested, what was the result, when it was captured. Mark stale evidence as `superseded` after any material code change.
 
@@ -151,45 +155,50 @@ Each evidence item must have: what was tested, what was the result, when it was 
 When integrating with a system that has poor or no documentation:
 
 ### 1. Source Code as Truth
+
 - Official docs for forked/customized systems are often wrong. Read the actual source code (JS bundles, decompiled classes, source repos).
 - Extract API paths from minified JS: `grep -oP '"/api/[^"]*"' bundle.js`
 
 ### 2. Full HTTP Capture
+
 - Never assume how authentication works. Use `curl -v` or HTTP proxy to capture the complete request/response cycle.
 - Tokens may come from response **headers**, not response body. Check both.
 - Login flows may return dynamic tokens — don't try to compute them with formulas.
 
 ### 3. Incremental Verification
+
 - Test each layer independently: crypto → signing → HTTP transport → business logic.
 - If one layer fails, isolate it before blaming the whole chain.
 - Keep test scripts — they become regression checks.
 
 ### 4. Framework Quirks
+
 - Dynamic script engines (MagicAPI, Groovy, etc.) often inject parameters as variables, not via `request.body`.
 - POST format matters: `application/json` vs `application/x-www-form-urlencoded` can change behavior entirely.
 - Fork behavior: if a system is forked from open source, assume the fork changed things. Verify against the fork, not the original.
 
 ## Common Pitfalls
 
-| Pitfall | Prevention |
-|---------|-----------|
-| Assuming auth token mechanism | Capture full HTTP exchange with `-v`; check headers AND body |
-| Confusing ID systems (memberId vs userId) | Build a mapping table; verify which ID the target API expects before using it |
-| Browser automation depending on OS permissions | Prefer API/curl solutions; treat browser automation as last resort |
-| Claiming "tested" when environment can't reach target | Explicitly state "requires deployment-environment verification" |
-| Asking open-ended clarification questions | Always provide specific multiple-choice options with recommended answer |
-| Sub-agent prompts too vague | List exact search patterns, file paths, and specific questions |
-| Ignoring user's proposed simpler alternative | Evaluate the user's suggestion seriously — they know the system |
-| Single giant verification at the end | Verify incrementally at each technical milestone |
-| Stale evidence after code change | Any material edit invalidates prior evidence; re-capture before delivery |
-| Diagnosing UI blank/white-screen from static code only | Capture browser console errors before proposing any fix; static analysis generates hypotheses, not root causes |
-| Fixing the wrong branch or wrong sub-application | Confirm exact branch + repo + URL path with the user before creating a worktree |
-| Guessing a new root cause after a failed fix | Re-capture runtime evidence (console errors, deployed package check) before next hypothesis; no guessing loops |
+| Pitfall                                                                                    | Prevention                                                                                                      |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Assuming auth token mechanism                                                              | Capture full HTTP exchange with `-v`; check headers AND body                                                    |
+| Confusing ID systems (memberId vs userId)                                                  | Build a mapping table; verify which ID the target API expects before using it                                   |
+| Browser automation depending on OS permissions                                             | Prefer API/curl solutions; treat browser automation as last resort                                              |
+| Claiming "tested" when environment can't reach target                                      | Explicitly state "requires deployment-environment verification"                                                 |
+| Asking open-ended clarification questions                                                  | Always provide specific multiple-choice options with recommended answer                                         |
+| Sub-agent prompts too vague                                                                | List exact search patterns, file paths, and specific questions                                                  |
+| Ignoring user's proposed simpler alternative                                               | Evaluate the user's suggestion seriously — they know the system                                                 |
+| Single giant verification at the end                                                       | Verify incrementally at each technical milestone                                                                |
+| Stale evidence after code change                                                           | Any material edit invalidates prior evidence; re-capture before delivery                                        |
+| Diagnosing UI blank/white-screen from static code only                                     | Capture browser console errors before proposing any fix; static analysis generates hypotheses, not root causes  |
+| Fixing the wrong branch or wrong sub-application                                           | Confirm exact branch + repo + URL path with the user before creating a worktree                                 |
+| Guessing a new root cause after a failed fix                                               | Re-capture runtime evidence (console errors, deployed package check) before next hypothesis; no guessing loops  |
 | Treating "passed with non-blocking limitation: no runtime verification" as safe to release | When the limitation is missing runtime/UI verification, treat as blocking — do not push until the gap is closed |
 
 ## Delivery vs. Final Acceptance
 
 Keep these separate:
+
 - **Delivered**: code written, evidence captured, ticket transitioned to testing. The agent's job is done.
 - **Accepted**: business confirms the requirement works in production after release. This happens later and may depend on deployment.
 

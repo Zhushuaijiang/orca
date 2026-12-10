@@ -79,7 +79,7 @@ export type YunxiaoWorkItem = {
   id: string
   serialNumber: string | null
   title: string
-  category: YunxiaoWorkItemCategory | string
+  category: string
   typeName: string | null
   statusId: string | null
   statusName: string | null
@@ -282,8 +282,8 @@ export type YunxiaoWorkItemFilters = {
   category?: YunxiaoWorkItemCategory | 'all'
   statusIds?: string[]
   sprintId?: string | null
-  assigneeId?: string | 'self' | null
-  participantId?: string | 'self' | null
+  assigneeId?: string | null
+  participantId?: string | null
   query?: string | null
   page?: number
   perPage?: number

@@ -1,12 +1,15 @@
 import type { McpConnection } from './mcp-http-transport'
-import { readDfHisEnvironmentConfigSync } from '../dfhis-environment/config'
+import {
+  readDfHisEnvironmentConfig,
+  type DfHisEnvironmentConfig
+} from '../dfhis-environment/config'
 
 const DEFAULT_HIS_MCP_URL = 'http://192.168.1.10:9020/mcp'
 const DEFAULT_YUNXIAO_MCP_URL =
   'https://openapi-rdc.aliyuncs.com/ai/mcp?toolsets=organization-management,project-management'
 
-export function getHisMcpConnection(): McpConnection {
-  const config = readDfHisEnvironmentConfigSync()
+export async function getHisMcpConnection(): Promise<McpConnection> {
+  const config = await readDfHisEnvironmentConfig()
   const url = (process.env.HIS_MCP_URL || config.hisMcpUrl || DEFAULT_HIS_MCP_URL).trim()
   const bearerToken = (process.env.HIS_MCP_TOKEN || config.hisMcpToken || '').trim() || null
   let hasQueryToken = false
@@ -37,8 +40,7 @@ function appendToolsetQuery(url: URL): string {
   return url.toString()
 }
 
-function getOfficialYunxiaoMcpUrl(): string {
-  const savedConfig = readDfHisEnvironmentConfigSync()
+function resolveOfficialYunxiaoMcpUrl(savedConfig: DfHisEnvironmentConfig): string {
   const explicitUrl = process.env.YUNXIAO_MCP_URL?.trim()
   if (explicitUrl) {
     return explicitUrl
@@ -55,9 +57,11 @@ function getOfficialYunxiaoMcpUrl(): string {
   return DEFAULT_YUNXIAO_MCP_URL
 }
 
-export function getOfficialYunxiaoConnection(): McpConnection | null {
-  const savedConfig = readDfHisEnvironmentConfigSync()
+export async function getOfficialYunxiaoConnection(): Promise<McpConnection | null> {
+  const savedConfig = await readDfHisEnvironmentConfig()
   const bearerToken =
     (process.env.YUNXIAO_ACCESS_TOKEN || savedConfig.yunxiaoAccessToken).trim() || null
-  return bearerToken ? { url: getOfficialYunxiaoMcpUrl(), bearerToken, hasQueryToken: false } : null
+  return bearerToken
+    ? { url: resolveOfficialYunxiaoMcpUrl(savedConfig), bearerToken, hasQueryToken: false }
+    : null
 }

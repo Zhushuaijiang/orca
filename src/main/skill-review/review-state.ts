@@ -35,7 +35,7 @@ export async function readSkillReviewState(
     if (!parsed || typeof parsed !== 'object') {
       return emptySkillReviewState()
     }
-    const record = parsed as Partial<SkillReviewState>
+    const record: Record<string, unknown> = Object.fromEntries(Object.entries(parsed))
     const lastReviewAtByTarget =
       record.lastReviewAtByTarget && typeof record.lastReviewAtByTarget === 'object'
         ? Object.fromEntries(

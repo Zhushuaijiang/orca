@@ -7,6 +7,7 @@ import type {
 import { Button } from '../ui/button'
 import { SettingsBadge } from './form-controls/SettingsFormControls'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 function isWorkflowPackPrerequisite(prerequisite: DfHisEnvironmentPrerequisiteResult): boolean {
   return prerequisite.id.startsWith('dfhis-workflow-pack-')
@@ -72,6 +73,7 @@ export function DfHisPrerequisiteRow({
   loading: boolean
   onCopy: (command: string) => void
 }): JSX.Element {
+  const t = useTranslate()
   return (
     <div className="flex items-start gap-3 border-t border-border/50 py-4 first:border-t-0 first:pt-0 last:pb-0">
       <div className="mt-0.5 shrink-0">
@@ -85,10 +87,7 @@ export function DfHisPrerequisiteRow({
           </SettingsBadge>
           {prerequisite.fixable ? (
             <SettingsBadge tone="muted">
-              {translate(
-                'auto.components.settings.DfHisEnvironmentPane.autoFixable',
-                'Auto-fixable'
-              )}
+              {t('auto.components.settings.DfHisEnvironmentPane.autoFixable', 'Auto-fixable')}
             </SettingsBadge>
           ) : null}
         </div>
@@ -108,7 +107,7 @@ export function DfHisPrerequisiteRow({
               variant="ghost"
               size="icon-xs"
               onClick={() => onCopy(prerequisite.command ?? '')}
-              aria-label={translate(
+              aria-label={t(
                 'auto.components.settings.DfHisEnvironmentPane.copyCommand',
                 'Copy command'
               )}

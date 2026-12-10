@@ -7,7 +7,7 @@ import { setAppEnvironment } from '../../shared/app-environment'
 import {
   getDfHisEnvironmentConfigPath,
   saveDfHisEnvironmentConfig,
-  snapshotDfHisEnvironmentConfig
+  loadDfHisEnvironmentConfigSnapshot
 } from './config'
 import {
   checkMagicApiSkillPackPrerequisite,
@@ -106,7 +106,7 @@ describe('magic-api skill pack', () => {
         'http://192.168.1.10:18800/static/downloads/oapi-develop/oapi-develop-skill-pack.json'
     })
 
-    expect(snapshotDfHisEnvironmentConfig()).toMatchObject({
+    expect(await loadDfHisEnvironmentConfigSnapshot()).toMatchObject({
       magicApiEnvironments: '本地152=http://192.168.1.152:9059/magic/web',
       magicApiBaseUrl: 'http://192.168.1.152:9059/magic/web',
       magicApiUsername: 'admin',
@@ -118,7 +118,7 @@ describe('magic-api skill pack', () => {
     })
 
     await saveDfHisEnvironmentConfig({ emailCc: 'a@example.com' })
-    expect(snapshotDfHisEnvironmentConfig()).toMatchObject({
+    expect(await loadDfHisEnvironmentConfigSnapshot()).toMatchObject({
       magicApiBaseUrl: 'http://192.168.1.152:9059/magic/web',
       hasMagicApiPassword: true
     })

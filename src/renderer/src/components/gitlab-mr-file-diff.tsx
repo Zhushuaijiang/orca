@@ -135,7 +135,10 @@ export function GitLabMRFileDiff({
   diff: string
   fill?: boolean
 }): React.JSX.Element {
-  const lines = parseGitLabMRFileDiff(diff)
+  const lines = parseGitLabMRFileDiff(diff).map((line, lineNumber) => ({
+    id: `${lineNumber}-${line.kind}-${line.oldLine ?? ''}-${line.newLine ?? ''}`,
+    line
+  }))
 
   return (
     <div
@@ -145,9 +148,9 @@ export function GitLabMRFileDiff({
       )}
     >
       <div className="min-w-max py-1 font-mono text-[11px] leading-5 text-foreground">
-        {lines.map((line, index) => (
+        {lines.map(({ id, line }) => (
           <div
-            key={`${index}-${line.kind}-${line.oldLine ?? ''}-${line.newLine ?? ''}`}
+            key={id}
             className={cn(
               'grid grid-cols-[48px_48px_24px_minmax(32rem,1fr)]',
               diffRowClassName(line.kind)

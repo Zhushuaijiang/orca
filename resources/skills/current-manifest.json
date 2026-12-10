@@ -4,16 +4,16 @@
     {
       "name": "dfhis-platform-development",
       "sourcePath": "skills/dfhis-platform-development",
-      "packageDigest": "80498bc2da3535da0fd70da2c3e90b40139d4b212d4949e42b65d158f709221a",
+      "packageDigest": "94faf624b0d9677b47479c0783b04b8453b87d051e24bc58181459c30a1eb395",
       "files": [
         {
           "path": "SKILL.md",
-          "size": 5555,
+          "size": 5676,
           "executable": false,
           "classification": "text",
-          "exactSha256": "f486c506a5c8d49121de65f37e4d5a2222d8fde610793b8ff03525c66ed855d7",
-          "textNormalizedSha256": "f486c506a5c8d49121de65f37e4d5a2222d8fde610793b8ff03525c66ed855d7",
-          "identitySha256": "f486c506a5c8d49121de65f37e4d5a2222d8fde610793b8ff03525c66ed855d7"
+          "exactSha256": "83b59593d68a998c8c8e82872ad58aae5770193c2ffb385a2e88f282fafd9424",
+          "textNormalizedSha256": "83b59593d68a998c8c8e82872ad58aae5770193c2ffb385a2e88f282fafd9424",
+          "identitySha256": "83b59593d68a998c8c8e82872ad58aae5770193c2ffb385a2e88f282fafd9424"
         }
       ]
     },
@@ -212,16 +212,16 @@
     {
       "name": "requirement-delivery-flow",
       "sourcePath": "skills/requirement-delivery-flow",
-      "packageDigest": "694300a4fed7236c70058ca289d1489ba4fa53109cf4c0921354bf87e697c882",
+      "packageDigest": "46bfea2347cb66f7f8c1dc62650b1d9b5035d56a280f8a1a7fa2163f93b20cc9",
       "files": [
         {
           "path": "SKILL.md",
-          "size": 12876,
+          "size": 14571,
           "executable": false,
           "classification": "text",
-          "exactSha256": "f93a0abcbef8ab6aa6324ddc6cb2a443deec6ccf7b58d3814c55ef8e770f7fa6",
-          "textNormalizedSha256": "f93a0abcbef8ab6aa6324ddc6cb2a443deec6ccf7b58d3814c55ef8e770f7fa6",
-          "identitySha256": "f93a0abcbef8ab6aa6324ddc6cb2a443deec6ccf7b58d3814c55ef8e770f7fa6"
+          "exactSha256": "8ce92e7b21e3c368adaa0a63e92a882067b0edc13357dea5acc5b9d6ad2b5d36",
+          "textNormalizedSha256": "8ce92e7b21e3c368adaa0a63e92a882067b0edc13357dea5acc5b9d6ad2b5d36",
+          "identitySha256": "8ce92e7b21e3c368adaa0a63e92a882067b0edc13357dea5acc5b9d6ad2b5d36"
         }
       ]
     },
@@ -244,16 +244,16 @@
     {
       "name": "yunxiao-contacts",
       "sourcePath": "skills/yunxiao-contacts",
-      "packageDigest": "2545e4ddc74a50d71b7529dc4e907f100d75fdee10d5c06c724abcd7e60603eb",
+      "packageDigest": "4779f718f76dbabe3f5b2d4a1da2d553def5e49be4b06b573f93b8de103e00a8",
       "files": [
         {
           "path": "SKILL.md",
-          "size": 18855,
+          "size": 21975,
           "executable": false,
           "classification": "text",
-          "exactSha256": "21c0410c8010ce0ffb169852a88265bafc4ff07acf975f05b95f4ed94cdcd888",
-          "textNormalizedSha256": "21c0410c8010ce0ffb169852a88265bafc4ff07acf975f05b95f4ed94cdcd888",
-          "identitySha256": "21c0410c8010ce0ffb169852a88265bafc4ff07acf975f05b95f4ed94cdcd888"
+          "exactSha256": "c0b942d001c1a7db90d243ef0697ba495e19671ef1512251b60815a44b5f2add",
+          "textNormalizedSha256": "c0b942d001c1a7db90d243ef0697ba495e19671ef1512251b60815a44b5f2add",
+          "identitySha256": "c0b942d001c1a7db90d243ef0697ba495e19671ef1512251b60815a44b5f2add"
         }
       ]
     }

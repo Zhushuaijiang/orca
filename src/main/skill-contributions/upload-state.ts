@@ -30,7 +30,7 @@ export async function readSkillContributionState(
     if (!parsed || typeof parsed !== 'object') {
       return emptySkillContributionState()
     }
-    const record = parsed as Partial<SkillContributionUploadState>
+    const record: Record<string, unknown> = Object.fromEntries(Object.entries(parsed))
     const skills =
       record.skills && typeof record.skills === 'object'
         ? Object.fromEntries(

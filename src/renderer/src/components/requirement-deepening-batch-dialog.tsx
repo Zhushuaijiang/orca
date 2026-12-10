@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
 import { toast } from 'sonner'
 
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { requestRequirementDeepening } from '@/lib/requirement-deepening-compile'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import {
@@ -61,7 +62,7 @@ export function RequirementDeepeningBatchDialog(
   props: RequirementDeepeningBatchDialogProps
 ): JSX.Element | null {
   const settings = useAppStore((state) => state.settings)
-  if (!settings) {
+  if (!settings || !props.open) {
     return null
   }
   return <RequirementDeepeningBatchDialogBody settings={settings} {...props} />
@@ -73,23 +74,20 @@ function RequirementDeepeningBatchDialogBody({
   onOpenChange,
   items
 }: RequirementDeepeningBatchDialogProps & { settings: GlobalSettings }): JSX.Element {
+  const t = useTranslate()
   const worktreeId = useAppStore((state) => state.activeWorktreeId)
-  const hostKey = useAuxiliaryExecutionHost(settings)
+  const hostKey = useAuxiliaryExecutionHost()
   const [entries, setEntries] = useState<RequirementDeepeningBatchEntry[]>([])
   const [writing, setWriting] = useState(false)
   const runSeq = useRef(0)
   const itemsRef = useRef(items)
-  const entriesRef = useRef(entries)
-  itemsRef.current = items
-  entriesRef.current = entries
+  useEffect(() => {
+    itemsRef.current = items
+  }, [items])
 
   const patch = useCallback(
     (workItemId: string, next: RequirementDeepeningBatchEntryPatch): void => {
-      setEntries((current) => {
-        const updated = updateRequirementDeepeningBatchEntry(current, workItemId, next)
-        entriesRef.current = updated
-        return updated
-      })
+      setEntries((current) => updateRequirementDeepeningBatchEntry(current, workItemId, next))
     },
     []
   )
@@ -101,7 +99,6 @@ function RequirementDeepeningBatchDialogBody({
     const seq = ++runSeq.current
     const batch = createRequirementDeepeningBatchEntries(itemsRef.current)
     setEntries(batch)
-    entriesRef.current = batch
     for (const source of itemsRef.current) {
       if (seq !== runSeq.current) {
         return
@@ -119,7 +116,10 @@ function RequirementDeepeningBatchDialogBody({
       if (!detail.description.trim()) {
         patch(workItemId, {
           status: 'skipped',
-          error: translate('requirementDeepening.noDescription', '该工作项没有可深化的描述。')
+          error: translate(
+            'requirementDeepening.noDescription',
+            'This work item has no description to deepen.'
+          )
         })
         continue
       }
@@ -154,15 +154,12 @@ function RequirementDeepeningBatchDialogBody({
   }, [runBatch])
 
   useEffect(() => {
-    if (!open) {
-      runSeq.current += 1
-      setEntries([])
-      setWriting(false)
-      return
-    }
     // Why: one batch per open; the selection is snapshotted at open time.
     void runBatchRef.current()
-  }, [open])
+    return () => {
+      runSeq.current += 1
+    }
+  }, [])
 
   const overLimit = exceedsRequirementDeepeningBatchLimit(items.length)
   const summary = summarizeRequirementDeepeningBatch(entries)
@@ -172,7 +169,7 @@ function RequirementDeepeningBatchDialogBody({
     setWriting(true)
     let written = 0
     let failed = 0
-    for (const entry of entriesRef.current) {
+    for (const entry of entries) {
       if (entry.status !== 'ready') {
         continue
       }
@@ -196,21 +193,17 @@ function RequirementDeepeningBatchDialogBody({
     setWriting(false)
     if (failed === 0) {
       toast.success(
-        translate('requirementDeepening.batchWriteDone', '已写回 {{value0}} 条', {
+        t('requirementDeepening.batchWriteDone', 'Wrote {{value0}} work items', {
           value0: String(written)
         })
       )
       return
     }
     toast.error(
-      translate(
-        'requirementDeepening.batchWritePartial',
-        '写回 {{value0}} 条，失败 {{value1}} 条',
-        {
-          value0: String(written),
-          value1: String(failed)
-        }
-      )
+      t('requirementDeepening.batchWritePartial', 'Wrote {{value0}}, failed {{value1}}', {
+        value0: String(written),
+        value1: String(failed)
+      })
     )
   }
 
@@ -218,19 +211,21 @@ function RequirementDeepeningBatchDialogBody({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>{translate('requirementDeepening.batchTitle', '批量深化需求')}</DialogTitle>
+          <DialogTitle>
+            {t('requirementDeepening.batchTitle', 'Deepen requirements in batch')}
+          </DialogTitle>
           <DialogDescription>
-            {translate(
+            {t(
               'requirementDeepening.batchDescription',
-              '逐条读取云效描述并深化，确认后统一写回。写回会覆盖描述，原文保留在末尾。'
+              'Reads each Yunxiao description, deepens it, and writes back after you confirm. Writing back replaces the description and keeps the original at the end.'
             )}
           </DialogDescription>
         </DialogHeader>
         {overLimit ? (
           <p className="text-[11px] text-destructive">
-            {translate(
+            {t(
               'requirementDeepening.batchOverLimit',
-              '一次最多深化 {{value0}} 条，当前勾选 {{value1}} 条。请减少勾选后重试。',
+              'At most {{value0}} work items per batch; {{value1}} selected. Reduce the selection and retry.',
               {
                 value0: String(REQUIREMENT_DEEPENING_BATCH_LIMIT),
                 value1: String(items.length)
@@ -239,9 +234,9 @@ function RequirementDeepeningBatchDialogBody({
           </p>
         ) : null}
         <p className="text-[11px] text-muted-foreground">
-          {translate(
+          {t(
             'requirementDeepening.batchSummary',
-            '待写回 {{value0}} · 已写回 {{value1}} · 跳过 {{value2}} · 失败 {{value3}} · 平均长度 {{value4}}% · 待取证 {{value5}} 条',
+            '{{value0}} ready · {{value1}} written · {{value2}} skipped · {{value3}} failed · average length {{value4}}% · {{value5}} with evidence gaps',
             {
               value0: String(summary.ready),
               value1: String(summary.written),
@@ -266,7 +261,7 @@ function RequirementDeepeningBatchDialogBody({
                   {entry.status === 'loading' ? (
                     <LoaderCircle className="size-3 animate-spin" />
                   ) : null}
-                  {translate(STATUS_LABELS[entry.status], STATUS_FALLBACKS[entry.status])}
+                  {t(STATUS_LABELS[entry.status], STATUS_FALLBACKS[entry.status])}
                   {entry.rewritten ? <span>{Math.round(entry.growthRatio * 100)}%</span> : null}
                 </span>
               </summary>
@@ -283,11 +278,11 @@ function RequirementDeepeningBatchDialogBody({
         </div>
         <DialogFooter>
           <Button variant="ghost" disabled={writing} onClick={() => onOpenChange(false)}>
-            {translate('requirementDeepening.batchClose', '关闭')}
+            {t('requirementDeepening.batchClose', 'Close')}
           </Button>
           <Button disabled={!canWrite} onClick={() => void writeAll()}>
             {writing ? <LoaderCircle className="size-4 animate-spin" /> : null}
-            {translate('requirementDeepening.batchWriteAll', '全部写回云效')}
+            {t('requirementDeepening.batchWriteAll', 'Write all to Yunxiao')}
           </Button>
         </DialogFooter>
       </DialogContent>

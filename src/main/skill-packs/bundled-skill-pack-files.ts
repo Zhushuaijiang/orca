@@ -107,10 +107,10 @@ export async function readManifest(
     const parsed: unknown = JSON.parse(
       await readFile(getTargetManifestPath(definition, targetDirectory), 'utf8')
     )
-    if (!parsed || typeof parsed !== 'object') {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return null
     }
-    const manifest = parsed as Partial<BundledSkillPackManifest>
+    const manifest: Record<string, unknown> = Object.fromEntries(Object.entries(parsed))
     if (
       manifest.schemaVersion !== 1 ||
       typeof manifest.packageHash !== 'string' ||
@@ -122,7 +122,13 @@ export async function readManifest(
     }
     const skillHashes = skillHashesFromManifest(manifest.skillHashes)
     return {
-      ...(manifest as BundledSkillPackManifest),
+      schemaVersion: 1,
+      ...(typeof manifest.skillPackId === 'string' ? { skillPackId: manifest.skillPackId } : {}),
+      ...(manifest.source === 'app-bundle' ? { source: 'app-bundle' } : {}),
+      packageHash: manifest.packageHash,
+      providerTarget: manifest.providerTarget,
+      installedAt: manifest.installedAt,
+      orcaVersion: manifest.orcaVersion,
       ...(skillHashes ? { skillHashes } : { skillHashes: undefined })
     }
   } catch {

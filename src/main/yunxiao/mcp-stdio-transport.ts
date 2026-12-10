@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawnProcess } from '@orca/process-host'
 import type { McpJson, McpToolCallResult } from './mcp-http-transport'
 
 const MCP_PROTOCOL_VERSION = '2025-03-26'
@@ -13,10 +13,14 @@ function getDefaultCommand(): { command: string; args: string[] } {
   return { command: 'npx', args: ['-y', 'alibabacloud-devops-mcp-server'] }
 }
 
+function isMcpJson(value: unknown): value is McpJson {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
 function parseJsonLine(line: string): McpJson | null {
   try {
-    const parsed = JSON.parse(line) as unknown
-    return parsed && typeof parsed === 'object' ? (parsed as McpJson) : null
+    const parsed: unknown = JSON.parse(line)
+    return isMcpJson(parsed) ? parsed : null
   } catch {
     return null
   }
@@ -26,9 +30,9 @@ function extractToolText(response: McpJson): string {
   const result = response.result && typeof response.result === 'object' ? response.result : {}
   const content = 'content' in result && Array.isArray(result.content) ? result.content : []
   const parts = content
-    .map((item) =>
-      item && typeof item === 'object' && typeof (item as { text?: unknown }).text === 'string'
-        ? (item as { text: string }).text
+    .map((item: unknown) =>
+      item && typeof item === 'object' && 'text' in item && typeof item.text === 'string'
+        ? item.text
         : ''
     )
     .filter(Boolean)
@@ -45,7 +49,9 @@ export async function callStdioTool(
     throw new Error('Set YUNXIAO_ACCESS_TOKEN before connecting to Yunxiao stdio MCP.')
   }
   const { command, args } = getDefaultCommand()
-  const child = spawn(command, args, {
+  const child = spawnProcess({
+    program: command,
+    args,
     env: { ...process.env, YUNXIAO_ACCESS_TOKEN: token },
     stdio: ['pipe', 'pipe', 'pipe']
   })
@@ -84,9 +90,8 @@ export async function callStdioTool(
       pending.delete(id)
       const error = message.error
       if (error && typeof error === 'object') {
-        waiter.reject(
-          new Error(String((error as { message?: unknown }).message ?? JSON.stringify(error)))
-        )
+        const errorMessage = 'message' in error ? error.message : undefined
+        waiter.reject(new Error(String(errorMessage ?? JSON.stringify(error))))
       } else {
         waiter.resolve(message)
       }

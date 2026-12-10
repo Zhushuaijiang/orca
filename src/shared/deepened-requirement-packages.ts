@@ -36,12 +36,13 @@ export type RequirementPackageSplit = {
 export const REQUIREMENT_PACKAGE_SCOPE_MARKER = '【本包范围】'
 
 export function isRequirementPackageTag(value: string): value is RequirementPackageTag {
-  return (REQUIREMENT_PACKAGE_TAGS as readonly string[]).includes(value)
+  return REQUIREMENT_PACKAGE_TAGS.some((tag) => tag === value)
 }
 
 function tagOf(line: string): RequirementPackageTag | null {
   const match = TAG_PATTERN.exec(line)
-  return match ? (match[1] as RequirementPackageTag) : null
+  const candidate = match?.[1]
+  return candidate && isRequirementPackageTag(candidate) ? candidate : null
 }
 
 function isCriterionLine(line: string): boolean {

@@ -16,7 +16,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type {
   YunxiaoTodoPoolStatus,
   YunxiaoWorkItemCategory,
@@ -52,14 +52,11 @@ export function TodoPoolFilters({
 }: Pick<YunxiaoWorkItemToolbarFilterProps, 'onTodoPoolStatusChange'> & {
   todoPoolStatuses: YunxiaoTodoPoolStatus[]
 }): JSX.Element {
+  const t = useTranslate()
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 w-[142px] justify-between border-border/50 bg-background/70 px-3 text-xs font-normal"
-        >
+        <Button variant="outline" size="sm" className="h-8 w-[142px] justify-between">
           <span className="min-w-0 truncate">{todoPoolStatusSelectionLabel(todoPoolStatuses)}</span>
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
         </Button>
@@ -70,7 +67,7 @@ export function TodoPoolFilters({
           onSelect={(event) => event.preventDefault()}
           onCheckedChange={() => onTodoPoolStatusChange([])}
         >
-          {translate('auto.components.TaskPage.yunxiaoOpenPoolStatuses', 'Open pool states')}
+          {t('auto.components.TaskPage.yunxiaoOpenPoolStatuses', 'Open pool states')}
         </DropdownMenuCheckboxItem>
         {YUNXIAO_TODO_POOL_STATUSES.map((status) => (
           <DropdownMenuCheckboxItem
@@ -130,59 +127,60 @@ export function WorkItemFilters({
   | 'onSprintChange'
   | 'onStatusIdsChange'
 >): JSX.Element {
+  const t = useTranslate()
   const defaultStatusNames = getDefaultYunxiaoStatusNames(category)
   return (
     <>
       <Select
         value={category}
-        onValueChange={(value) => onCategoryChange(value as typeof category)}
+        onValueChange={(value) => {
+          if (value === 'Req' || value === 'Task' || value === 'Bug' || value === 'all') {
+            onCategoryChange(value)
+          }
+        }}
       >
-        <SelectTrigger className="h-8 w-[112px] border-border/50 bg-background/70 text-xs">
+        <SelectTrigger size="sm" className="w-[112px]">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="Req">
-            {translate('auto.components.TaskPage.yunxiaoRequirements', 'Requirements')}
+            {t('auto.components.TaskPage.yunxiaoRequirements', 'Requirements')}
           </SelectItem>
           <SelectItem value="Task">
-            {translate('auto.components.TaskPage.yunxiaoTasks', 'Tasks')}
+            {t('auto.components.TaskPage.yunxiaoTasks', 'Tasks')}
           </SelectItem>
-          <SelectItem value="Bug">
-            {translate('auto.components.TaskPage.yunxiaoBugs', 'Bugs')}
-          </SelectItem>
-          <SelectItem value="all">
-            {translate('auto.components.TaskPage.c2268a9982', 'All')}
-          </SelectItem>
+          <SelectItem value="Bug">{t('auto.components.TaskPage.yunxiaoBugs', 'Bugs')}</SelectItem>
+          <SelectItem value="all">{t('auto.components.TaskPage.c2268a9982', 'All')}</SelectItem>
         </SelectContent>
       </Select>
       <Select
         value={relation}
-        onValueChange={(value) => onRelationChange(value as YunxiaoRelationFilter)}
+        onValueChange={(value) => {
+          if (value === 'assigned-self' || value === 'participant-self' || value === 'all') {
+            onRelationChange(value)
+          }
+        }}
       >
-        <SelectTrigger className="h-8 w-[118px] border-border/50 bg-background/70 text-xs">
+        <SelectTrigger size="sm" className="w-[118px]">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="assigned-self">
-            {translate('auto.components.TaskPage.yunxiaoAssignedToMe', 'Assigned to me')}
+            {t('auto.components.TaskPage.yunxiaoAssignedToMe', 'Assigned to me')}
           </SelectItem>
           <SelectItem value="participant-self">
-            {translate('auto.components.TaskPage.yunxiaoParticipating', 'Participating')}
+            {t('auto.components.TaskPage.yunxiaoParticipating', 'Participating')}
           </SelectItem>
-          <SelectItem value="all">
-            {translate('auto.components.TaskPage.c2268a9982', 'All')}
-          </SelectItem>
+          <SelectItem value="all">{t('auto.components.TaskPage.c2268a9982', 'All')}</SelectItem>
         </SelectContent>
       </Select>
       <Select value={sprintId} onValueChange={onSprintChange}>
-        <SelectTrigger className="h-8 w-[154px] border-border/50 bg-background/70 text-xs">
-          <SelectValue
-            placeholder={translate('auto.components.TaskPage.yunxiaoSprint', 'Sprint')}
-          />
+        <SelectTrigger size="sm" className="w-[154px]">
+          <SelectValue placeholder={t('auto.components.TaskPage.yunxiaoSprint', 'Sprint')} />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">
-            {translate('auto.components.TaskPage.yunxiaoAllSprints', 'All sprints')}
+            {t('auto.components.TaskPage.yunxiaoAllSprints', 'All sprints')}
           </SelectItem>
           {sprints.map((sprint) => (
             <SelectItem key={sprint.id} value={sprint.id}>
@@ -193,21 +191,19 @@ export function WorkItemFilters({
       </Select>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 w-[142px] justify-between border-border/50 bg-background/70 px-3 text-xs font-normal"
-          >
+          <Button variant="outline" size="sm" className="h-8 w-[142px] justify-between">
             <span className="min-w-0 truncate">{statusSelectionLabel(statuses, statusIds)}</span>
             <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-52">
           {defaultStatusNames.length > 0 ? (
-            <DropdownMenuLabel inset className="truncate">
-              {translate('auto.components.TaskPage.yunxiaoDefaultStatuses', 'Default: {{value0}}', {
-                value0: defaultStatusNames.join(', ')
-              })}
+            <DropdownMenuLabel inset>
+              <span className="block truncate">
+                {t('auto.components.TaskPage.yunxiaoDefaultStatuses', 'Default: {{value0}}', {
+                  value0: defaultStatusNames.join(', ')
+                })}
+              </span>
             </DropdownMenuLabel>
           ) : null}
           <DropdownMenuCheckboxItem
@@ -215,7 +211,7 @@ export function WorkItemFilters({
             onSelect={(event) => event.preventDefault()}
             onCheckedChange={() => onStatusIdsChange([])}
           >
-            {translate('auto.components.TaskPage.yunxiaoAllStatuses', 'All statuses')}
+            {t('auto.components.TaskPage.yunxiaoAllStatuses', 'All statuses')}
           </DropdownMenuCheckboxItem>
           {statuses.map((status) => (
             <DropdownMenuCheckboxItem

@@ -7,6 +7,7 @@ import { TERMINAL_METHODS } from './methods/terminal/terminal'
 import { setYunxiaoRequirementPromptGateEnabled } from '../../../shared/yunxiao-requirement-prompt-gate'
 
 function stubRuntime(overrides: Partial<OrcaRuntimeService> = {}): OrcaRuntimeService {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: narrow OrcaRuntimeService stub providing only the methods exercised by terminal.send in this test.
   return {
     getRuntimeId: () => 'test-runtime',
     beginMobileInputFloor: vi.fn((ptyId: string, clientId: string) => ({
@@ -29,6 +30,8 @@ describe('terminal send Yunxiao prompt gate', () => {
     setYunxiaoRequirementPromptGateEnabled(true)
     onTestFinished(() => setYunxiaoRequirementPromptGateEnabled(false))
     const runtime = stubRuntime({
+      wakeSleptAgentHandle: vi.fn().mockResolvedValue(undefined),
+      isTerminalAgentApprovalUnseen: vi.fn().mockReturnValue(false),
       resolveLiveLeafForHandle: vi.fn().mockReturnValue({ ptyId: 'pty-1' }),
       getDriver: vi.fn().mockReturnValue({ kind: 'desktop' }),
       getTerminalAgentStatus: vi.fn().mockResolvedValue({

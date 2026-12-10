@@ -17,7 +17,7 @@ export function normalizeAutomationYunxiaoTodoPoolSource(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<AutomationYunxiaoTodoPoolSource>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   if (candidate.kind !== 'yunxiao-todo-pool') {
     return null
   }
@@ -47,7 +47,7 @@ function normalizeAutomationYunxiaoReviewHandoff(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<AutomationYunxiaoReviewHandoff>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   if (!isTuiAgent(candidate.agentId)) {
     return null
   }
@@ -63,7 +63,7 @@ export function normalizeAutomationYunxiaoTodoPoolClaim(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<AutomationYunxiaoTodoPoolClaim>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   const itemIds = Array.isArray(candidate.itemIds)
     ? [
         ...new Set(

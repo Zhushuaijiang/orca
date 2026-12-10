@@ -30,9 +30,9 @@ describe('Yunxiao work item list parsing', () => {
   it('queries all work item categories as requirements plus bugs', async () => {
     vi.mocked(callOfficialYunxiaoTool).mockImplementation(async (name) => {
       if (name === 'get_current_organization_info') {
-        return { text: '{"organizationId":"org-1"}' } as never
+        return { text: '{"organizationId":"org-1"}' }
       }
-      return { text: '{"data":[]}' } as never
+      return { text: '{"data":[]}' }
     })
 
     await listYunxiaoWorkItems({
@@ -51,9 +51,9 @@ describe('Yunxiao work item list parsing', () => {
   it('resolves assigned-to-me filters to the current Yunxiao user id', async () => {
     vi.mocked(callOfficialYunxiaoTool).mockImplementation(async (name) => {
       if (name === 'get_current_organization_info') {
-        return { text: '{"organizationId":"org-1","userId":"user-1"}' } as never
+        return { text: '{"organizationId":"org-1","userId":"user-1"}' }
       }
-      return { text: '{"data":[]}' } as never
+      return { text: '{"data":[]}' }
     })
 
     await listYunxiaoWorkItems({

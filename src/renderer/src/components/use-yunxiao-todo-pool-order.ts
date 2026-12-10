@@ -1,12 +1,13 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { toast } from 'sonner'
 
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { YunxiaoTodoPoolItem } from '../../../shared/types'
 
 export function useYunxiaoTodoPoolOrder(
   setTodoPool: Dispatch<SetStateAction<YunxiaoTodoPoolItem[]>>
 ): (id: string, poolOrder: number) => Promise<void> {
+  const t = useTranslate()
   return async (id: string, poolOrder: number): Promise<void> => {
     try {
       const updated = await window.api.yunxiao.updateTodoPoolItem({
@@ -15,7 +16,7 @@ export function useYunxiaoTodoPoolOrder(
       })
       if (!updated) {
         toast.error(
-          translate(
+          t(
             'auto.components.TaskPage.yunxiaoTodoPoolUpdateMissing',
             'Todo pool item was not found.'
           )

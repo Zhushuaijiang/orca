@@ -1,4 +1,3 @@
-import { translate } from '@/i18n/i18n'
 import { Plus } from 'lucide-react'
 import type { TaskPageComposerActionsModel } from '../use-task-page-composer-actions'
 import { cn } from '@/lib/class-names'
@@ -141,7 +140,7 @@ export function TaskPageGitLabFilters({
             <RailPagePrimaryButton
               label={t('common.new', 'New')}
               icon={<Plus className="size-3.5" />}
-              aria-label={translate('auto.components.TaskPage.c8604b1bf2', 'New GitLab issue')}
+              aria-label={t('auto.components.TaskPage.c8604b1bf2', 'New GitLab issue')}
               onClick={onCreateGitLabIssue}
             />
           ) : null}

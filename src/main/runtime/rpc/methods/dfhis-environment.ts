@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
 import type {
   DfHisEnvironmentConfigInput,
   DfHisEnvironmentInstallResult,
@@ -10,7 +11,8 @@ import {
   OptionalPlainString
 } from '../../../../shared/rpc-contract/rpc-param-primitives'
 import {
-  readDfHisEnvironmentConfigSync,
+  loadDfHisEnvironmentConfigSnapshot,
+  readDfHisEnvironmentConfig,
   saveDfHisEnvironmentConfig,
   snapshotDfHisEnvironmentConfig,
   type DfHisEnvironmentConfig
@@ -61,48 +63,50 @@ import {
   pullAndEnsureMagicApiSkillPack
 } from '../../../dfhis-environment/magic-api-skill-pack'
 
-const DfHisEnvironmentConfigInputSchema = z
-  .object({
-    gitlabHost: OptionalPlainString,
-    gitlabAccessToken: OptionalPlainString,
-    yunxiaoAccessToken: OptionalPlainString,
-    yunxiaoMcpUrl: OptionalPlainString,
-    hisMcpToken: OptionalPlainString,
-    hisMcpUrl: OptionalPlainString,
-    hisCodeRoot: OptionalPlainString,
-    hisWorkflowCatalogPath: OptionalPlainString,
-    archiveWorkspacePath: OptionalPlainString,
-    hisFactCardsRoot: OptionalPlainString,
-    hisFactIndexPath: OptionalPlainString,
-    ygtWorkspaceRoot: OptionalPlainString,
-    projectIndexManifestPath: OptionalPlainString,
-    projectCodeGraphPath: OptionalPlainString,
-    projectKnowledgeIndexPath: OptionalPlainString,
-    dfhisSkillPackUrl: OptionalPlainString,
-    magicApiEnvironments: OptionalPlainString,
-    magicApiBaseUrl: OptionalPlainString,
-    magicApiUsername: OptionalPlainString,
-    magicApiPassword: OptionalPlainString,
-    magicApiVersion: OptionalPlainString,
-    magicApiSkillPackUrl: OptionalPlainString,
-    relayExecModel: OptionalPlainString,
-    relayExecApiKey: OptionalPlainString,
-    visionApiKey: OptionalPlainString,
-    skillContributionUploadToken: OptionalPlainString,
-    smtpHost: OptionalPlainString,
-    smtpPort: OptionalPlainString,
-    smtpUser: OptionalPlainString,
-    smtpPassword: OptionalPlainString,
-    smtpFromName: OptionalPlainString,
-    emailCc: OptionalPlainString,
-    hisWorkflow: z.object({ rcE2eGate: OptionalBoolean }).optional()
-  })
-  .optional()
-  .nullable()
-  .transform((value) => value ?? undefined)
+const DfHisEnvironmentConfigInputSchema = lazyZodSchema(() =>
+  z
+    .object({
+      gitlabHost: OptionalPlainString,
+      gitlabAccessToken: OptionalPlainString,
+      yunxiaoAccessToken: OptionalPlainString,
+      yunxiaoMcpUrl: OptionalPlainString,
+      hisMcpToken: OptionalPlainString,
+      hisMcpUrl: OptionalPlainString,
+      hisCodeRoot: OptionalPlainString,
+      hisWorkflowCatalogPath: OptionalPlainString,
+      archiveWorkspacePath: OptionalPlainString,
+      hisFactCardsRoot: OptionalPlainString,
+      hisFactIndexPath: OptionalPlainString,
+      ygtWorkspaceRoot: OptionalPlainString,
+      projectIndexManifestPath: OptionalPlainString,
+      projectCodeGraphPath: OptionalPlainString,
+      projectKnowledgeIndexPath: OptionalPlainString,
+      dfhisSkillPackUrl: OptionalPlainString,
+      magicApiEnvironments: OptionalPlainString,
+      magicApiBaseUrl: OptionalPlainString,
+      magicApiUsername: OptionalPlainString,
+      magicApiPassword: OptionalPlainString,
+      magicApiVersion: OptionalPlainString,
+      magicApiSkillPackUrl: OptionalPlainString,
+      relayExecModel: OptionalPlainString,
+      relayExecApiKey: OptionalPlainString,
+      visionApiKey: OptionalPlainString,
+      skillContributionUploadToken: OptionalPlainString,
+      smtpHost: OptionalPlainString,
+      smtpPort: OptionalPlainString,
+      smtpUser: OptionalPlainString,
+      smtpPassword: OptionalPlainString,
+      smtpFromName: OptionalPlainString,
+      emailCc: OptionalPlainString,
+      hisWorkflow: z.object({ rcE2eGate: OptionalBoolean }).optional()
+    })
+    .optional()
+    .nullable()
+    .transform((value) => value ?? undefined)
+)
 
 async function checkGitLabPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
-  const config = readDfHisEnvironmentConfigSync()
+  const config = await readDfHisEnvironmentConfig()
   const version = await runDfHisCommand('glab', ['--version'])
   if (!version.ok) {
     return {
@@ -145,11 +149,13 @@ async function checkDfHisEnvironment() {
   await ensureDfHisWorkflowPackInstalled()
   await ensureHisRemoteOpsMcpInstalled()
   await ensureDesktopCuaMcpInstalled()
-  const config = readDfHisEnvironmentConfigSync()
+  const config = await readDfHisEnvironmentConfig()
   const [
     git,
     python,
     gitlab,
+    yunxiaoMcp,
+    hisMcp,
     yunxiaoMcpTools,
     hisMcpTools,
     hisRemoteOpsMcp,
@@ -165,6 +171,8 @@ async function checkDfHisEnvironment() {
     checkGitPrerequisite(),
     checkPythonPrerequisite(),
     checkGitLabPrerequisite(),
+    checkYunxiaoMcpPrerequisite(),
+    checkHisMcpPrerequisite(),
     checkYunxiaoMcpToolsPrerequisite(),
     checkHisMcpToolsPrerequisite(),
     checkHisRemoteOpsMcpPrerequisite(),
@@ -183,8 +191,8 @@ async function checkDfHisEnvironment() {
       git,
       python,
       gitlab,
-      checkYunxiaoMcpPrerequisite(),
-      checkHisMcpPrerequisite(),
+      yunxiaoMcp,
+      hisMcp,
       yunxiaoMcpTools,
       hisMcpTools,
       hisRemoteOpsMcp,
@@ -197,7 +205,7 @@ async function checkDfHisEnvironment() {
       kimiCli,
       relayExecModel
     ],
-    config: snapshotDfHisEnvironmentConfig()
+    config: snapshotDfHisEnvironmentConfig(config)
   }
 }
 
@@ -225,7 +233,7 @@ async function installDfHisEnvironment(
 ): Promise<DfHisEnvironmentInstallResult> {
   const config = configInput
     ? await saveDfHisEnvironmentConfig(configInput)
-    : readDfHisEnvironmentConfigSync()
+    : await readDfHisEnvironmentConfig()
   const messages = [
     configInput ? 'Saved DFHIS setup configuration.' : 'Using saved DFHIS setup configuration.',
     ...(await ensureDfHisCliPrerequisitesInstalled()),
@@ -235,7 +243,7 @@ async function installDfHisEnvironment(
     ...(await ensureDesktopCuaMcpInstalled()),
     ...(await deployDfHisWorkspaceSkillConfigs(config)),
     ...(await pullAndEnsureMagicApiSkillPack(config.magicApiSkillPackUrl)),
-    describeYgtCompanyEnvironmentStatus(),
+    await describeYgtCompanyEnvironmentStatus(),
     await ensureArchiveWorkspace(config),
     ...(await ensureKimiRelayInstalled(config)),
     ...(await ensureVisionSkillInstalled(config))
@@ -254,7 +262,7 @@ export const DFHIS_ENVIRONMENT_METHODS = [
     name: 'dfhisEnvironment.getConfig',
     permission: 'workspace',
     params: null,
-    handler: () => ({ config: snapshotDfHisEnvironmentConfig() })
+    handler: async () => ({ config: await loadDfHisEnvironmentConfigSnapshot() })
   }),
   defineMethod({
     name: 'dfhisEnvironment.check',

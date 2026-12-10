@@ -12,7 +12,7 @@ import {
   getAuxiliaryBaselineAgentSpec,
   resolveAuxiliaryGenerationParams
 } from '../../../../shared/auxiliary-generation-routing'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
 import { runtimeTargetForOwnerEnvironment } from '../../runtime/rpc/targets/runtime-client-target'
 import { toRuntimeWorktreeSelector } from '../../runtime/rpc/targets/runtime-worktree-selector'
@@ -31,6 +31,7 @@ export function AuxiliaryTaskRunner({
   settings: GlobalSettings
   hostKey: string
 }): React.JSX.Element {
+  const t = useTranslate()
   const [task, setTask] = useState<AuxiliaryTaskId>('decomposition')
   const [prompt, setPrompt] = useState('')
   const [image, setImage] = useState('')
@@ -63,6 +64,25 @@ export function AuxiliaryTaskRunner({
     if (!worktreeId) {
       return
     }
+    const spec = getAuxiliaryBaselineAgentSpec(settings, task)
+    if (!spec) {
+      setAnswer('')
+      setRequestedModel('')
+      setError(t('auxiliary.noAgent', 'Choose a supported default agent.'))
+      return
+    }
+    const resolved = resolveAuxiliaryGenerationParams(
+      settings,
+      task,
+      { agentId: spec.id, model: spec.defaultModelId },
+      hostKey
+    )
+    if (!resolved.ok) {
+      setAnswer('')
+      setRequestedModel('')
+      setError(resolved.error)
+      return
+    }
     setRunning(true)
     setAnswer('')
     setRequestedModel('')
@@ -80,19 +100,6 @@ export function AuxiliaryTaskRunner({
     }
     pending.current = address
     try {
-      const spec = getAuxiliaryBaselineAgentSpec(settings, task)
-      if (!spec) {
-        throw new Error(translate('auxiliary.noAgent', 'Choose a supported default agent.'))
-      }
-      const resolved = resolveAuxiliaryGenerationParams(
-        settings,
-        task,
-        { agentId: spec.id, model: spec.defaultModelId },
-        hostKey
-      )
-      if (!resolved.ok) {
-        throw new Error(resolved.error)
-      }
       const result = await callRuntimeRpc<AuxiliaryGenerationResult>(
         address.target,
         'auxiliary.generate',
@@ -112,7 +119,7 @@ export function AuxiliaryTaskRunner({
             result.agentLabel ?? result.agentId,
             result.modelId,
             result.fallbackUsed
-              ? translate('auxiliary.usedFallback', 'Used the original task model')
+              ? t('auxiliary.usedFallback', 'Used the original task model')
               : undefined
           ]
             .filter(Boolean)
@@ -123,10 +130,9 @@ export function AuxiliaryTaskRunner({
       }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
-    } finally {
-      setRunning(false)
-      pending.current = null
     }
+    setRunning(false)
+    pending.current = null
   }
   const cancel = async () => {
     const address = pending.current
@@ -151,16 +157,14 @@ export function AuxiliaryTaskRunner({
     <Card>
       <CardContent>
         <div className="space-y-3">
-          <h3 className="text-sm font-medium">
-            {translate('auxiliary.try', 'Try an auxiliary task')}
-          </h3>
+          <h3 className="text-sm font-medium">{t('auxiliary.try', 'Try an auxiliary task')}</h3>
           <p className="text-xs text-muted-foreground">
-            {translate(
+            {t(
               'auxiliary.tryDescription',
               'Uses the current configuration and the active workspace. This calls your agent and may consume provider credits.'
             )}
           </p>
-          <Label htmlFor="auxiliary-test-task">{translate('auxiliary.task', 'Task')}</Label>
+          <Label htmlFor="auxiliary-test-task">{t('auxiliary.task', 'Task')}</Label>
           <Select
             value={task}
             disabled={running}
@@ -176,14 +180,12 @@ export function AuxiliaryTaskRunner({
             <SelectContent>
               {AUXILIARY_TASKS.filter((entry) => entry.kind === 'text').map((entry) => (
                 <SelectItem key={entry.id} value={entry.id}>
-                  {translate(`auxiliary.tasks.${entry.id}.title`, entry.title)}
+                  {t(`auxiliary.tasks.${entry.id}.title`, entry.title)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Label htmlFor="auxiliary-test-prompt">
-            {translate('auxiliary.prompt', 'Task input')}
-          </Label>
+          <Label htmlFor="auxiliary-test-prompt">{t('auxiliary.prompt', 'Task input')}</Label>
           <Textarea
             id="auxiliary-test-prompt"
             disabled={running}
@@ -193,7 +195,7 @@ export function AuxiliaryTaskRunner({
           {task === 'vision' ? (
             <div className="space-y-2">
               <Label htmlFor="auxiliary-test-image">
-                {translate('auxiliary.image', 'Image path on the execution host')}
+                {t('auxiliary.image', 'Image path on the execution host')}
               </Label>
               <Input
                 id="auxiliary-test-image"
@@ -208,19 +210,17 @@ export function AuxiliaryTaskRunner({
               disabled={running || !prompt.trim() || !worktreeId || hostKey === 'unknown'}
               onClick={() => void run()}
             >
-              {running
-                ? translate('auxiliary.running', 'Running…')
-                : translate('auxiliary.run', 'Run task')}
+              {running ? t('auxiliary.running', 'Running…') : t('auxiliary.run', 'Run task')}
             </Button>
             {running ? (
               <Button variant="ghost" onClick={() => void cancel()}>
-                {translate('auxiliary.cancel', 'Cancel')}
+                {t('auxiliary.cancel', 'Cancel')}
               </Button>
             ) : null}
           </div>
           {!worktreeId ? (
             <p className="text-xs text-muted-foreground">
-              {translate('auxiliary.needWorkspace', 'Open a workspace to run a task.')}
+              {t('auxiliary.needWorkspace', 'Open a workspace to run a task.')}
             </p>
           ) : null}
           {error ? (
@@ -230,7 +230,7 @@ export function AuxiliaryTaskRunner({
           ) : null}
           {requestedModel ? (
             <p className="text-xs text-muted-foreground">
-              {translate('auxiliary.requestedModel', 'Requested agent and model')}: {requestedModel}
+              {t('auxiliary.requestedModel', 'Requested agent and model')}: {requestedModel}
             </p>
           ) : null}
           {answer ? <pre className="whitespace-pre-wrap break-words text-sm">{answer}</pre> : null}

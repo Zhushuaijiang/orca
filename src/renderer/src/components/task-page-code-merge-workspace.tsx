@@ -28,7 +28,6 @@ import {
   codeMergeMetrics,
   codeMergeRecords,
   codeMergeServiceGroups,
-  getCodeMergeStatusBadgeClass,
   getCodeMergeStatusLabel,
   type MergeStatus
 } from '@/components/task-page-code-merge-model'
@@ -43,12 +42,27 @@ function isExcelFilePath(filePath: string): boolean {
   return /\.(xlsx|xls)$/i.test(filePath)
 }
 
+function statusBadgeVariant(
+  status: MergeStatus
+): 'success' | 'default' | 'destructive' | 'secondary' | 'outline' {
+  switch (status) {
+    case 'done':
+      return 'success'
+    case 'running':
+      return 'default'
+    case 'conflict':
+      return 'destructive'
+    case 'review':
+      return 'secondary'
+    case 'skipped':
+    case 'pending':
+      return 'outline'
+  }
+}
+
 function StatusBadge({ status }: { status: MergeStatus }): React.JSX.Element {
   return (
-    <Badge
-      variant="outline"
-      className={cn('h-6 rounded-full', getCodeMergeStatusBadgeClass(status))}
-    >
+    <Badge variant={statusBadgeVariant(status)} className="h-6">
       {getCodeMergeStatusLabel(status)}
     </Badge>
   )
@@ -145,20 +159,13 @@ export function TaskPageCodeMergeWorkspace({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-t-0 border-border/50 bg-background shadow-sm">
       <div className="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/35 px-3 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Badge variant="outline" className="max-w-[280px] gap-1 rounded-md bg-background">
+          <Badge variant="outline" className="max-w-[280px]">
             <FileSpreadsheet className="size-3" />
             <span className="truncate">{excelFileName ?? '未导入 Excel 清单'}</span>
           </Badge>
-          <Badge variant="outline" className="rounded-md bg-background">
-            16.1 → RC_2.16.1_250514
-          </Badge>
-          <Badge variant="outline" className="rounded-md bg-background">
-            15.3 → release_2.15.3_250515
-          </Badge>
-          <Badge
-            variant="outline"
-            className="gap-1 rounded-md bg-status-success-background text-status-success"
-          >
+          <Badge variant="outline">16.1 → RC_2.16.1_250514</Badge>
+          <Badge variant="outline">15.3 → release_2.15.3_250515</Badge>
+          <Badge variant="success">
             <ShieldCheck className="size-3" />
             源仓库只读
           </Badge>

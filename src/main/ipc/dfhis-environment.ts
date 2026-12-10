@@ -6,9 +6,9 @@ import type {
   DfHisEnvironmentPrerequisiteResult
 } from '../../shared/dfhis-environment-types'
 import {
-  readDfHisEnvironmentConfigSync,
+  loadDfHisEnvironmentConfigSnapshot,
+  readDfHisEnvironmentConfig,
   saveDfHisEnvironmentConfig,
-  snapshotDfHisEnvironmentConfig,
   type DfHisEnvironmentConfig
 } from '../dfhis-environment/config'
 import {
@@ -69,7 +69,7 @@ export {
 function refreshDfHisWorkflowPackInBackground(): void {
   void (async () => {
     try {
-      const config = readDfHisEnvironmentConfigSync()
+      const config = await readDfHisEnvironmentConfig()
       await pullAndEnsureDfHisWorkflowPack(config.dfhisSkillPackUrl)
     } catch (error: unknown) {
       console.warn(
@@ -97,7 +97,7 @@ function refreshDfHisWorkflowPackInBackground(): void {
 }
 
 async function checkGitLabPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
-  const config = readDfHisEnvironmentConfigSync()
+  const config = await readDfHisEnvironmentConfig()
   const version = await runDfHisCommand('glab', ['--version'])
   if (!version.ok) {
     return {
@@ -144,6 +144,8 @@ export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResu
     git,
     python,
     gitlab,
+    yunxiaoMcp,
+    hisMcp,
     yunxiaoMcpTools,
     hisMcpTools,
     hisRemoteOpsMcp,
@@ -152,11 +154,14 @@ export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResu
     hisCodeRoot,
     hisWorkflowCatalog,
     archiveWorkspace,
-    magicApiSkillPack
+    magicApiSkillPack,
+    configSnapshot
   ] = await Promise.all([
     checkGitPrerequisite(),
     checkPythonPrerequisite(),
     checkGitLabPrerequisite(),
+    checkYunxiaoMcpPrerequisite(),
+    checkHisMcpPrerequisite(),
     checkYunxiaoMcpToolsPrerequisite(),
     checkHisMcpToolsPrerequisite(),
     checkHisRemoteOpsMcpPrerequisite(),
@@ -165,7 +170,8 @@ export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResu
     checkHisCodeRootPrerequisite(),
     checkHisWorkflowCatalogPrerequisite(),
     checkArchiveWorkspacePrerequisite(),
-    checkMagicApiSkillPackPrerequisite()
+    checkMagicApiSkillPackPrerequisite(),
+    loadDfHisEnvironmentConfigSnapshot()
   ])
   return {
     checkedAt: new Date().toISOString(),
@@ -173,8 +179,8 @@ export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResu
       git,
       python,
       gitlab,
-      checkYunxiaoMcpPrerequisite(),
-      checkHisMcpPrerequisite(),
+      yunxiaoMcp,
+      hisMcp,
       yunxiaoMcpTools,
       hisMcpTools,
       hisRemoteOpsMcp,
@@ -185,7 +191,7 @@ export async function checkDfHisEnvironment(): Promise<DfHisEnvironmentCheckResu
       hisWorkflowCatalog,
       archiveWorkspace
     ],
-    config: snapshotDfHisEnvironmentConfig()
+    config: configSnapshot
   }
 }
 
@@ -213,7 +219,7 @@ export async function installDfHisEnvironment(
 ): Promise<DfHisEnvironmentInstallResult> {
   const config = configInput
     ? await saveDfHisEnvironmentConfig(configInput)
-    : readDfHisEnvironmentConfigSync()
+    : await readDfHisEnvironmentConfig()
   const messages = [
     configInput ? 'Saved DFHIS setup configuration.' : 'Using saved DFHIS setup configuration.',
     ...(await ensureDfHisCliPrerequisitesInstalled()),
@@ -222,7 +228,7 @@ export async function installDfHisEnvironment(
     ...(await ensureHisRemoteOpsMcpInstalled()),
     ...(await ensureDesktopCuaMcpInstalled()),
     ...(await pullAndEnsureMagicApiSkillPack(config.magicApiSkillPackUrl)),
-    describeYgtCompanyEnvironmentStatus(),
+    await describeYgtCompanyEnvironmentStatus(),
     await ensureArchiveWorkspace(config)
   ]
   return {
@@ -237,7 +243,7 @@ export async function installDfHisEnvironment(
 export function registerDfHisEnvironmentHandlers(): void {
   refreshDfHisWorkflowPackInBackground()
   startSkillContributionScheduler()
-  ipcMain.handle('dfhisEnvironment:getConfig', () => snapshotDfHisEnvironmentConfig())
+  ipcMain.handle('dfhisEnvironment:getConfig', () => loadDfHisEnvironmentConfigSnapshot())
 
   ipcMain.handle('dfhisEnvironment:check', async (): Promise<DfHisEnvironmentCheckResult> => {
     return checkDfHisEnvironment()

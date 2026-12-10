@@ -164,9 +164,10 @@ function copilotShutdownUsage(
   tokenUsage: AiVaultTokenUsage
   tokenUsageByModel: Record<string, AiVaultTokenUsage>
 } {
+  const tokenUsageByModel: Record<string, AiVaultTokenUsage> = {}
   const snapshot = {
     tokenUsage: emptyTokenUsage(),
-    tokenUsageByModel: {} as Record<string, AiVaultTokenUsage>
+    tokenUsageByModel
   }
   if (!metrics) {
     if (tokens > 0) {

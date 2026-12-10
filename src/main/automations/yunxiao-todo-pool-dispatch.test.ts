@@ -1,27 +1,50 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Automation, AutomationRun } from '../../shared/automations-types'
 import type { YunxiaoWorkItem } from '../../shared/yunxiao-types'
+import type { Store } from '../persistence'
 import { prepareYunxiaoTodoPoolRun } from './yunxiao-todo-pool-dispatch'
 import { setRequirementDeepeningDeps } from './yunxiao-requirement-deepening'
 
-const makeAutomation = (): Automation =>
-  ({
-    id: 'automation-1',
-    name: 'Yunxiao todo pool',
-    prompt: 'Pick up the next Yunxiao item.',
-    enabled: true,
-    createdAt: 1,
-    updatedAt: 1,
-    agentId: 'codex',
-    projectId: 'project-1',
-    workspaceMode: 'existing',
-    workspaceId: 'workspace-1',
-    timezone: 'UTC',
-    rrule: 'FREQ=HOURLY',
-    dtstart: 1,
-    nextRunAt: 2,
-    yunxiaoTodoPool: { kind: 'yunxiao-todo-pool', statuses: ['queued'], batchSize: 1 }
-  }) as Automation
+type TodoPoolStoreStub = {
+  claimYunxiaoTodoPoolItems: () => (YunxiaoWorkItem & { claimedAt: number })[]
+  setAutomationRunYunxiaoTodoPoolClaim: (
+    runId: string,
+    claim: unknown,
+    title?: string
+  ) => AutomationRun
+  updateAutomationRun: () => AutomationRun
+}
+
+function asTodoPoolStore(stub: TodoPoolStoreStub): Store {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: prepareYunxiaoTodoPoolRun only calls claimYunxiaoTodoPoolItems, setAutomationRunYunxiaoTodoPoolClaim, and updateAutomationRun on store
+  return stub as unknown as Store
+}
+
+const makeAutomation = (): Automation => ({
+  id: 'automation-1',
+  name: 'Yunxiao todo pool',
+  prompt: 'Pick up the next Yunxiao item.',
+  precheck: null,
+  enabled: true,
+  createdAt: 1,
+  updatedAt: 1,
+  agentId: 'codex',
+  projectId: 'project-1',
+  executionTargetType: 'local',
+  executionTargetId: 'local',
+  schedulerOwner: 'local_host_service',
+  workspaceMode: 'existing',
+  workspaceId: 'workspace-1',
+  baseBranch: null,
+  reuseSession: false,
+  timezone: 'UTC',
+  rrule: 'FREQ=HOURLY',
+  dtstart: 1,
+  nextRunAt: 2,
+  missedRunPolicy: 'run_once_within_grace',
+  missedRunGraceMinutes: 720,
+  yunxiaoTodoPool: { kind: 'yunxiao-todo-pool', statuses: ['queued'], batchSize: 1 }
+})
 
 const makeRun = (): AutomationRun => ({
   id: 'run-1',
@@ -71,11 +94,11 @@ async function preparePrompt(item: YunxiaoWorkItem): Promise<string> {
   const result = await prepareYunxiaoTodoPoolRun({
     automation: makeAutomation(),
     run,
-    store: {
+    store: asTodoPoolStore({
       claimYunxiaoTodoPoolItems: () => [{ ...item, claimedAt: 1 }],
       setAutomationRunYunxiaoTodoPoolClaim: () => run,
       updateAutomationRun: () => run
-    } as never
+    })
   })
   if (!result.ok) {
     throw new Error('Expected Yunxiao todo pool run to be prepared')
@@ -88,14 +111,14 @@ async function prepareRun(items: YunxiaoWorkItem[]): Promise<AutomationRun> {
   const result = await prepareYunxiaoTodoPoolRun({
     automation: makeAutomation(),
     run,
-    store: {
+    store: asTodoPoolStore({
       claimYunxiaoTodoPoolItems: () => items.map((item) => ({ ...item, claimedAt: 1 })),
       setAutomationRunYunxiaoTodoPoolClaim: (_runId: string, _claim: unknown, title?: string) => ({
         ...run,
         title: title ?? run.title
       }),
       updateAutomationRun: () => run
-    } as never
+    })
   })
   if (!result.ok) {
     throw new Error('Expected Yunxiao todo pool run to be prepared')
@@ -182,11 +205,11 @@ describe('prepareYunxiaoTodoPoolRun', () => {
     const result = await prepareYunxiaoTodoPoolRun({
       automation,
       run,
-      store: {
+      store: asTodoPoolStore({
         claimYunxiaoTodoPoolItems: () => [{ ...makeYunxiaoWorkItem(), claimedAt: 1 }],
         setAutomationRunYunxiaoTodoPoolClaim: () => run,
         updateAutomationRun: () => run
-      } as never
+      })
     })
 
     expect(result.ok).toBe(true)

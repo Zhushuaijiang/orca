@@ -9,8 +9,8 @@ const YUNXIAO_TOKEN_COMMAND =
 const HIS_MCP_TOKEN_COMMAND =
   process.platform === 'win32' ? 'setx HIS_MCP_TOKEN ...' : 'export HIS_MCP_TOKEN=...'
 
-export function checkYunxiaoMcpPrerequisite(): DfHisEnvironmentPrerequisiteResult {
-  const connection = getOfficialYunxiaoConnection()
+export async function checkYunxiaoMcpPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
+  const connection = await getOfficialYunxiaoConnection()
   if (!connection) {
     return {
       id: 'yunxiao-mcp',
@@ -32,8 +32,8 @@ export function checkYunxiaoMcpPrerequisite(): DfHisEnvironmentPrerequisiteResul
   }
 }
 
-export function checkHisMcpPrerequisite(): DfHisEnvironmentPrerequisiteResult {
-  const connection = getHisMcpConnection()
+export async function checkHisMcpPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
+  const connection = await getHisMcpConnection()
   if (!connection.bearerToken && !connection.hasQueryToken) {
     return {
       id: 'his-mcp',
@@ -120,23 +120,23 @@ async function checkRequiredMcpTools(args: {
   }
 }
 
-export function checkHisMcpToolsPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
+export async function checkHisMcpToolsPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
   return checkRequiredMcpTools({
     id: 'his-mcp-tools',
     label: 'HIS MCP business tools',
     missingTokenSummary: 'HIS MCP token is not set',
-    connection: getHisMcpConnection(),
+    connection: await getHisMcpConnection(),
     clientName: 'orca-dfhis-his-mcp-check',
     requiredTools: REQUIRED_HIS_MCP_TOOLS
   })
 }
 
-export function checkYunxiaoMcpToolsPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
+export async function checkYunxiaoMcpToolsPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
   return checkRequiredMcpTools({
     id: 'yunxiao-mcp-tools',
     label: 'Yunxiao MCP tools',
     missingTokenSummary: 'Yunxiao access token is not set',
-    connection: getOfficialYunxiaoConnection(),
+    connection: await getOfficialYunxiaoConnection(),
     clientName: 'orca-dfhis-yunxiao-mcp-check',
     requiredTools: REQUIRED_YUNXIAO_MCP_TOOLS
   })

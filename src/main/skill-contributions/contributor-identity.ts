@@ -61,7 +61,7 @@ export async function getContributorIdentity(): Promise<ContributorIdentity | nu
   if (cachedIdentity !== undefined) {
     return cachedIdentity
   }
-  if (!getOfficialYunxiaoConnection()) {
+  if (!(await getOfficialYunxiaoConnection())) {
     cachedIdentity = null
     return cachedIdentity
   }

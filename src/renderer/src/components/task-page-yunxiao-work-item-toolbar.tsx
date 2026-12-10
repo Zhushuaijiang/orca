@@ -3,7 +3,7 @@ import type { JSX } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import type {
   YunxiaoTodoPoolStatus,
@@ -74,6 +74,7 @@ export function TaskPageYunxiaoWorkItemToolbar({
   todoPoolStatus,
   view
 }: TaskPageYunxiaoWorkItemToolbarProps): JSX.Element {
+  const t = useTranslate()
   return (
     <div className="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/35 px-3 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -81,18 +82,18 @@ export function TaskPageYunxiaoWorkItemToolbar({
           <Button
             variant={view === 'work-items' ? 'secondary' : 'ghost'}
             size="xs"
-            className="h-7 px-2 text-xs"
+            className="h-7"
             onClick={() => onViewChange('work-items')}
           >
-            {translate('auto.components.TaskPage.yunxiaoWorkItemsView', 'Work items')}
+            {t('auto.components.TaskPage.yunxiaoWorkItemsView', 'Work items')}
           </Button>
           <Button
             variant={view === 'todo-pool' ? 'secondary' : 'ghost'}
             size="xs"
-            className="h-7 px-2 text-xs"
+            className="h-7"
             onClick={() => onViewChange('todo-pool')}
           >
-            {translate('auto.components.TaskPage.yunxiaoTodoPoolView', 'Todo pool')}
+            {t('auto.components.TaskPage.yunxiaoTodoPoolView', 'Todo pool')}
           </Button>
         </div>
         {view === 'work-items' ? (
@@ -124,8 +125,8 @@ export function TaskPageYunxiaoWorkItemToolbar({
           <Input
             value={queryInput}
             onChange={(event) => onQueryInputChange(event.target.value)}
-            placeholder={translate('auto.components.TaskPage.yunxiaoSearch', 'Search Yunxiao')}
-            className="h-8 border-border/50 bg-background/70 text-xs"
+            placeholder={t('auto.components.TaskPage.yunxiaoSearch', 'Search Yunxiao')}
+            className="h-8"
           />
           <Button type="submit" variant="outline" size="icon-sm" className="h-8 w-8">
             <Search className="size-3.5" />
@@ -133,24 +134,19 @@ export function TaskPageYunxiaoWorkItemToolbar({
         </form>
         {view === 'work-items' ? (
           <>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1.5 border-border/50 bg-background/70 text-xs"
-              onClick={onCreateRequirement}
-            >
+            <Button variant="outline" size="sm" className="h-8" onClick={onCreateRequirement}>
               <Plus className="size-3.5" />
-              {translate('auto.components.TaskPage.yunxiaoNewRequirement', 'New requirement')}
+              {t('auto.components.TaskPage.yunxiaoNewRequirement', 'New requirement')}
             </Button>
             <Button
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 border-border/50 bg-background/70 text-xs"
+              className="h-8"
               disabled={selectedCount === 0}
               onClick={onAddSelected}
             >
               <ListPlus className="size-3.5" />
-              {translate('auto.components.TaskPage.yunxiaoAddSelected', 'Add selected')}
+              {t('auto.components.TaskPage.yunxiaoAddSelected', 'Add selected')}
             </Button>
             {onDeepenSelected ? (
               <Button
@@ -161,7 +157,7 @@ export function TaskPageYunxiaoWorkItemToolbar({
                 onClick={onDeepenSelected}
               >
                 <Sparkles className="size-3.5" />
-                {translate('requirementDeepening.batchAction', '批量深化')}
+                {t('requirementDeepening.batchAction', 'Deepen selected')}
               </Button>
             ) : null}
           </>
@@ -171,22 +167,22 @@ export function TaskPageYunxiaoWorkItemToolbar({
             <Button
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 border-border/50 bg-background/70 text-xs"
+              className="h-8"
               disabled={configuringTodoPoolAutomation}
               onClick={onConfigureTodoPoolAutomation}
             >
               <Bot className="size-3.5" />
-              {translate('auto.components.TaskPage.yunxiaoConfigureAutomation', 'Configure')}
+              {t('auto.components.TaskPage.yunxiaoConfigureAutomation', 'Configure')}
             </Button>
             <Button
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 border-border/50 bg-background/70 text-xs"
+              className="h-8"
               disabled={runningTodoPoolAutomation}
               onClick={onRunNextTodoPoolAutomation}
             >
               <Play className="size-3.5" />
-              {translate('auto.components.TaskPage.yunxiaoRunNextAutomation', 'Run next')}
+              {t('auto.components.TaskPage.yunxiaoRunNextAutomation', 'Run next')}
             </Button>
           </>
         ) : null}
@@ -194,17 +190,17 @@ export function TaskPageYunxiaoWorkItemToolbar({
       <div className="flex shrink-0 items-center gap-2">
         <span className="text-[11px] text-muted-foreground">
           {loading
-            ? translate('auto.components.TaskPage.b7b01ed849', 'Loading…')
-            : translate('auto.components.TaskPage.yunxiaoShownCount', '{{value0}} shown', {
+            ? t('auto.components.TaskPage.b7b01ed849', 'Loading…')
+            : t('auto.components.TaskPage.yunxiaoShownCount', '{{value0}} shown', {
                 value0: shownCount
               })}
         </span>
         <Button
           variant="outline"
           size="icon-sm"
-          className="h-8 w-8 border-border/50 bg-background/70"
+          className="h-8 w-8"
           onClick={onRefresh}
-          aria-label={translate('auto.components.TaskPage.e8b1e0a2c1', 'Refresh')}
+          aria-label={t('auto.components.TaskPage.e8b1e0a2c1', 'Refresh')}
         >
           <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} />
         </Button>

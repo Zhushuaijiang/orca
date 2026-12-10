@@ -1,4 +1,8 @@
-import type { TerminalTab } from '../../../../../../shared/workspace-layout/terminal-tab-types'
+import type {
+  TerminalLayoutSnapshot,
+  TerminalPaneLayoutNode,
+  TerminalTab
+} from '../../../../../../shared/workspace-layout/terminal-tab-types'
 import { agentRowDisplayDotState } from '../../../../../../shared/agent-row-dot-state'
 import type { AppState } from '@/store/types'
 import type { WorktreeRuntimeOwnerState } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
@@ -10,10 +14,6 @@ import {
   parseLegacyNumericPaneKey,
   parsePaneKey
 } from '../../../../../../shared/workspace-layout/stable-pane-id'
-import type {
-  TerminalLayoutSnapshot,
-  TerminalPaneLayoutNode
-} from '../../../../../../shared/workspace-layout/terminal-tab-types'
 
 export type AiVaultOriginalPaneTarget = {
   paneKey: string

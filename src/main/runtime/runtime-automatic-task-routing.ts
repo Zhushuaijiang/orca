@@ -19,7 +19,10 @@ import { isTuiAgent } from '../../shared/agent-launch/catalog/tui-agent-config'
 import { AutomaticRoutingHistory } from './automatic-routing-history'
 import type { RuntimeAuxiliaryGeneration } from './runtime-auxiliary-generation'
 import { modelDiscoveryHostKeyForTarget } from './integrations/git/runtime-git-generation-context'
-import { runtimeGitRouteForTarget, type RuntimeGitCommandHost } from './integrations/git/runtime-git-command-target'
+import {
+  runtimeGitRouteForTarget,
+  type RuntimeGitCommandHost
+} from './integrations/git/runtime-git-command-target'
 
 export class RuntimeAutomaticTaskRouting {
   constructor(

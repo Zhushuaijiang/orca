@@ -17,7 +17,6 @@ import { resolveAgentSessionLaunchRoute } from '@/lib/agent-session/launch/routi
 
 export function useQuickCreationExecution(input: QuickCreationExecutionInput) {
   const {
-    agentPrompt,
     clearNewWorkspaceDraft,
     createMultiple,
     effectivePresetId,
@@ -268,7 +267,6 @@ export function useQuickCreationExecution(input: QuickCreationExecutionInput) {
       }
     },
     [
-      agentPrompt,
       clearNewWorkspaceDraft,
       createMultiple,
       effectivePresetId,

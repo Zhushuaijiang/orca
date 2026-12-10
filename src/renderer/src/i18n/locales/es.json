@@ -2089,10 +2089,7 @@
           "dsh_label": "DeepSeek Harness",
           "qoder_label": "Qoder CLI",
           "opencode2_label": "OpenCode 2",
-          "qoder_cn_label": "Qoder CLI China",
-          "b0b350de65": "Freebuff",
-          "2ef6d882b1": "CodeBuddy",
-          "557f45e4dc": "ZCode"
+          "qoder_cn_label": "Qoder CLI China"
         },
         "skill": {
           "cli": {
@@ -2803,8 +2800,7 @@
         "dropPartiallyAttached_other": "No se pudieron adjuntar {{failureCount}} de {{count}} elementos.",
         "dropPartiallyAttached_many": "No se pudieron adjuntar {{failureCount}} de {{count}} elementos.",
         "dropPartiallyAttached": "No se pudieron adjuntar {{failureCount}} de {{count}} elementos.",
-        "folderSetupSupportCheckFailed": "No se pudo confirmar si este host ejecuta scripts de configuración de carpetas. Vuelve a intentarlo.",
-        "7eb3f44ff7": "El agente seleccionado está deshabilitado. Elige un agente habilitado antes de crear."
+        "folderSetupSupportCheckFailed": "No se pudo confirmar si este host ejecuta scripts de configuración de carpetas. Vuelve a intentarlo."
       },
       "useGlobalFileDrop": {
         "38c9f034ff": "No se pudieron cargar los archivos soltados.",
@@ -2917,7 +2913,6 @@
         "shareSkillsTitle": "Compartir skills",
         "shareSkillsDescription": "Comparte tus skills con un enlace no listado. Cualquiera que lo tenga puede instalarlos.",
         "dfhisEnvironmentDescription": "Check GitLab, Yunxiao MCP, HIS MCP, local HIS paths, and the DFHIS workflow pack before team workflows start.",
-        "5235c215ca": "Elige qué proveedores de tareas aparecen en la página Tareas y en la barra lateral.",
         "dfhisEnvironmentTitle": "DFHIS Setup"
       },
       "useAppMenuPaste": {
@@ -2954,24 +2949,6 @@
       "composerState": {
         "runtimeTargetSelection": {
           "selectProjectFirst": "Selecciona primero un proyecto."
-        }
-      },
-      "ipc": {
-        "events": {
-          "os": {
-            "markdown": {
-              "file": {
-                "open": {
-                  "bridge": {
-                    "1e9a1a63c4": "No se pudo abrir el archivo Markdown."
-                  }
-                }
-              }
-            }
-          },
-          "browserStateIpcBridge": {
-            "docPreviewLinkFailed": "No se pudo abrir este enlace en Orca Browser."
-          }
         }
       }
     },
@@ -3218,37 +3195,7 @@
         "authorOpenedThisIssue": "<author/> abrió este issue",
         "middotUpdatedRelativeTime": "· actualizado {{time}}",
         "resolvedThreadBy": "Hilo resuelto de {{author}}",
-        "resolvedCommentBy": "Comentario resuelto de {{author}}",
-        "2d89a38d9d": "Cambiar estado de visto de {{value1}} ({{value0}})",
-        "3853476a97": "elemento de GitHub",
-        "e9b7cb7d17": "No se pudo {{value0}} PR",
-        "e517b4d641": "cerrado",
-        "311d0cee55": "{{value0}} pasando",
-        "8223320f8d": "actualizado",
-        "b1ac991806": "{{value0}} fallando",
-        "f2d02cdf8c": "archivos vistos",
-        "10ef1afb8e": "· actualizado",
-        "0ae387d8ca": "por",
-        "28d0d3374f": "hilo",
-        "03d7216d62": "{{value0}} PR #{{value1}}?",
-        "3ab6ac0fc8": "Previsualiza y edita el issue o pull request de GitHub seleccionado.",
-        "228e2f59d3": "Resuelto",
-        "55962099bc": "abrió este issue",
-        "924c2fe05e": "destructivo",
-        "18f80e1329": "{{value0}} pendiente",
-        "b0b7344684": "Solicita hasta 15 revisores",
-        "68796dafa0": "PR",
-        "04539beb48": "issue",
-        "d0a05e73f5": "compacto",
-        "88fd82474d": "página",
-        "a18f669c7a": "{{value0}} {{value1}} reacción{{value2}}",
-        "ce8a85d209": "por defecto",
-        "checksNeedActionChip": "{{value0}} requiere acción",
-        "e2bf3e41a9": "comentario",
-        "45af57999b": "Cerrar vista previa",
-        "b1157c78ff": "hoja",
-        "474c59b4b3": "Cerrar · Esc",
-        "d23bbb6416": "{{value0}} omitido"
+        "resolvedCommentBy": "Comentario resuelto de {{author}}"
       },
       "GitLabItemDialog": {
         "65e784c1f1": "Reabrir",
@@ -3317,13 +3264,7 @@
         "approvalsRemaining_other": "{{count}} aprobaciones restantes",
         "approvalsRemaining_many": "{{count}} aprobaciones restantes",
         "openFilesDialog": "Open file viewer",
-        "00f3bab87b": " de {{value0}} obligatorias",
-        "40c56b95e2": "{{value0}} aprobación{{value1}} restante",
-        "filesUnavailable": "Couldn't load changed files.",
-        "11384f99aa": "número",
-        "881e522e04": "merge",
-        "cae2712a23": "cerrar",
-        "4186685c78": "reabrir"
+        "filesUnavailable": "Couldn't load changed files."
       },
       "JiraIssueWorkspace": {
         "b0b92666c9": "Comentar",
@@ -3556,31 +3497,7 @@
         "skipForNow": "Omitir por ahora",
         "skipCommands": "Omitir comandos",
         "connectProject": "Conectar {{name}}",
-        "manageHosts": "Gestionar hosts",
-        "e5db1b0419": "Comando de configuración combinado",
-        "setupHostExistingFolderPlaceholder": "/path/to/project/on/host",
-        "cloningHostSetup": "Clonando...",
-        "connectSourceLookup": "Conectar",
-        "setupHostExistingFolderHelp": "Vincula un checkout que ya exista allí y luego crea este espacio de trabajo en ese host.",
-        "7711ad5122": "Comando de configuración local",
-        "cloneDestinationPlaceholder": "/parent/directory/on/host",
-        "reuseExistingBranch": "Reutilizar rama",
-        "reuseExistingBranchHint": "Haz checkout de la rama existente en lugar de crear una nueva a partir de ella.",
-        "waitForSetupBeforeAgentHelp": "Activa esto cuando el setup instale dependencias, servidores MCP o archivos de configuración que el agente necesita al iniciar.",
-        "setupKindGit": "Repositorio Git",
-        "setupKindFolder": "Carpeta",
-        "b5a0796911": "Conectar",
-        "cloneHostSetup": "Clonar",
-        "importHostSetup": "Importar",
-        "addHostHint": "Register another machine or Orca server",
-        "setupHostExistingFolderTitle": "Configurar {{value0}}",
-        "cloneUrlPlaceholder": "https://github.com/owner/repo.git",
-        "reconnectSourceLookup": "Volver a conectar",
-        "0e587e31fb": "yaml",
-        "importingHostSetup": "Importando...",
-        "cloneProjectOnHost": "Clonar proyecto",
-        "importExistingFolderOnHost": "Importar carpeta existente",
-        "2132b670da": "ambos"
+        "manageHosts": "Gestionar hosts"
       },
       "NewWorkspaceComposerModal": {
         "createWorktree": "Crear worktree",
@@ -3736,46 +3653,7 @@
           "teamMember": "Miembro del equipo"
         },
         "eb722a5a8c": "Expandir todo",
-        "dd94111c18": "Contraer todo",
-        "7c5035931a": "{{value0}} pasando",
-        "791ddede19": "comentario L",
-        "b0e80f083d": "quiere hacer merge en",
-        "aae99c6c04": "PR",
-        "51ed0cf38b": "Mostrar más líneas abajo",
-        "82c87eceb9": "Editar asignados",
-        "e295a78c11": "Mostrar {{value0}} más líneas arriba",
-        "c9de94b07a": "Mostrar más líneas arriba",
-        "e6996f4024": "· actualizado",
-        "e6ad0a8d06": "{{value0}} omitido",
-        "ff84e1f54c": "Cambiar estado de visto de {{value1}} ({{value0}})",
-        "6568ae8ece": "por defecto",
-        "checksNeedActionChip": "{{value0}} requiere acción",
-        "eec3706a6a": "{{value0}} PR #{{value1}}?",
-        "1ff5d979df": "Nadie asignado",
-        "805cb72cd4": "Solicita hasta 15 revisores",
-        "89e80af1c7": "archivos vistos",
-        "e1f3641bfd": "de",
-        "4b960e5978": "Cargando contexto de código...",
-        "5f3e293517": "Restablecer contexto de código",
-        "3c891789f6": "por",
-        "b6bda618cf": "compacto",
-        "8ff5ae8866": "Asignados",
-        "2b4fdb880c": "Desmarcar visto",
-        "2e528e1c2d": "Visto",
-        "345b68254c": "hilo",
-        "50b8fb290f": "Marcar visto",
-        "84fc40769a": "-L{{value0}}",
-        "3450247584": "Comentario",
-        "61a8c69a33": "página",
-        "169a93b29a": "actualizado",
-        "88267924d5": "{{value0}} pendiente",
-        "19f19560d5": "destructivo",
-        "d65f70786e": "cerrado",
-        "f4fe47c2bb": "Resuelto",
-        "85d119be40": "Controles de contexto de código",
-        "42c36d9166": "{{value0}} {{value1}} reacción{{value2}}",
-        "e01e34f5fa": "comentario",
-        "ae2a34c7b8": "{{value0}} fallando"
+        "dd94111c18": "Contraer todo"
       },
       "QuickOpen": {
         "1dbd3f59ff": "Mover",
@@ -3795,13 +3673,7 @@
         "filesFound_other": "{{count}} archivos encontrados",
         "filesFound_many": "{{count}} archivos encontrados",
         "hostCouldNotOpenPath": "El host no pudo abrir esta ruta de archivo.",
-        "chooseFileNotDirectory": "Elige un archivo en lugar de un directorio.",
-        "1cf8561ab4": "en el remoto para habilitar un listado rápido y compatible con gitignore:",
-        "5d80dc39bb": "ripgrep",
-        "344f8a48dd": "on the host running the Quick Open scan to enable fast, gitignore-aware listing:",
-        "4725b0e931": "El escaneo de apertura rápida es demasiado grande (",
-        "b227d88520": "{{value0}} archivos encontrados",
-        "2ca749c15d": "Instalar"
+        "chooseFileNotDirectory": "Elige un archivo en lugar de un directorio."
       },
       "SelectedTextCopyMenu": {
         "9b40d7b018": "Copiar"
@@ -4143,7 +4015,6 @@
         },
         "4f6c2a9b1d": "Ocultar {{value0}}",
         "b7b01ed849": "Loading…",
-        "f294c500ef": "Ningún work item de GitLab coincide con este filtro.",
         "yunxiaoTodoPoolRunning": "Running",
         "c5769a85fd": "Code workspace",
         "yunxiaoConfigureAutomation": "Configure",
@@ -4152,30 +4023,21 @@
         "yunxiaoTodoPoolAutomationName": "Yunxiao todo pool",
         "f14f60f39e": "Opened GitLab issue #{{value0}}",
         "viewGitLabMRFiles": "View files",
-        "cd7dc432a3": "Ningún GitLab MR coincide con este filtro.",
         "yunxiaoRemoveFromTodoPool": "Remove from pool",
-        "3b11c8e8fc": "array",
         "yunxiaoTodoPoolWorkspaceCreated": "Workspace",
         "e8b1e0a2c1": "Refresh",
         "yunxiaoMarkWorkspaceCreated": "Mark workspace",
         "yunxiaoTodoPoolAutomationNoTarget": "Choose a workspace before configuring the Yunxiao todo pool automation.",
-        "513cddfa7a": "Verificando…",
         "yunxiaoWorkItemsView": "Work items",
         "yunxiaoFieldCustomer": "Customer",
         "yunxiaoStartWorkspaceFrom": "Start workspace from {{value0}}",
         "yunxiaoFieldOptionEmpty": "No matches",
-        "closeAsDuplicateDescription": "Duplicado de otro issue en este repositorio",
         "7dd5845268": "Used for code changes after creation",
         "c8604b1bf2": "New GitLab issue",
-        "844dc193c7": "{{value0}} PR #{{value1}}?",
         "yunxiaoSelectedStatuses": "{{value0}} statuses",
-        "6edf402e11": "descripción general",
         "yunxiaoAddSelected": "Add selected",
         "yunxiaoTodoPoolAdded": "Added to todo pool.",
-        "7799ad9ab6": "borrador",
-        "6459faa8b3": "error",
         "yunxiaoOpen": "Open in Yunxiao",
-        "9f2b4c03a6": "Creando en",
         "72c283c5e8": "Archive and dispatch to the Yunxiao requirement skill after creation",
         "yunxiaoArchive": "Archive requirement",
         "yunxiaoTodoPoolReadyToBuild": "Ready to build",
@@ -4183,129 +4045,77 @@
         "yunxiaoTodoPoolOrderInput": "Todo pool order",
         "yunxiaoMarkNeedsClarification": "Mark needs clarification",
         "yunxiaoTodoPoolEmptyTitle": "No todo pool items",
-        "yunxiaoMoreAvailable": "Showing first {{value0}} items",
-        "9ae151b26b": "lineal",
-        "163df31e0e": "https://example.atlassian.net",
-        "d6d08c1650": "Selecciona un proyecto para ver los work items de GitLab.",
         "yunxiaoLoadedCount": "{{value0}} loaded",
         "yunxiaoOpenPoolStatuses": "Open pool states",
         "yunxiaoAnswerDecision": "Answer decision",
-        "456b8512da": "MergeRequest",
-        "be8cf68d9f": "ver issues",
         "yunxiaoTodoPoolNeedsClarification": "Needs clarification",
-        "59c14d34a2": "Crear un token en",
         "yunxiaoAssignedToMe": "Assigned to me",
-        "219357cf23": "GitLab issue owner",
-        "887efe9140": "Conectar",
-        "a9f256ecea": "Ningún issue de GitLab coincide con este filtro.",
         "yunxiaoTodoPoolEmptyDescription": "Add Yunxiao work items from the list.",
         "gitLabMrFilterOpen": "Abiertos",
         "yunxiaoFieldSystem": "System",
         "yunxiaoCustomer": "Customer",
-        "33a4bd7f5c": "pendientes",
         "yunxiaoRunNextAutomation": "Run next",
-        "yunxiaoContractDecision": "Decision: {{value0}}",
         "yunxiaoSource": "Yunxiao",
-        "yunxiaoReviewHandoffUpdated": "Review handoff updated.",
-        "51411113df": "lista",
-        "3659f9792a": "board",
-        "93d5f21fc1": "pr",
         "yunxiaoContractOwnerAgent": "Agent",
         "yunxiaoBugs": "Bugs",
         "yunxiaoMarkFailed": "Mark failed",
         "yunxiaoDefaultStatuses": "Default: {{value0}}",
-        "d079be2dc8": "No hay issues asignados. Intenta buscar algo.",
         "yunxiaoSprint": "Sprint",
         "yunxiaoMarkQueued": "Mark queued",
         "yunxiaoDragTodoPoolItem": "Drag to reorder",
         "e65804f357": "Create and link a Yunxiao requirement",
-        "d1766fd62d": "los proyectos no pudieron cargarse",
         "yunxiaoSearch": "Search Yunxiao",
-        "yunxiaoInTodoPool": "Todo pool",
-        "b95623e93f": "Token API de Atlassian",
         "yunxiaoSelectPage": "Select page",
         "codeMergeSource": "Code merge",
-        "fe28c9821f": "vista",
         "yunxiaoContractNext": "Next: {{value0}} · Owner: {{value1}}",
         "yunxiaoFieldOptionSearch": "Search options",
-        "2007e14d95": "gitlab",
         "yunxiaoMarkReadyToBuild": "Mark ready to build",
         "yunxiaoEmptyDescription": "Adjust filters or refresh the Yunxiao source.",
         "yunxiaoShownCount": "{{value0}} shown",
         "yunxiaoTodoPoolView": "Todo pool",
         "c57bf5f830": "Submits through official Yunxiao MCP. After creation, Orca can archive it and dispatch it to the Yunxiao requirement skill.",
         "yunxiaoAllStatuses": "All statuses",
-        "cfb730b73e": "issue",
         "yunxiaoContractOwnerExternal": "External",
         "gitLabMrFilterClosed": "Cerrados",
         "1d4de0491e": "Target",
         "yunxiaoTodoPoolDispatched": "Dispatched",
         "yunxiaoContractNeedsDecision": "Needs decision: {{value0}} · Owner: {{value1}}",
         "yunxiaoContractOwnerProduct": "Product",
-        "b7bae28b6a": "mostrado",
         "yunxiaoMarkDone": "Mark done",
-        "yunxiaoAllPoolStatuses": "All pool states",
         "yunxiaoContractAnswerNext": "Answer {{value0}}.",
-        "285bc21dc5": "Cambia la consulta o bórrala.",
         "yunxiaoTodoPoolArchived": "Archived",
-        "68df347677": "tu@ejemplo.com",
-        "duplicateIssueNumberPlaceholder": "Número de issue",
-        "33fc2bcb30": "Usa una URL de Jira Cloud, un correo de Atlassian y un token de API para explorar issues.",
         "yunxiaoEmptyTitle": "No Yunxiao work items",
-        "5e8061b088": "Iniciar espacio de trabajo desde {{value0}} {{value1}}",
-        "60f806ce99": "Conectar el sitio de Jira",
-        "d1e243795c": "issues",
-        "closeAsNotPlannedDescription": "No se arreglará, no se puede reproducir, obsoleto",
-        "yunxiaoReviewHandoff": "Review handoff",
         "yunxiaoMarkArchived": "Mark archived",
         "yunxiaoParticipants": "Participants",
-        "3b7f34282f": "cerrado",
         "yunxiaoAddToTodoPool": "Add to todo pool",
-        "7719d8daa9": "{{value0}} miembro{{value1}}",
         "yunxiaoContractOwnerQa": "QA",
         "yunxiaoMarkDispatched": "Mark dispatched",
         "yunxiaoParticipating": "Participating",
         "yunxiaoSelectedPoolStatuses": "{{value0}} states",
         "c4e4b59344": ", code changes in",
-        "171b7739d8": "mrs",
         "633c9bd347": "Created {{value0}}",
         "yunxiaoDecisionNoOptions": "No answer options were generated for this blocking question.",
         "yunxiaoSelectWorkItem": "Select {{value0}}",
         "56851d859e": "Create requirement",
-        "7762f4b03a": "de",
         "f1a03a62c3": "Archived and dispatched to the Yunxiao requirement skill.",
         "yunxiaoArchiveStarted": "Yunxiao archive started.",
         "357ed17b2b": "Created the GitLab issue, but failed to create the linked Yunxiao requirement.",
         "ae3894e891": "Failed to create Yunxiao requirement.",
         "yunxiaoAllSprints": "All sprints",
         "yunxiaoFieldBusinessPriority": "Business priority",
-        "38139edb52": "github",
-        "closeAsDuplicateSubmit": "Cerrar duplicado",
         "yunxiaoPoolState": "Pool state",
-        "b39fe6511d": "proyectos",
         "yunxiaoRequirements": "Requirements",
-        "937b29fa35": "elementos",
-        "2abe22ef76": "Tu token se cifra con el llavero del sistema operativo y se almacena localmente.",
         "yunxiaoTodoPoolQueued": "Queued",
-        "eff9800d4b": "{{value0}} etiqueta{{value1}}",
         "14cb2e282f": "Yunxiao requirement",
         "yunxiaoTasks": "Tasks",
         "2fc21cc61c": "New {{value0}} issue",
         "yunxiaoMarkRunning": "Mark running",
-        "3cb855080f": "vistas",
-        "3d93316bb0": "PRs",
-        "4645a7814f": "jira",
-        "cbce2bc9cd": "ninguno",
-        "67662ade50": "issues del proyecto",
         "yunxiaoMarkDismissed": "Mark dismissed",
         "yunxiaoNewRequirement": "New requirement",
-        "b2007ba885": "proyecto",
-        "a70153f583": "conectando",
         "d2f9f4a4de": "Linked Yunxiao requirement {{value0}}.",
         "yunxiaoFieldPriority": "Priority",
         "yunxiaoContractLocalUser": "Local user",
         "3b86ec0b27": "GitLab issue",
-        "bbec4717ee": "mr",
         "c7759fab5d": "GitHub issue",
         "yunxiaoContractRunNext": "Run the Yunxiao todo pool automation.",
         "yunxiaoTodoPoolFailed": "Failed",
@@ -4314,14 +4124,11 @@
         "gitLabMrFilterMerged": "Mergeados",
         "yunxiaoPoolOrder": "Order",
         "yunxiaoTodoPoolAutomationRunStarted": "Yunxiao todo pool automation run started.",
-        "closeAsCompletedDescription": "Hecho, cerrado, corregido, resuelto",
         "yunxiaoTodoPoolDismissed": "Dismissed",
-        "246c2b3dd3": "Configuración de la cuenta de Atlassian",
         "yunxiaoPageSummary": "Page {{value0}}",
         "f6a4d3f9bc": "More actions",
         "b87e7c39ef": "Created the Yunxiao requirement, but failed to link it back to GitLab.",
         "7c80f6a313": "New Yunxiao requirement",
-        "d0e3c8f933": "No hay trabajo de GitHub coincidente",
         "yunxiaoTodoPoolAutomationConfigured": "Yunxiao todo pool automation configured. Use Run next to start the next item."
       },
       "Terminal": {
@@ -4413,13 +4220,8 @@
           "statusError": "Error de actualización"
         },
         "2d6c3703a9": "Tus sesiones de terminal y la mayoría de los chats no se interrumpirán durante la actualización.",
-        "6e45bfa2e0": "Descargando...",
-        "d5253b54af": "error",
-        "ccd8b0a793": "más desde tu última actualización",
-        "522df222b9": "spinner",
         "dfhisInstallReady": "Orca v{{value0}} is downloaded and ready to install.",
-        "dfhisInstallAction": "Install Update",
-        "7ffc08506e": "check"
+        "dfhisInstallAction": "Install Update"
       },
       "WorktreeJumpPalette": {
         "ac037cfac2": "Mover",
@@ -5112,17 +4914,7 @@
             "6a3d9f2c71": "Restaurar todo",
             "8c1a5e9f36": "La escritura en el escritorio está en pausa. La salida continúa transmitiéndose.",
             "2f7b4d1e95": "recuperar todo",
-            "3a9c5f7e12": "Minimizar",
-            "b3d8e1f42a": "Restaurar este terminal",
-            "3eed73394f": "Tu teclado está en pausa",
-            "c8f2e1a4b9": "Recuperar control de este terminal",
-            "54f7d6f69d": "Recuperar control de todos los terminales",
-            "a6b1d8f3e2": "La sesión del teléfono terminó. Restaura el tamaño de escritorio para este terminal o para todos los terminales que tu teléfono dejó en tamaño móvil.",
-            "7cffad954c": "Contraer",
-            "e8c4f2a91b": "Restaurar todos los terminales",
-            "d9f3c6e2a4": "El teclado de escritorio está en pausa. Recupera este terminal para escribir aquí, recupera todos los terminales que controla tu teléfono o contrae para seguir observando.",
-            "faa367dc74": "Tu teléfono dejó esto en tamaño móvil",
-            "f2a8b9c1d3": "Desde tu teléfono"
+            "3a9c5f7e12": "Minimizar"
           },
           "TerminalAgentSessionForkDialog": {
             "17fc841e59": "Copiar contexto",
@@ -5837,26 +5629,7 @@
             "windowWeeks": "{{value0}} sem",
             "museUsageMenu": "Uso de Muse",
             "staleCodexSessions_many": "{{count}} sesiones de Codex siguen en la cuenta anterior.",
-            "antigravityUsageMenu": "Uso de Antigravity",
-            "8295903d17": "Reinicia los terminales Claude activos antes de continuar conversaciones antiguas después de cambiar.",
-            "2483c60695": "···",
-            "629251f4b6": "Abrir detalles de uso de OpenCode Go",
-            "605901a495": "1 sesión de Codex sigue en la cuenta anterior",
-            "antigravityUsageDetails": "Abrir detalles de uso de Antigravity",
-            "1446d0d8a0": "{{value0}} sesiones de Codex siguen en la cuenta anterior.",
-            "76b06d4da5": "claude",
-            "d7a0668acc": "opencode-go",
-            "grokUsageAria": "Abrir detalles de uso de Grok",
-            "d2375976eb": "Abrir detalles de uso de Gemini",
-            "d79c3362c4": "5h",
-            "68efc0345c": "gemini",
-            "3d79122c3f": "kimi",
-            "5ecae9197c": "{{value0}} resets de rate limit disponibles",
-            "a28a5dd9b1": "error",
-            "5e5f9f5160": "1 reset de rate limit disponible",
-            "fda8146810": "Abrir detalles de uso de Kimi",
-            "06741a2f3d": "Abrir detalles de uso de MiniMax",
-            "4dff061aab": "·"
+            "antigravityUsageMenu": "Uso de Antigravity"
           },
           "StatusBarUsageEmptyCta": {
             "828c764a79": "Conectar una cuenta",
@@ -6496,11 +6269,7 @@
           "providersEnabledWithData": "Habilitados: {{enabled}} - con datos: {{withData}}",
           "sessionCount_one": "{{formatted}} sesión",
           "sessionCount_other": "{{formatted}} sesiones",
-          "sessionCount_many": "{{formatted}} sesiones",
-          "60002bb22f": "Aún no se encontró uso local de Claude, Codex u OpenCode. El resumen se completará después de que la siguiente sesión de agente escriba logs de tokens.",
-          "22ed1b7669": "sesiones",
-          "444585cb41": "con datos",
-          "ecb0cd8a4c": "habilitado -"
+          "sessionCount_many": "{{formatted}} sesiones"
         },
         "share": {
           "card": {
@@ -6578,13 +6347,7 @@
               "turnCount_many": "{{formatted}} turnos",
               "eventCount_one": "{{formatted}} evento",
               "eventCount_other": "{{formatted}} eventos",
-              "eventCount_many": "{{formatted}} eventos",
-              "c8f3a2d1e0b4": "turnos",
-              "d9a4b3e2f1c5": "eventos",
-              "f28ff1f852": "Actividad reciente de tokens combinados de Claude, Codex y OpenCode.",
-              "a7f937fb29": "{{value0}} sesiones - {{value1}} {{value2}}",
-              "6762f6a682": "tokens",
-              "9564a3b21b": "sesiones -"
+              "eventCount_many": "{{formatted}} eventos"
             }
           }
         },
@@ -6623,18 +6386,6 @@
           "remoteCaption": "Estadísticas y uso registrados en {{value0}}. Activar y Actualizar actúan sobre {{value0}}.",
           "tooOldTitle": "{{value0}} aún no puede informar del uso",
           "tooOldBody": "Ejecuta una versión anterior de Orca. Actualiza Orca en {{value0}} para ver aquí su uso de tokens."
-        },
-        "UsageSessionsTable": {
-          "e0b988599d": "Total",
-          "01476891c7": "Última actividad",
-          "cfe2282ffa": "Desconocido",
-          "21ea00bfa8": "Caché",
-          "f6a2c8d019": "Modelo",
-          "faf3444859": "Entrada",
-          "1afc25eb06": "Turnos",
-          "a8b7487ff7": "Salida",
-          "0f03975d59": "Eventos",
-          "c17bed0416": "Proyecto"
         }
       },
       "sparse": {
@@ -7616,7 +7367,6 @@
           "d599269755": "Ocultar de la barra lateral",
           "artifacts": "Artefactos",
           "skills": "Habilidades",
-          "9c95e1ce91": "Agentes",
           "yunxiaoTasks": "Open Yunxiao tasks",
           "codeMergeTasks": "Open code merge tasks"
         },
@@ -7649,9 +7399,7 @@
           "5161eef55d": "Reiniciando Orca...",
           "f8a2c91d4e": "Milestones",
           "b7e4d2a19c": "Onboarding",
-          "c4f8e1b72a": "X",
-          "version": "Version {{value0}}",
-          "d396773ef0": "comprobando"
+          "c4f8e1b72a": "X"
         },
         "SidebarToolbar": {
           "87d0064026": "El tablero de espacios de trabajo se movió a la barra inferior",
@@ -8258,21 +8006,7 @@
           "toastInstallSkillDescription": "Instala el skill de Linear para permitir que tus Agents lean y editen tareas de Linear a través de la CLI de Orca.",
           "toastRemoteDescription": "{{value0}} Los entornos de Agents remotos pueden necesitar setup propio.",
           "toastWslDescription": "{{value0}} Este setup se ejecuta en el entorno de Agent WSL seleccionado.",
-          "modalInstallDescription": "Instala la habilidad de Linear para tus agentes.",
-          "toastInstallCliDescription": "Instala la CLI de Orca para permitir que tus Agents lean y editen tareas de Linear.",
-          "modalDescription": "Instala el skill de Linear desde una terminal.",
-          "toastMissingCli": "Falta la CLI de Orca",
-          "missingBoth": "Faltan la CLI de Orca y el skill de Linear para Agents.",
-          "install": "Instalar CLI y skill",
-          "toastMissingCliAndSkill": "Faltan la CLI de Orca y el skill de Linear",
-          "notNow": "Ahora no",
-          "missingCli": "Falta la CLI de Orca.",
-          "missingCliAndSkill": "Faltan la CLI de Orca y el skill de Linear para Agents.",
-          "terminalTitle": "Instalar skill de Linear para Agents",
-          "panelDescription": "Instala el skill de Agents del host para handoffs desde tareas de Linear enlazadas.",
-          "terminalAria": "Terminal de instalación del skill de Linear para Agents",
-          "toastInstallCliAndSkillDescription": "Instala la CLI de Orca y el skill de Linear para permitir que tus Agents lean y editen tareas de Linear.",
-          "panelTitle": "Skill de Linear para Agents"
+          "modalInstallDescription": "Instala la habilidad de Linear para tus agentes."
         },
         "FolderWorkspaceComposerDialog": {
           "title": "Crear espacio de trabajo de carpeta",
@@ -8775,43 +8509,6 @@
           "environment": "No se pudo iniciar el agente que pone nombres",
           "emptyName": "El agente no devolvió ningún nombre utilizable",
           "unknown": "El agente que pone nombres tuvo un error"
-        },
-        "ProjectOrderManualDefaultNotice": {
-          "a1f4c2d8e0": "El orden manual de proyectos ahora es el predeterminado",
-          "e8c1f4a2b9": "en las opciones del espacio de trabajo.",
-          "822ff300ad": "Descartar",
-          "b7e3a91c4f": "Arrastra los encabezados de proyecto para reordenarlos, o cambia a"
-        },
-        "WorktreeCardReviewDetailSection": {
-          "copyLink": "Copiar enlace",
-          "reviewHeader": "{{value0}} #{{value1}}"
-        },
-        "WorktreeIssueLinkField": {
-          "72486800ff": "Al guardar se desvinculan {{first}} y {{second}}: un espacio de trabajo rastrea un problema.",
-          "2c245ac134": "Al guardar se desvincula {{link}}: un espacio de trabajo rastrea un problema.",
-          "929c98d05a": "Proveedor de problemas",
-          "0a7a2c6efd": "No es un número de problema de GitHub ni una URL de problema.",
-          "d8c8a30d1f": "No se pudo abrir ese problema. Comprueba el identificador y tu conexión Linear.",
-          "d4785f9954": "Los enlaces de problemas se establecen cuando se crea un espacio de trabajo de carpeta y no se pueden cambiar aquí todavía.",
-          "25852bfc59": "Linear",
-          "5b440069e6": "GitHub",
-          "964d9bc00a": "No es una clave de problema Linear ni una URL de problema Linear.app.",
-          "161b2d053a": "Abrir problema vinculado",
-          "269198eeda": "No se pudo abrir ese problema. Verifica el número y tu conexión de GitHub.",
-          "f047887705": "Pegue una URL de GitHub o Linear, o ingrese un número. Déjelo en blanco para eliminar el enlace.",
-          "662ae142f8": "Número de problema, o una URL de GitHub o Linear",
-          "ad78f9bee2": "Asunto"
-        },
-        "worktreeIssueDisplacement": {
-          "9c4b7e1f60": "GitHub #{{value}}",
-          "3f61c0a8d2": "Linear {{value}}"
-        },
-        "SidebarHostScopeStrip": {
-          "backToAll": "Todos los hosts",
-          "scopedTo": "{{value0}} visible"
-        },
-        "index": {
-          "b826a98b6f": "ocupado"
         }
       },
       "shared": {
@@ -8867,8 +8564,7 @@
           "SetupGuideModal": {
             "3598a3ca0c": "Completa los flujos de trabajo principales que hacen útil a Orca para trabajar con agentes en paralelo.",
             "48a9e5ef2d": "Primeros pasos",
-            "f3b5ffb2a6": "Ocultar lista",
-            "28cf59fcb4": "Esto ocultará el checklist de la barra lateral."
+            "f3b5ffb2a6": "Ocultar lista"
           },
           "SetupGuideProgressRing": {
             "dac3a4724a": "{{value0}} de {{value1}} pasos de configuración completos"
@@ -9031,32 +8727,7 @@
           "4d274a02f0": "Cookie de sesión de OpenCode Go",
           "4d41177f74": "Cookie de sesión de MiniMax",
           "7e9977b560": "Agregar cuenta",
-          "109431f707": "Workspace ID de OpenCode Go",
-          "b8c2905c2b": "No se pudieron cargar las cuentas del Codex.",
-          "0023cc336e": "Pega el valor raw del token (p. ej.",
-          "a7e38affcd": "Fe26.2**… token o auth=Fe26.2**… encabezado",
-          "b2b1aa936d": "Pega tu cookie de sesión de opencode.ai para obtener rate limits.",
-          "9107406589": "No se pudieron cargar las cuentas de Claude.",
-          "15e831350e": "Configura el seguimiento de uso de MiniMax desde platform.minimax.io.",
-          "8951c5309f": "auth=Fe26.2**…",
-          "f5d8d2a6a1": "Abre platform.minimax.io/console/usage en tu navegador e inicia sesión.",
-          "remoteScopeLocalAccountsKept": "Las cuentas administradas en este escritorio no cambian. Vuelve a cambiar el runtime predeterminado a Escritorio local para verlas.",
-          "79e484c3b2": "Switcher de cuenta opcional para los archivos de autenticación compartidos de Claude.",
-          "4e32e030b2": "Se almacena localmente. Orca solo la envía a platform.minimax.io para actualizar el uso.",
-          "854ebbcc45": "Orca eliminará la autenticación de Claude gestionada para esta cuenta guardada. Si está activa actualmente, Orca volverá al login predeterminado de Claude del sistema.",
-          "566d9a99ab": "_token=…; minimax_group_id_v2=…",
-          "3455cf43fa": "Login de Claude.",
-          "338820326a": ") o el encabezado completo de la cookie (p. ej.",
-          "b15ce90870": "{{value0}} -> {{value1}}. Reinicia los terminales Claude activos antes de continuar sesiones antiguas.",
-          "79418c782a": "Abre platform.minimax.io/console/usage en tu navegador, inicia sesión y, en DevTools, copia el valor del encabezado Cookie (Red → una solicitud de remains → Cookie).",
-          "b11078a9c2": "wsl",
-          "5e08b0fe57": "Se almacena localmente y se envía solo a platform.minimax.io para actualizar el uso.",
-          "7ce0e1907c": "). Encuéntralo en DevTools → Network → cualquier request de opencode.ai → encabezado Cookie. La autenticación de OpenCode Go está basada en web y se comparte entre terminales Windows y WSL.",
-          "1fd1b1b6b4": "Cookie sin configurar",
-          "99c8f9e498": "Orca eliminará el home de Codex gestionado para esta cuenta guardada. Si está activo actualmente, Orca volverá al login predeterminado de Codex del sistema.",
-          "b10cb4f696": "agregando",
-          "350b2a1aa7": "Usa tu actual",
-          "922b51e02d": "Fe26.2**…"
+          "109431f707": "Workspace ID de OpenCode Go"
         },
         "AdvancedPane": {
           "40b29e0bf3": "Reiniciar",
@@ -9281,19 +8952,7 @@
           "b3e79d1c51": "Importar cookies del navegador",
           "507fdae102": "Agent Browser Use",
           "4ab048c0b8": "Desde archivo…",
-          "4451b3c0a6": "Instalar skill Browser Use",
-          "de9b2f32f3": "Activar",
-          "8b3054dac7": "Registrando...",
-          "9fca1f7f5d": "Registra el comando Orca CLI para que los agents puedan orquestar el navegador desde su shell.",
-          "0289434ed6": "Activado",
-          "c79eff0213": "Registra Orca CLI para que los agents puedan controlar el navegador.",
-          "180a9abf3a": "No se pudo cargar el estado de CLI.",
-          "e44c5d681e": "Desde ",
-          "e9f3f3b488": "Instalado en",
-          "c6065d205d": "Activar Orca CLI",
-          "721aee31b4": "Se registró Orca CLI en PATH.",
-          "ad8cb0ee22": "Corregir PATH",
-          "702488a5f7": "Deja que los coding agents controlen este navegador con tus logins. Completa los tres pasos de abajo."
+          "4451b3c0a6": "Instalar skill Browser Use"
         },
         "BrowserUseSkillStep": {
           "0871b6998d": "Permite a los agents navegar y verificar páginas en el navegador de Orca.",
@@ -9326,14 +8985,7 @@
           "cbe55e4d48": "Mostrar en el Explorador",
           "installFailureUnknownReason": "Orca no pudo completar el registro de CLI y no reportó ninguna razón.",
           "installFailureConflictRemedy": "Elimina {{value0}} y regístrate nuevamente si ya no es necesario.",
-          "71e5d9feae": "Mostrar en el administrador de archivos",
-          "6930feda9e": "Usa Orca desde tu terminal para abrir la app, administrar worktrees e interactuar con terminales de Orca.",
-          "8a9b784c60": "desactualizado",
-          "8d96213669": "eliminar",
-          "4c7e3e4c5f": "instalar",
-          "cliSkillTerminalTitle": "Configuración del skill CLI",
-          "5d432fe44d": "instalado",
-          "cliSkillTerminalAria": "Terminal de instalación del skill CLI"
+          "71e5d9feae": "Mostrar en el administrador de archivos"
         },
         "CliSkillRuntimeSetup": {
           "c47127f222": "WSL predeterminado"
@@ -9791,15 +9443,7 @@
           "d94ca6a623": "Permite a los agentes usar comandos de la CLI de Orca, incluido el control del emulador móvil.",
           "67e19ee03c": "Skill Orca CLI",
           "ff4b7e65d6": "Permite que los agentes de codificación controlen el emulador móvil activo con comandos de la CLI de Orca.",
-          "10243e70ff": "Control del emulador móvil para agentes",
-          "3d34423e88": "Registrando la CLI de Orca",
-          "cdeaed9e37": "Registré Orca CLI en PATH.",
-          "3be27641c9": "para que los comandos del emulador se puedan ejecutar desde shells de agentes.",
-          "4f2205f3b6": "Habilitar CLI de Orca",
-          "3941719a56": "Comprobando la CLI de Orca antes de abrir la configuración de la skill.",
-          "aaf62a3dd2": "Instalado en",
-          "1861982430": "No se pudo cargar el estado de CLI.",
-          "2fef055608": "Registra el comando de la CLI de Orca para que los agentes puedan controlar el emulador activo desde su shell."
+          "10243e70ff": "Control del emulador móvil para agentes"
         },
         "MobileEmulatorExamples": {
           "edf13dd03b": "Copiar",
@@ -9860,9 +9504,7 @@
           "codeRefreshesAutomatically": "El código se actualiza automáticamente. Un código copiado funciona hasta 10 minutos.",
           "legacyEncryption": "Usa un cifrado anterior. Actualiza la app de Orca en este dispositivo.",
           "olderPairingMethod": "Usa un método de vinculación antiguo. Actualiza la app de Orca en este teléfono.",
-          "5f539ff331": "Dispositivos emparejados",
-          "relayDegradedNotice": "No se pudo contactar con Relay: este código solo funciona en tu LAN o Tailscale. Genera uno nuevo e inténtalo de nuevo.",
-          "35100bca5d": "Mientras usas un terminal en tu teléfono, Orca lo reduce para que se ajuste a la pantalla del teléfono. Cuando cierras la app o cambias a otra, esto controla si se queda en tamaño de teléfono (para que las herramientas CLI interactivas no se reacomoden) o vuelve al tamaño del escritorio. Siempre puedes usar Restaurar este terminal o Restaurar todos los terminales en el banner para cambiar el tamaño manualmente."
+          "5f539ff331": "Dispositivos emparejados"
         },
         "MobileSettingsPane": {
           "b5a2ed83ff": "App Store",
@@ -10122,14 +9764,7 @@
           "yamlDetected": "Se detectó <yaml>orca.yaml</yaml>",
           "yamlNotDetected": "No se detectó <yaml>orca.yaml</yaml>",
           "yamlNotDetectedDescription": "Agrega uno para compartir scripts con tu equipo.",
-          "copyTemplate": "Copiar plantilla",
-          "waitForSetupBeforeAgentHelp": "Activa esto cuando la configuración instale dependencias, servidores MCP o archivos de configuración que el agente necesite durante el inicio.",
-          "c90b858573": "text-amber-700 dark:text-amber-300",
-          "0e0dd5b9a5": "cargado",
-          "8dbe6bedf5": "inválido",
-          "925f9e0dc4": "text-foreground",
-          "b5e3e77e89": "acción",
-          "32f417fe17": "text-emerald-700 dark:text-emerald-300"
+          "copyTemplate": "Copiar plantilla"
         },
         "RepositoryIconPicker": {
           "2b7d27b93c": "Usar {{value0}} como color del repositorio",
@@ -10468,13 +10103,7 @@
           "f1fddf7764": "Entrada y edición",
           "d60b7f0e58": "Comandos rápidos",
           "dfhisEnvironmentTitle": "DFHIS Setup",
-          "b5ee17826b": "Empareja runtimes remotos de Orca para sesiones persistentes, estado remoto más completo y traspaso web o móvil.",
-          "dd72ed437a": "Elige qué proveedores de tareas aparecen en la página Tareas y en la barra lateral.",
-          "add3b97ee6": "\"",
-          "dfhisEnvironmentDescription": "Check GitLab access, Yunxiao MCP, HIS MCP, local HIS paths, and the DFHIS workflow pack before team workflows start.",
-          "3c88ec55d6": "No se encontraron configuraciones para \"",
-          "2309068a6f": "destructivo",
-          "mobile_group": "Móvil"
+          "dfhisEnvironmentDescription": "Check GitLab access, Yunxiao MCP, HIS MCP, local HIS paths, and the DFHIS workflow pack before team workflows start."
         },
         "SettingsFormControls": {
           "42a4d15a30": "No hay fuentes coincidentes.",
@@ -10714,17 +10343,10 @@
           "skillHint": ". Después de conectar Linear, los ejemplos de uso están en Ajustes → Linear.",
           "incompleteBannerBodyWithLinear": "Oculta los proveedores que no uses o expande una tarjeta y completa sus pasos. Para Linear: acceso a la API, la habilidad del agente y Mostrar en Tareas.",
           "30255b39dc": "Proveedores de tareas",
-          "8e1305fcc6": "Muestra Jira en el selector de fuentes de Tareas y en los accesos directos de la barra lateral.",
           "yunxiao": "Yunxiao",
           "codeMergeDescription": "Show the HIS release code merge workspace in the Tasks source picker.",
-          "1db47236cd": "Muestra GitHub en el selector de fuentes de Tareas y en los accesos directos de la barra lateral.",
-          "dd67a1b6e1": "Muestra GitLab en el selector de fuentes de Tareas y en los accesos directos de la barra lateral.",
-          "3a72b9745e": "Elige qué proveedores de tareas aparecen en la página Tareas y en los accesos directos de la barra lateral.",
-          "93e72ef659": "Fuentes de tareas",
-          "71644aba56": "Elige qué proveedores de tareas aparecen en el selector de fuentes de la página Tareas y en los accesos directos de la barra lateral. Al menos un proveedor debe permanecer visible.",
           "yunxiaoDescription": "Show Yunxiao requirements in the Tasks source picker and sidebar shortcuts.",
-          "codeMerge": "Code merge",
-          "e4170c9615": "Muestra Linear en el selector de fuentes de Tareas y en los accesos directos de la barra lateral."
+          "codeMerge": "Code merge"
         },
         "TerminalAppearanceSection": {
           "a14a427ae4": "Grosor de la línea divisoria del panel.",
@@ -10967,8 +10589,7 @@
           "e80b782206": "Opacidad del fondo",
           "9881daf4f5": "ANSI brillante",
           "f5bda64f57": "Negro brillante",
-          "2d8a13cabd": "Relleno horizontal",
-          "fb8c6f1967": "Color para texto en negrita. Vuelve al color normal si no se establece."
+          "2d8a13cabd": "Relleno horizontal"
         },
         "UIZoomControl": {
           "c2c64b24d0": "Restablecer"
@@ -11545,17 +11166,7 @@
               "a2d489263e": "skill",
               "a7e82445fa": "Instala el skill Browser Use para que los agentes puedan controlar el navegador de Orca.",
               "9e2bfa1405": "Importar cookies del navegador",
-              "e72d500ca5": "Instalar skill Browser Use",
-              "30c74aaa1f": "PATH",
-              "50f0860e18": "Habilitar CLI de Orca",
-              "85fab5e12c": "CLI",
-              "3ffafc9b95": "comando",
-              "ff05cbc344": "orca",
-              "034c5e8d7f": "habilitar",
-              "890ddf943d": "Registra la CLI de Orca para que los agentes puedan controlar el navegador.",
-              "6ea88e5206": "npx",
-              "e56c7b55c9": "configuración",
-              "7e0dcb257a": "shell"
+              "e72d500ca5": "Instalar skill Browser Use"
             }
           }
         },
@@ -12525,8 +12136,7 @@
             "apiKey": "clave de API",
             "skill": "habilidad",
             "connect": "conectar",
-            "12d2fdff3c": "Proveedores de tareas",
-            "765f0c544d": "Elige qué proveedores de tareas aparecen en la página Tareas y en los accesos directos de la barra lateral."
+            "12d2fdff3c": "Proveedores de tareas"
           }
         },
         "terminal": {
@@ -13336,8 +12946,7 @@
             "keywordSandbox": "salvadera",
             "keywordCloud": "nube",
             "keywordRecipe": "receta",
-            "keywordEphemeral": "efímero",
-            "title": "Entornos por espacio de trabajo"
+            "keywordEphemeral": "efímero"
           }
         },
         "EphemeralVmsPane": {
@@ -13359,16 +12968,11 @@
           "cloudVmRefresh": "Actualizar recetas de VM en la nube",
           "setUpWithAgent": "Configurar con un agente",
           "setUpWithAgentHint": "Inicia tu agente predeterminado en {{repo}}. Edita orca.yaml, ejecuta los doctors hasta que pasen y abre un PR.",
-          "setUpWithAgentNoRepo": "Agrega primero un proyecto.",
-          "cloudVmTerminalTitle": "Configuración de VM en la nube",
-          "skillTitle": "Skill de entornos por espacio de trabajo",
-          "cloudVmTerminalAriaLabel": "Terminal de instalación de la skill de VM en la nube",
-          "refresh": "Actualizar recetas de VMs efímeras"
+          "setUpWithAgentNoRepo": "Agrega primero un proyecto."
         },
         "ephemeralVmsExperimentalSetting": {
           "description": "Muestra controles de configuración y destinos de ejecución de espacios de trabajo para entornos bajo demanda del repositorio.",
-          "cloudVmToggleLabel": "Activar o desactivar VM en la nube",
-          "toggleLabel": "Activar o desactivar entornos por espacio de trabajo"
+          "cloudVmToggleLabel": "Activar o desactivar VM en la nube"
         },
         "SourceControlActionRepoOverrideNote": {
           "agent": "Agente",
@@ -13489,10 +13093,7 @@
           "howToUse": "Prompts de ejemplo",
           "howToUseDescription": "Haz clic en una tarjeta para copiar un prompt. Úsalos en un espacio de trabajo vinculado a Linear después de instalar la habilidad.",
           "manageConnectionHint": "Revisa los espacios de trabajo de Linear conectados y las claves de API en",
-          "manageConnectionLink": "Integraciones",
-          "skillDescription": "Enables agents to read linked tickets and post updates to Linear through Orca.",
-          "terminalTitle": "Configuración de la habilidad de Linear",
-          "terminalAriaLabel": "Terminal de instalación de la habilidad de Linear"
+          "manageConnectionLink": "Integraciones"
         },
         "MobileRelayBetaNotice": {
           "notice": "Orca Relay está en fase beta."
@@ -15223,8 +14824,6 @@
           "gitlabTokenPlaceholder": "glpat-...",
           "installFailed": "DFHIS setup repair failed.",
           "checkAll": "Check all",
-          "hisCodeRootPlaceholder": "~/workspace/<project>/code",
-          "archiveWorkspacePathPlaceholder": "~/workspace/yunxiao",
           "searchKeywordPrerequisites": "prerequisites",
           "searchKeywordHis": "his",
           "searchTitle": "DFHIS setup",
@@ -15237,10 +14836,8 @@
           "copyCommand": "Copy command",
           "hisToken": "HIS MCP token",
           "searchKeywordDfHis": "dfhis",
-          "hisCodeRoot": "Default code root",
           "commandCopied": "Command copied",
           "autoFixable": "Auto-fixable",
-          "saved": "Saved",
           "hisMcpUrl": "HIS MCP URL",
           "statusNeedsAttention": "Needs attention",
           "installRepair": "Install / repair",
@@ -15250,7 +14847,6 @@
           "checkFailed": "DFHIS setup check failed.",
           "searchKeywordYgt": "ygt",
           "statusNeedsLogin": "Needs login",
-          "keepSavedToken": "Leave blank to keep saved token",
           "searchKeywordGlab": "glab",
           "searchKeywordYunxiao": "yunxiao",
           "yunxiaoToken": "Yunxiao access token",
@@ -15260,81 +14856,7 @@
           "hisTokenPlaceholder": "HIS_MCP_TOKEN",
           "configStorageNote": "Tokens and Yunxiao fallback paths are saved only on this machine under Orca user data.",
           "statusNeedsRepair": "Needs repair",
-          "yunxiaoMcpUrl": "Yunxiao MCP URL",
-          "archiveWorkspacePath": "Yunxiao archive workspace"
-        },
-        "AgentLocationSetting": {
-          "43663b5e69": "WSL",
-          "92f4238f1a": "WSL predeterminado",
-          "fc806485ae": "Cargando WSL",
-          "9bccf48906": "Ubicación de Agents",
-          "f97b986b7f": "wsl",
-          "d00949e59b": "Muestra Agents instalados desde {{value0}}. Actualizar vuelve a revisar PATH en ese entorno.",
-          "c7c516946f": "WSL no está disponible en esta máquina."
-        },
-        "PluginMarketplacePreviewDialog": {
-          "includes": "Incluye",
-          "capabilities": "Acceso solicitado",
-          "vmRecipes": "{{value0}} recetas de VM",
-          "noContributions": "Solo metadatos del manifiesto",
-          "vmRecipesOne": "1 VM recipe",
-          "keybindings": "{{value0}} atajos de teclado",
-          "panels": "{{value0}} paneles",
-          "workerWarning": "Las capacidades limitan cómo usa este plugin la API de Orca. Su proceso sigue ejecutándose como un proceso normal en este ordenador, con acceso completo a tus archivos, red y otros procesos.",
-          "current": "Este contenido exacto del plugin ya está instalado.",
-          "blocked": "La lista de seguridad de Orca bloquea este plugin: {{value0}}",
-          "close": "Close",
-          "update": "Actualizar plugin",
-          "panelsOne": "1 panel",
-          "commands": "{{value0}} comandos",
-          "eventsOne": "1 event subscription",
-          "worker": "Proceso en segundo plano",
-          "cancel": "Cancelar",
-          "commandsOne": "1 command",
-          "events": "{{value0}} suscripciones a eventos",
-          "languagePacksOne": "1 language pack",
-          "languagePacks": "{{value0}} paquetes de idioma",
-          "versionLine": "v{{value0}} · {{value1}}",
-          "keybindingsOne": "1 keyboard shortcut",
-          "install": "Instalar plugin"
-        },
-        "AutoRenameBranchPromptEditor": {
-          "ebb942a2ec": "fix-login-flow",
-          "63121132c0": "Descartar",
-          "5968112152": "Guardar",
-          "182d419b97": "prompt integrado para nombres de rama",
-          "7d6176f506": "Prompt",
-          "0691753cf2": "Cambios sin guardar",
-          "54ac229ad4": "Guardando...",
-          "39278f4411": "; se seguirá aplicando tu prefijo de rama.",
-          "af0831a590": "Guardado",
-          "af2d9a2cc6": ". Orca genera solo el segmento final, como",
-          "4416b25d29": "Prefiere sustantivos del dominio de la tarea, evita IDs de issues y mantén nombres fáciles de revisar.",
-          "2f5dc661fe": "Se agrega al"
-        },
-        "MobileRelayStatusSection": {
-          "signInPrompt": "Sign in on this desktop to connect from anywhere",
-          "signIn": "Sign in",
-          "offline": "Offline",
-          "reconnecting": "Reconnecting",
-          "directStillAvailable": "LAN and Tailscale connections remain available.",
-          "standby": "Standby — no relay devices",
-          "unavailable": "Unavailable",
-          "title": "Orca Relay",
-          "connecting": "Connecting",
-          "automatic": "Connect from anywhere when a phone is paired",
-          "registered": "Registered",
-          "directNeedsNoAccount": "LAN and Tailscale pairing still work without an account."
-        },
-        "MobileRelayBetaAvailability": {
-          "beta": "Beta",
-          "about": "Acerca de la beta de Orca Relay",
-          "testFlight": "TestFlight",
-          "androidApk": "APK de Android",
-          "availability": "Disponible en"
-        },
-        "computerUseSkillRuntime": {
-          "thisDevice": "Este dispositivo"
+          "yunxiaoMcpUrl": "Yunxiao MCP URL"
         }
       },
       "right": {
@@ -15931,14 +15453,7 @@
             "b0da3a4d3e": "La receta de lanzamiento ya está guardada",
             "bff4795a6d": "Cambia el agente, los argumentos o la plantilla del prompt para actualizar la receta guardada.",
             "5c75b24735": "Personaliza lo que recibe el agente antes de que Orca lo inicie.",
-            "repoAgentOverrideNote": "Este repositorio anula tu valor predeterminado global ({{global}}) y actualmente ejecuta {{effective}}. Guarda en este repositorio para cambiar lo que se ejecuta aquí.",
-            "d8f40128ee": "{basePrompt} es el prompt predeterminado de Orca.",
-            "fe119187bb": "--model sonnet",
-            "3e8f21954f": "error",
-            "1bc0bdbb5e": "Lanzamiento:",
-            "1bb611240f": "Usa {basePrompt} para el prompt predeterminado de Orca.",
-            "74168d7ada": "idle",
-            "bc8dc39f4b": "Argumentos CLI"
+            "repoAgentOverrideNote": "Este repositorio anula tu valor predeterminado global ({{global}}) y actualmente ejecuta {{effective}}. Guarda en este repositorio para cambiar lo que se ejecuta aquí."
           },
           "SourceControlTextGenerationDialog": {
             "c5b7fa7cb6": "Guardar como valor predeterminado global",
@@ -16673,13 +16188,7 @@
             "folderWorkspaceUnavailable": "El espacio de trabajo de carpeta ya no está disponible.",
             "transcriptsSkippedCount_one": "{{count}} transcripción omitida",
             "transcriptsSkippedCount_other": "{{count}} transcripciones omitidas",
-            "transcriptsSkippedCount_many": "{{count}} transcripciones omitidas",
-            "transcriptsSkipped": "{{count}} transcripciones omitidas",
-            "searchByYunxiaoId": "Buscar por ID de Yunxiao (p. ej., DFHIS-31782)",
-            "localSessionSshWorkspaceUnsupported": "El historial de esta sesión solo existe en este equipo. Para reanudarla, abre un workspace local. Los workspaces SSH no tienen acceso a ese historial.",
-            "remoteBrowseLocalHistory": "Los espacios de trabajo remotos pueden explorar el historial local. Las acciones de reanudación se ejecutan desde espacios de trabajo locales.",
-            "localWorkspacesOnly": "Reanudar desde el historial solo está disponible en espacios de trabajo locales.",
-            "valueCopyFailed": "No se pudo copiar {{value0}}"
+            "transcriptsSkippedCount_many": "{{count}} transcripciones omitidas"
           },
           "AiVaultPanelControls": {
             "scanningSessions": "Buscando sesiones",
@@ -16705,15 +16214,8 @@
             "project": "Proyecto",
             "hostScopeAriaLabel": "Host del historial de sesiones: {{value0}}",
             "host": "Host",
-            "currentWorktreeLower": "worktree actual",
-            "currentWorkspace": "Espacio de trabajo actual",
-            "scope": "Ámbito",
-            "globalScope": "Global",
-            "worktreeScope": "Worktree",
             "yunxiaoSessionsLower": "sesiones de Yunxiao",
-            "yunxiaoScope": "Yunxiao",
-            "thisScope": "Este",
-            "allSessions": "Todas las sesiones"
+            "yunxiaoScope": "Yunxiao"
           },
           "AiVaultSessionDetails": {
             "resumeInWorktree": "Reanudar en worktree",
@@ -16759,49 +16261,13 @@
             "subagentTranscriptCount_one": "{{count}} transcripción de subagente",
             "subagentTranscriptCount_other": "{{count}} transcripciones de subagentes",
             "subagentTranscriptCount_many": "{{count}} transcripciones de subagentes",
-            "system": "Sistema",
-            "workingDir": "Dir. de trabajo",
-            "unknownLocation": "Ubicación desconocida",
-            "originalAsk": "Solicitud original",
             "tokenTotal": "Total",
-            "messageCount": "{{value0}} mensajes",
-            "copySessionId": "Copiar ID de sesión",
             "tokenOutput": "Salida",
             "tokenInput": "Entrada",
-            "user": "Usuario",
-            "tool": "Herramienta",
-            "openLog": "Abrir registro",
-            "updated": "Actualizado",
-            "jumpToOriginalPane": "Saltar al panel original",
-            "unknown": "Desconocido",
-            "resumeInNewTab": "Reanudar en nueva pestaña",
             "tokenCacheRead": "Lectura de caché",
-            "usageValue": "{{value0}} msjs{{value1}}",
-            "recoverableEmptyDetail": "Esta sesión no tiene conversación guardada, pero quedan {{value0}} elemento(s) recuperable(s).",
-            "session": "Sesión",
-            "model": "Modelo",
-            "copyDetailValue": "Copiar {{value0}}",
-            "copyLogPath": "Copiar ruta de registro",
-            "resumeCommand": "Comando para reanudar",
             "tokenCacheWrite": "Escritura de caché",
-            "revealLog": "Mostrar registro",
-            "tokenSuffix": " · {{value0}} tok",
-            "copyResumeCommand": "Copiar comando para reanudar",
-            "usage": "Uso",
             "tokenReasoning": "Razonamiento",
-            "sessionId": "ID de sesión",
-            "subagentTranscripts": "{{value0}} transcripción(es) de subagente",
-            "latestLog": "Último registro",
-            "jumpToWorktree": "Saltar al worktree",
-            "tokenUsage": "Uso de tokens",
-            "branch": "Rama",
-            "queuedMessages": "{{value0}} mensaje(s) en cola",
-            "openWorkingDirectory": "Abrir directorio de trabajo",
-            "assistant": "Asistente",
-            "created": "Creado",
-            "noReadablePreview": "No hay vista previa de mensajes legible en esta transcripción.",
-            "log": "Registro",
-            "sessionActions": "Acciones de sesión {{value0}}"
+            "tokenUsage": "Uso de tokens"
           },
           "AiVaultSessionRow": {
             "resumeInNewTab": "Reanudar en nueva pestaña",
@@ -16905,8 +16371,7 @@
           },
           "aiVaultSessionLogOpen": {
             "workspaceGone": "No se pudo abrir el registro: el espacio de trabajo ya no está disponible.",
-            "alreadyEditable": "El registro ya está abierto para editarlo.",
-            "notAuthorized": "Couldn't open log — path not authorized."
+            "alreadyEditable": "El registro ya está abierto para editarlo."
           },
           "github": {
             "refresh": {
@@ -17049,43 +16514,6 @@
             "createInProgress": "Creación del PR en curso...",
             "workspaceHostUnresolved": "No se ha podido resolver el host del espacio de trabajo. Actualiza el espacio de trabajo e inténtalo de nuevo.",
             "branchDiscoveryFailed": "No se pudieron detectar las ramas."
-          },
-          "GitHistoryGraphSvg": {
-            "47eff48230": "CABEZA"
-          },
-          "CreatePullRequestGenerateButton": {
-            "a0501572c1": "Generar detalles de {{value0}} con IA",
-            "e041998cad": "Dejar de generar",
-            "bdf83ccb15": "Generando {{value0}}",
-            "a6ea6dc3aa": "Generando…",
-            "d47fd63012": "Generando detalles de {{value0}}. Haz clic para detener.",
-            "e61d7e7ad4": "Dejar de generar detalles de {{value0}}",
-            "4012459f8a": "Generar con IA",
-            "f5513bdeb1": "Generando"
-          },
-          "CreatePullRequestDialog": {
-            "0c9f9a568c": "Admite formato Markdown. Usa Generar con IA para autocompletarlo a partir de tus cambios.",
-            "f658ff2455": "Confirma la rama de destino y los detalles de {{value0}} antes de crear la revisión alojada.",
-            "1cd53359db": "Descripción",
-            "b504b3ceb1": "detalles antes de crear la reseña alojada.",
-            "2bc1b4345e": "Cancelar",
-            "b7f43474d7": "Crear {{value0}}",
-            "68314b4369": "Título",
-            "7ef56f3efe": "Crear como borrador",
-            "a154fe55e6": "Hacer push y crear {{value0}}",
-            "0fad57a14c": "Busca ramas remotas o ingresa el nombre de una rama.",
-            "27ef4b195c": "Elige una rama base diferente antes de crear un {{value0}}.",
-            "8584ccb43c": "Rama base",
-            "edc35a7027": "{{value0}} #{{value1}} ya está abierto",
-            "6f5f1962b6": "Rama head",
-            "21c7a1daa0": "{{value0}} ya está abierto",
-            "7a21f0dae8": "Abrir en {{value0}}",
-            "694550a610": "main",
-            "db9cee18f7": "Crear {{value0}}",
-            "02b2ce911f": "Descripción (opcional)"
-          },
-          "aiVaultSessionLaunch": {
-            "prepareFailed": "Could not prepare this session for resume."
           }
         }
       },
@@ -17192,11 +16620,7 @@
           "showMoreAgents_other": "Mostrar {{count}} agentes más →",
           "showMoreAgents_many": "Mostrar {{count}} agentes más →",
           "agentNotOnPath": "<agent>{{agent}}</agent> aún no está en tu PATH. Orca lo usará como predeterminado y podrás instalarlo cuando quieras.",
-          "showMoreAgents": "Mostrar {{value0}} agentes más →",
-          "yoloPermissionsInfo": "Información de permisos del agente",
-          "yoloPermissionsTooltip": "Omite las comprobaciones de permisos de los agentes para reducir interrupciones",
-          "yoloPermissionsLabel": "Yolo / Omitir permisos de forma peligrosa",
-          "69af7e9c1c": "aún no está en tu PATH. Orca lo configurará como predeterminado y podrás instalarlo en cualquier momento."
+          "showMoreAgents": "Mostrar {{value0}} agentes más →"
         },
         "IntegrationsStep": {
           "277f30eb34": "Linear, GitLab, Bitbucket, Azure DevOps, Gitea y Jira se encuentran en Configuración > Integraciones.",
@@ -17236,13 +16660,7 @@
           "4f7bce5644": "macOS te avisará cuando los agentes terminen o los terminales necesiten atención.",
           "95d99b52fa": "Permitir notificaciones de Orca",
           "4f6a1da718": "Abrir Configuración del sistema",
-          "90b5d2e363": "macOS no está entregando las notificaciones de Orca",
-          "d2dba86837": "Permitir Orca en macOS",
-          "94562ba367": "macOS está pidiendo permiso. Haz clic en Permitir en el diálogo y este paso se actualizará automáticamente.",
-          "2c47f5465f": "Activa Permitir notificaciones para Orca en Configuración del sistema. Este paso se actualizará automáticamente cuando estén activadas.",
-          "aa36281b00": "Abra Configuración del sistema y asegúrese de que Orca pueda enviar notificaciones.",
-          "8124d085a6": "Abra la configuración de Mac",
-          "53aaffe49a": "Sonido de notificación"
+          "90b5d2e363": "macOS no está entregando las notificaciones de Orca"
         },
         "OnboardingFlow": {
           "1b5e182e9f": "Bienvenido a Orca",
@@ -17495,21 +16913,7 @@
           "androidHelp": {
             "guide": "Guía de instalación"
           },
-          "openAppAndScan": "Abre Orca Mobile, toca <strong>Emparejar escritorio</strong> y escanea el código.",
-          "ca85e595a7": "No se encontraron interfaces",
-          "2f077ef4eb": ", y escanea el código.",
-          "relayDegradedNotice": "No se pudo contactar con Relay: este código solo funciona en tu LAN o Tailscale.",
-          "7af266b80d": "Código QR de instalación",
-          "channel": {
-            "stable": "Estable",
-            "group": "Canal de versión",
-            "preview": "Vista previa"
-          },
-          "d1495e5e64": "Abre Orca Mobile, toca",
-          "bb0074ce11": "Código QR de emparejamiento",
-          "79d2f480da": "Interfaz de red para anunciar",
-          "901c98bb93": "Empareja este",
-          "3aa7bb2d8b": "Emparejar escritorio"
+          "openAppAndScan": "Abre Orca Mobile, toca <strong>Emparejar escritorio</strong> y escanea el código."
         },
         "MobilePage": {
           "e17393c6a3": "Vista previa del teléfono",
@@ -17688,15 +17092,7 @@
             "adc281394d": "Descartar",
             "8cf80db43b": "Configura la CLI de Orca y el skill de agente para que los agentes puedan coordinarse a través de Orca.",
             "2a3c5ddf5e": "Habilitar orquestación",
-            "8b14ba6c17": "Nueva pestaña del navegador",
-            "690b6fb98a": "Cambios no guardados",
-            "da508bd7f5": "Guardar",
-            "b085fb58b5": "Este archivo tiene cambios no guardados.",
-            "25d7817f79": "terminal",
-            "5ddc688c52": "\"{{value0}}\" tiene cambios no guardados. ¿Quieres guardar antes de cerrar?",
-            "e7bf09d4d4": "Cancelar",
-            "918c2139f3": "No guardar",
-            "d6b563ae24": "Cargando editor..."
+            "8b14ba6c17": "Nueva pestaña del navegador"
           },
           "FloatingTerminalToggleButton": {
             "3b04b065b5": "Mostrar espacio de trabajo flotante",
@@ -17730,10 +17126,7 @@
             "installSkills": "Instalar skills",
             "settingUp": "Configurando funciones…",
             "disableRow": "Desactivar {{title}}",
-            "enableRow": "Activar {{title}}",
-            "c89534cbe9": "Instalar CLI y skills",
-            "allInstalled": "Todas las skills instaladas",
-            "3a59452a67": "Comando de skill copiado e insertado abajo para revisarlo."
+            "enableRow": "Activar {{title}}"
           },
           "AiCommitPrSettingsCard": {
             "8d4152701a": "p. ej. ollama run llama3.1 {{value0}}",
@@ -17808,9 +17201,7 @@
           "FeatureWallSetupChecklist": {
             "1a6a7d6c80": "Configuración",
             "713cc529a5": "Hitos",
-            "13294d3405": "Hecho",
-            "b1f1981c5e": "Ver tareas",
-            "0235b268b2": "Aún no hecho"
+            "13294d3405": "Hecho"
           },
           "FeatureWallSetupWorkflowActions": {
             "486c2f4d8d": "Agrega primero un proyecto git y luego configura el script de configuración para ese repositorio.",
@@ -17926,10 +17317,7 @@
                   "6d2b0a84e1": "No disponible en esta compilación",
                   "needsMacAccess": "Requiere acceso de macOS",
                   "notInstalled": "No instalada",
-                  "requiresOrcaDesktop": "Requiere Orca Desktop",
-                  "21d4f79c93": "haz clic en Instalar CLI y skills para abrir la configuración de acceso de macOS",
-                  "aae94eeb52": "Haz clic en Instalar CLI y skills",
-                  "4c8e1f92a7": "abre Orca Desktop en este Mac"
+                  "requiresOrcaDesktop": "Requiere Orca Desktop"
                 }
               }
             }
@@ -18034,9 +17422,7 @@
             "e02b11e6b0": "Configuración del navegador lista",
             "78e65f19d9": "La configuración del navegador falló",
             "b7345c18db": "Se produjo un error inesperado.",
-            "5f97caf76b": "Instalando…",
-            "d6d15077df": "Comando de skill copiado e insertado abajo para revisarlo.",
-            "c2df599513": "Instalar CLI y skill"
+            "5f97caf76b": "Instalando…"
           },
           "ConnectIntegrationsList": {
             "33b650af52": "Conecta donde tu equipo hace seguimiento del trabajo. Orca inicia espacios de trabajo con el título del issue, el enlace y el contexto ya adjuntos.",
@@ -18076,25 +17462,6 @@
             "reopenHint": "Vuelve a abrirlo cuando quieras desde Ayuda > Explorar Orca.",
             "done": "Listo",
             "continue": "Continuar"
-          },
-          "ComputerUseAnimatedVisual": {
-            "d8401975b1": "aprobado",
-            "79445f7512": "aprobar la nota en mi aplicación",
-            "f27676a92c": "estado:",
-            "9634d870d1": "Aprobar",
-            "99a8624bcb": ">",
-            "bdd5312213": "Pendiente",
-            "c11dda000b": "Aprobado",
-            "1719b28a81": "encontrado \"Aprobar\"",
-            "9cddfe96b2": "app local",
-            "6804cb356f": "clic enviado",
-            "3cc2df3671": "Hecho",
-            "94787f01f8": "Claude Code",
-            "2adb561b44": "Sesión de Claude Code iniciada"
-          },
-          "ReviewAnimatedVisual": {
-            "8df4d52b68": "pr-view",
-            "8ab622e4d6": "notas"
           }
         },
         "tips": {
@@ -18218,16 +17585,7 @@
                     "state": {
                       "35dea1ae12": "El control de agentes está listo.",
                       "c94ff11e91": "No se pudo volver a verificar el estado de la configuración.",
-                      "skillNotInstalled": "La skill de Orca CLI aún no está instalada.",
-                      "2b519eed94": "Se registró la CLI de Orca en PATH.",
-                      "15986a1080": "La CLI de Orca está lista. Instala la skill para completar la configuración.",
-                      "4c26913def": "Aún no está configurado. Completa ambos pasos para habilitar el control de agentes.",
-                      "51074ccb05": "No se pudo cargar el estado de la CLI.",
-                      "fdcca1ec75": "Registrando…",
-                      "c6705092ba": "Corregir PATH",
-                      "9dff3a6338": "La skill está instalada. Habilita la CLI de Orca para completar la configuración.",
-                      "69fb2c2289": "Habilitado",
-                      "7c1b6bdb1e": "Habilitar"
+                      "skillNotInstalled": "La skill de Orca CLI aún no está instalada."
                     }
                   }
                 }
@@ -18243,19 +17601,11 @@
             "6d950431d2": "Ocultar",
             "ebceac65a4": "Configurar",
             "3f003507f4": "Abrir configuración",
-            "installSkillPrompt": "Instala la skill de Orca CLI cuando quieras que los agentes controlen este simulador.",
-            "72736b051f": "Configura la CLI de Orca + skill cuando quieras que los agentes controlen este simulador."
+            "installSkillPrompt": "Instala la skill de Orca CLI cuando quieras que los agentes controlen este simulador."
           },
           "MobileEmulatorAgentSetupGuideSteps": {
             "21f5687c07": "Skill del CLI de Orca",
-            "64fb057667": "Enseña a los agentes los comandos orca del emulador para este worktree.",
-            "3d8dc52c93": "Registra el comando orca para controlar el emulador en los shells de los agentes.",
-            "3941719a56": "Verificando la CLI de Orca antes de abrir la configuración de la skill.",
-            "5c59ea96ca": "Configuración de la skill de Orca CLI para Mobile Emulator",
-            "3be27641c9": "para que los comandos del emulador se puedan ejecutar desde shells de agentes.",
-            "3d34423e88": "Registrando la CLI de Orca",
-            "bff5341ac3": "Terminal de instalación de la skill de Orca CLI para Mobile Emulator",
-            "9b49d892e3": "Habilitar la CLI de Orca"
+            "64fb057667": "Enseña a los agentes los comandos orca del emulador para este worktree."
           },
           "MobileEmulatorTabIntroCallout": {
             "1924982130": "Descartar",
@@ -18519,12 +17869,7 @@
           "invalidNotebook": "Notebook no válido",
           "cellCount_one": "{{count}} celda",
           "cellCount_other": "{{count}} celdas",
-          "cellCount_many": "{{count}} celdas",
-          "8c3b21369a": "nbformat",
-          "329764e9fc": "BETA",
-          "59b6cd874b": "código",
-          "07e7d96612": "celdas",
-          "ba149053d5": "markdown"
+          "cellCount_many": "{{count}} celdas"
         },
         "MarkdownPreview": {
           "e4683f70c4": "Cancelar",
@@ -20438,12 +19783,7 @@
           "threadListOptionsActiveFilters_many": "Opciones de lista de hilos ({{count}} filtros activos)",
           "activityOptionsFilterCount_one": "Opciones de actividad ({{count}} filtro)",
           "activityOptionsFilterCount_other": "Opciones de actividad ({{count}} filtros)",
-          "activityOptionsFilterCount_many": "Opciones de actividad ({{count}} filtros)",
-          "threadListOptionsFiltered": "Opciones de lista de hilos, filtros activos",
-          "beb2c19173": "No leído",
-          "threadListOptionsActive": "Opciones de lista de hilos ({{value0}} activos)",
-          "activityOptionsActive": "Opciones de actividad ({{value0}})",
-          "a472a14700": "Más opciones"
+          "activityOptionsFilterCount_many": "Opciones de actividad ({{count}} filtros)"
         },
         "ActivityScopeFilterControls": {
           "resetScope": "Mostrar todos los hosts y proyectos",
@@ -21439,11 +20779,6 @@
         "noFiles": "No changed files.",
         "openGitLab": "Open in GitLab",
         "description": "Review changed files for this GitLab merge request."
-      },
-      "tabGroup": {
-        "AiVaultSessionDropLayer": {
-          "prepareFailed": "Could not prepare this session for resume."
-        }
       }
     },
     "i18n": {
@@ -21993,12 +21328,7 @@
         "loadingBotChats": "Cargando los chats de {{name}}…",
         "noMatchingChats": "No hay chats coincidentes",
         "noOtherChats": "No hay otros chats",
-        "retryChats": "Reintentar",
-        "permissionAskCodexDescription": "Edita archivos y ejecuta comandos en este espacio de trabajo; pregunta antes de cualquier otra cosa",
-        "imageUnsupported": "Este agente no admite pegar imágenes.",
-        "valueIsDefault": "Predeterminado",
-        "valueNotReported": "No informado",
-        "mentionHint": "Archivo de referencia:"
+        "retryChats": "Reintentar"
       },
       "tool": {
         "result": "Resultado",
@@ -23581,9 +22911,6 @@
           "session": "Sesión"
         },
         "stillFailing": "Sigue fallando tras reconectar."
-      },
-      "conversationCommand": {
-        "pendingWork": "Espera a que terminen el trabajo y los mensajes pendientes antes de usar este comando."
       }
     },
     "tab": {
@@ -32540,16 +31867,5 @@
     "itemNeedsYou": "Te necesita",
     "accessContextExpires": "Solicitud de acceso · {{source}} · Caduca en {{left}}",
     "toDo": "Pendiente"
-  },
-  "requirementReview": {
-    "launchFailed": "No se pudo iniciar la revisión de requisitos",
-    "threeRounds": "Relevo de revisión · consenso",
-    "confirmed": "Revisión de requisitos confirmada",
-    "start": "Discutir requisitos (hasta 3 rondas)",
-    "progress": "Discusión de requisitos {{round}}/3",
-    "restart": "Volver a discutir los requisitos",
-    "confirmConsensus": "Confirmar el consenso",
-    "retry": "Continuar la discusión (desacuerdos pendientes)",
-    "saveFailed": "No se pudo guardar la revisión de requisitos"
   }
 }

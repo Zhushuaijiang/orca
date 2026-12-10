@@ -1,4 +1,3 @@
-import { translate } from '@/i18n/i18n'
 import type { TaskPageComposerActionsModel } from './use-task-page-composer-actions'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
@@ -108,7 +107,7 @@ export function TaskPageSourceBar({
                     <span
                       role="button"
                       tabIndex={0}
-                      title={translate('auto.components.TaskPage.4f6c2a9b1d', 'Hide {{value0}}', {
+                      title={t('auto.components.TaskPage.4f6c2a9b1d', 'Hide {{value0}}', {
                         value0: source.label
                       })}
                       onClick={(e) => {

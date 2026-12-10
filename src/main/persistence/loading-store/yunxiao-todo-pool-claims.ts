@@ -277,12 +277,3 @@ export class YunxiaoTodoPoolClaimOperations {
     return updatedItems
   }
 }
-
-export function installYunxiaoTodoPoolClaimOperationsContext(
-  target: object,
-  source: YunxiaoTodoPoolClaimOperations
-): void {
-  Object.defineProperty(target, yunxiaoTodoPoolClaimsContext, {
-    value: source[yunxiaoTodoPoolClaimsContext]
-  })
-}

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
 import { runtimeTargetForOwnerEnvironment } from '../../runtime/rpc/targets/runtime-client-target'
 import { captureRuntimeEnvironmentRequestRevision } from '../../runtime/rpc/environment-revisions/runtime-environment-revision'
@@ -20,6 +20,7 @@ export function AutomaticRoutingPreview({
 }: {
   primaryAgent?: string | null
 }): React.JSX.Element {
+  const t = useTranslate()
   const worktreeId = useAppStore((state) => state.activeWorktreeId)
   const [prompt, setPrompt] = useState('')
   const [result, setResult] = useState<{
@@ -42,10 +43,7 @@ export function AutomaticRoutingPreview({
     if (owner === undefined) {
       setFailure({
         worktree: worktreeId,
-        message: translate(
-          'auxiliary.automatic.unknownHost',
-          'The workspace execution host is unknown.'
-        )
+        message: t('auxiliary.automatic.unknownHost', 'The workspace execution host is unknown.')
       })
       return
     }
@@ -78,38 +76,35 @@ export function AutomaticRoutingPreview({
           message: error instanceof Error ? error.message : String(error)
         })
       }
-    } finally {
-      if (generation === request.current) {
-        setLoadingFor(null)
-      }
+    }
+    if (generation === request.current) {
+      setLoadingFor(null)
     }
   }
   const difficulties = {
-    simple: translate('auxiliary.automatic.simple', 'Simple tasks'),
-    standard: translate('auxiliary.automatic.standard', 'Standard tasks'),
-    complex: translate('auxiliary.automatic.complex', 'Complex tasks')
+    simple: t('auxiliary.automatic.simple', 'Simple tasks'),
+    standard: t('auxiliary.automatic.standard', 'Standard tasks'),
+    complex: t('auxiliary.automatic.complex', 'Complex tasks')
   }
   const actions = {
-    'keep-primary': translate('auxiliary.automatic.primary', 'Primary agent'),
-    generate: translate('auxiliary.automatic.textAnswer', 'Auxiliary answer'),
-    worker: translate('auxiliary.automatic.worker', 'Supervised worker')
+    'keep-primary': t('auxiliary.automatic.primary', 'Primary agent'),
+    generate: t('auxiliary.automatic.textAnswer', 'Auxiliary answer'),
+    worker: t('auxiliary.automatic.worker', 'Supervised worker')
   }
   return (
     <Card>
       <CardContent>
         <div className="space-y-3">
           <h3 className="text-sm font-medium">
-            {translate('auxiliary.automatic.preview', 'Preview automatic routing')}
+            {t('auxiliary.automatic.preview', 'Preview automatic routing')}
           </h3>
           <p className="text-xs text-muted-foreground">
-            {translate(
+            {t(
               'auxiliary.automatic.previewDescription',
               'Uses saved settings and the active workspace to show the task, difficulty, selected model and reason.'
             )}
           </p>
-          <Label htmlFor="automatic-routing-prompt">
-            {translate('auxiliary.prompt', 'Task input')}
-          </Label>
+          <Label htmlFor="automatic-routing-prompt">{t('auxiliary.prompt', 'Task input')}</Label>
           <Textarea
             id="automatic-routing-prompt"
             disabled={running}
@@ -118,12 +113,12 @@ export function AutomaticRoutingPreview({
           />
           <Button disabled={running || !worktreeId || !prompt.trim()} onClick={() => void run()}>
             {running
-              ? translate('auxiliary.automatic.classifying', 'Classifying…')
-              : translate('auxiliary.automatic.previewRun', 'Inspect routing')}
+              ? t('auxiliary.automatic.classifying', 'Classifying…')
+              : t('auxiliary.automatic.previewRun', 'Inspect routing')}
           </Button>
           {routing && !routing.enabled ? (
             <p className="text-sm">
-              {translate(
+              {t(
                 'auxiliary.automatic.disabled',
                 'Save and enable automatic task routing before previewing.'
               )}
@@ -132,7 +127,7 @@ export function AutomaticRoutingPreview({
           {route ? (
             <div className="space-y-1">
               <p className="text-sm">
-                {task ? translate(`auxiliary.tasks.${task.id}.title`, task.title) : ''} ·{' '}
+                {task ? t(`auxiliary.tasks.${task.id}.title`, task.title) : ''} ·{' '}
                 {difficulties[route.decision.difficulty]} · {actions[route.action]}
               </p>
               <p className="text-sm">

@@ -124,7 +124,7 @@ async function resolveOrganizationId(): Promise<string> {
 }
 
 export async function listYunxiaoRequirementFieldOptions(): Promise<YunxiaoRequirementFieldOptionsResult> {
-  if (!getOfficialYunxiaoConnection()) {
+  if (!(await getOfficialYunxiaoConnection())) {
     return fallbackOptions()
   }
   try {

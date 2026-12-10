@@ -32,12 +32,14 @@ afterEach(async () => {
   )
 })
 
+const FIXED_NOW = 1_800_000_000_000
+
 function makeRequest(overrides: Partial<SkillReviewRequest> = {}): SkillReviewRequest {
   return {
     worktreeId: 'wt-1',
     agent: 'claude',
     paneKey: 'pane-1',
-    receivedAt: Date.now(),
+    receivedAt: FIXED_NOW,
     ...overrides
   }
 }
@@ -51,7 +53,7 @@ describe('skill review queue', () => {
       run: async (request) => {
         inFlight += 1
         expect(inFlight).toBe(1)
-        await new Promise((resolve) => setTimeout(resolve, 5))
+        await Promise.resolve()
         order.push(request.worktreeId)
         inFlight -= 1
       },
@@ -92,12 +94,13 @@ describe('skill review queue', () => {
       run: async (request) => {
         runs.push(request.worktreeId)
       },
+      now: () => FIXED_NOW,
       throttleMs: 0,
       minSessionMs: 2 * 60_000
     })
 
-    queue.enqueue(makeRequest({ sessionStartedAt: Date.now() - 30_000 }))
-    queue.enqueue(makeRequest({ worktreeId: 'wt-2', sessionStartedAt: Date.now() - 10 * 60_000 }))
+    queue.enqueue(makeRequest({ sessionStartedAt: FIXED_NOW - 30_000 }))
+    queue.enqueue(makeRequest({ worktreeId: 'wt-2', sessionStartedAt: FIXED_NOW - 10 * 60_000 }))
     queue.enqueue(makeRequest({ worktreeId: 'wt-3' }))
     await queue.idle()
 

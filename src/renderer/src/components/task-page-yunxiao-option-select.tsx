@@ -11,7 +11,7 @@ import {
   CommandList
 } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import type { YunxiaoRequirementFieldOption } from '../../../shared/types'
 
@@ -26,6 +26,7 @@ export function SearchableOptionSelect({
   disabled?: boolean
   onChange: (value: string) => void
 }): JSX.Element {
+  const t = useTranslate()
   const [open, setOpen] = useState(false)
   const selectedLabel = options.find((option) => option.value === value)?.label ?? value
   return (
@@ -37,23 +38,20 @@ export function SearchableOptionSelect({
           role="combobox"
           aria-expanded={open}
           disabled={disabled}
-          className="h-9 w-full justify-between px-3 font-normal"
+          className="h-9 w-full justify-between"
         >
           <span className="min-w-0 truncate">{selectedLabel}</span>
           <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[--radix-popover-trigger-width] p-0">
+      <PopoverContent align="start" tone="panel" className="w-[--radix-popover-trigger-width]">
         <Command>
           <CommandInput
-            placeholder={translate(
-              'auto.components.TaskPage.yunxiaoFieldOptionSearch',
-              'Search options'
-            )}
+            placeholder={t('auto.components.TaskPage.yunxiaoFieldOptionSearch', 'Search options')}
           />
           <CommandList>
             <CommandEmpty>
-              {translate('auto.components.TaskPage.yunxiaoFieldOptionEmpty', 'No matches')}
+              {t('auto.components.TaskPage.yunxiaoFieldOptionEmpty', 'No matches')}
             </CommandEmpty>
             <CommandGroup>
               {options.map((option) => (

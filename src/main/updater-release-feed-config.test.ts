@@ -12,8 +12,8 @@ function writePackageJson(contents: unknown): string {
 }
 
 describe('resolveReleaseFeedConfig', () => {
-  it('defaults to the public GitHub release feed', () => {
-    expect(resolveReleaseFeedConfig(undefined, {})).toEqual({
+  it('defaults to the public GitHub release feed', async () => {
+    expect(await resolveReleaseFeedConfig(undefined, {})).toEqual({
       mode: 'github',
       atomUrl: 'https://github.com/stablyai/orca/releases.atom',
       downloadBaseUrl: 'https://github.com/stablyai/orca/releases/download',
@@ -21,21 +21,21 @@ describe('resolveReleaseFeedConfig', () => {
     })
   })
 
-  it('disables release checks from packaged metadata', () => {
+  it('disables release checks from packaged metadata', async () => {
     const packageJsonPath = writePackageJson({
       orca: { releaseFeed: { mode: 'disabled' } }
     })
 
-    expect(resolveReleaseFeedConfig(packageJsonPath, {})).toEqual({ mode: 'disabled' })
+    expect(await resolveReleaseFeedConfig(packageJsonPath, {})).toEqual({ mode: 'disabled' })
   })
 
-  it('lets environment variables override packaged feed metadata', () => {
+  it('lets environment variables override packaged feed metadata', async () => {
     const packageJsonPath = writePackageJson({
       orca: { releaseFeed: { mode: 'disabled' } }
     })
 
     expect(
-      resolveReleaseFeedConfig(packageJsonPath, {
+      await resolveReleaseFeedConfig(packageJsonPath, {
         ORCA_RELEASE_FEED_MODE: 'github',
         ORCA_RELEASE_ATOM_URL: 'https://updates.example.test/releases.atom',
         ORCA_RELEASE_DOWNLOAD_BASE_URL: 'https://updates.example.test/releases/download',

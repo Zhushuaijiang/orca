@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type {
   YunxiaoRequirementContractQuestionOption,
   YunxiaoTodoPoolItem
@@ -28,6 +28,7 @@ export function TaskPageYunxiaoRequirementDecisionDialog({
   ) => void
   onOpenChange: (open: boolean) => void
 }): JSX.Element {
+  const t = useTranslate()
   const question = item?.requirementContract?.blockingQuestions[0] ?? null
   const options = question?.options ?? []
   return (
@@ -35,7 +36,7 @@ export function TaskPageYunxiaoRequirementDecisionDialog({
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            {translate('auto.components.TaskPage.yunxiaoAnswerDecision', 'Answer decision')}
+            {t('auto.components.TaskPage.yunxiaoAnswerDecision', 'Answer decision')}
           </DialogTitle>
           <DialogDescription>{item?.title ?? ''}</DialogDescription>
         </DialogHeader>
@@ -51,10 +52,10 @@ export function TaskPageYunxiaoRequirementDecisionDialog({
               {options.length > 0 ? (
                 options.map((option, index) => (
                   <Button
-                    key={option.id ?? `${question.id}-${index}`}
+                    key={option.id ?? `${question.id}-${option.label}`}
                     type="button"
                     variant={option.recommended ? 'default' : 'outline'}
-                    className="h-auto w-full justify-start whitespace-normal px-3 py-2 text-left"
+                    className="h-auto w-full justify-start whitespace-normal text-left"
                     onClick={() => {
                       if (item) {
                         onAnswer(item, option, index)
@@ -73,7 +74,7 @@ export function TaskPageYunxiaoRequirementDecisionDialog({
                 ))
               ) : (
                 <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                  {translate(
+                  {t(
                     'auto.components.TaskPage.yunxiaoDecisionNoOptions',
                     'No answer options were generated for this blocking question.'
                   )}

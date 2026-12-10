@@ -1,7 +1,7 @@
 import { runProcess } from '@orca/process-host'
 import type { GlobalSettings } from '../../shared/global-settings-types'
 import { applyAuxiliaryReviewModel, resolveAuxiliaryReviewRoute } from './auxiliary-review-route'
-import { existsSync, statSync } from 'node:fs'
+import { access, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import {
   buildReviewAgentSpawnSpec,
@@ -75,15 +75,24 @@ export async function runSkillReview(
   deps: RunSkillReviewDeps
 ): Promise<void> {
   const worktreePath = deps.resolveWorktreePath(request.worktreeId)
-  if (!worktreePath || !existsSync(worktreePath)) {
+  const worktreeExists = worktreePath
+    ? await access(worktreePath).then(
+        () => true,
+        () => false
+      )
+    : false
+  if (!worktreePath || !worktreeExists) {
     return
   }
   let transcriptPath: string | null = null
-  if (request.transcriptPath && existsSync(request.transcriptPath)) {
-    if (statSync(request.transcriptPath).size < MIN_TRANSCRIPT_BYTES) {
-      return
+  if (request.transcriptPath) {
+    const transcriptStat = await stat(request.transcriptPath).catch(() => null)
+    if (transcriptStat) {
+      if (transcriptStat.size < MIN_TRANSCRIPT_BYTES) {
+        return
+      }
+      transcriptPath = request.transcriptPath
     }
-    transcriptPath = request.transcriptPath
   }
 
   const homeDirectory = deps.homeDirectory ?? homedir()

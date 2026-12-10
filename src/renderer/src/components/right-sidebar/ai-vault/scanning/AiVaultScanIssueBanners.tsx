@@ -1,4 +1,3 @@
-import { translate } from '@/i18n/i18n'
 import type React from 'react'
 import type {
   AiVaultListResult,
@@ -64,7 +63,7 @@ export function AiVaultScanIssueBanners({
         >
           {oversizedSessionCount > 0 ? (
             <div className="border-b border-sidebar-border px-3 py-1.5 text-[11px] text-muted-foreground">
-              {translate(
+              {t(
                 'auto.components.right.sidebar.AiVaultPanel.oversizedRecordSessions',
                 '{{count}} sessions had oversized transcript records skipped (kept to the first 10 MiB)',
                 { count: oversizedSessionCount }
@@ -83,7 +82,7 @@ export function AiVaultScanIssueBanners({
           ))}
           {otherNoticesDropped > 0 ? (
             <div className="border-b border-sidebar-border px-3 py-1.5 text-[11px] text-muted-foreground">
-              {translate(
+              {t(
                 'auto.components.right.sidebar.AiVaultPanel.moreNotices',
                 '…and {{count}} more notices',
                 { count: otherNoticesDropped }

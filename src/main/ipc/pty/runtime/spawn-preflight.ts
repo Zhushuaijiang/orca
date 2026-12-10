@@ -1,4 +1,7 @@
-import { buildFolderWorkspacePtyEnv } from '../host-env/dfhis-workspace-env'
+import {
+  buildFolderWorkspacePtyEnv,
+  resolveDfHisFolderWorkspaceStartupCwd
+} from '../host-env/dfhis-workspace-env'
 import { withClaudeProfileTerminalEnv } from '../../../claude-accounts/profiles/routing/claude-profile-installed-router'
 import type { PtySpawnResult } from '../../../providers/pty/spawn-result'
 import { LocalPtyProvider } from '../../../providers/local-pty/local-pty-provider'
@@ -91,7 +94,12 @@ export async function prepareRuntimePtySpawn(
       ? { wslStartHold: { wslBackgroundStart: true, sessionId: ctx.sessionId } }
       : {})
   })
-  ctx.cwd = target.cwd
+  ctx.cwd = await resolveDfHisFolderWorkspaceStartupCwd(
+    ctx.deps.store,
+    args.worktreeId,
+    args.cwd,
+    target.cwd
+  )
   ctx.requestedCwd = target.requestedCwd
   ctx.prevalidatedCwd = target.prevalidatedCwd
   ctx.startupCwdFallback = target.startupCwdFallback
@@ -129,7 +137,7 @@ export async function prepareRuntimePtySpawn(
     }
   }
   ctx.env = ctx.claudeAuth ? { ...args.env, ...ctx.claudeAuth.envPatch } : args.env
-  ctx.env = buildFolderWorkspacePtyEnv(ctx.deps.store, args.worktreeId, ctx.cwd, ctx.env)
+  ctx.env = await buildFolderWorkspacePtyEnv(ctx.deps.store, args.worktreeId, ctx.cwd, ctx.env)
   ctx.requestedAgentTeamsPath = ctx.env?.ORCA_AGENT_TEAMS_TEAM_ID
     ? ctx.env[resolvePathEnvKey(ctx.env, process.platform)]
     : undefined

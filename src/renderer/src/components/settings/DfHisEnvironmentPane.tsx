@@ -35,6 +35,7 @@ import {
 } from './DfHisWorkflowGateDialog'
 import { cn } from '@/lib/class-names'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 type LoadState = 'idle' | 'checking' | 'installing'
 type DfHisEnvironmentApi = typeof window.api.dfhisEnvironment
@@ -42,7 +43,7 @@ type DfHisEnvironmentApi = typeof window.api.dfhisEnvironment
 const DFHIS_PREREQUISITE_COUNT = 12 + Object.keys(AGENT_SKILL_HOME_DIRECTORIES).length
 
 function getDfHisEnvironmentApi(): DfHisEnvironmentApi {
-  const api = (window.api as { dfhisEnvironment?: DfHisEnvironmentApi }).dfhisEnvironment
+  const api: DfHisEnvironmentApi | undefined = window.api.dfhisEnvironment
   if (!api) {
     throw new Error(
       'DFHIS setup bridge is unavailable. Restart Orca to load the updated preload API.'
@@ -52,6 +53,7 @@ function getDfHisEnvironmentApi(): DfHisEnvironmentApi {
 }
 
 export function DfHisEnvironmentPane(): JSX.Element {
+  const t = useTranslate()
   const [checkResult, setCheckResult] = useState<DfHisEnvironmentCheckResult | null>(null)
   const [configSnapshot, setConfigSnapshot] = useState<DfHisEnvironmentConfigSnapshot | null>(null)
   const [configForm, setConfigForm] = useState<DfHisEnvironmentConfigFormState>(() =>
@@ -150,9 +152,8 @@ export function DfHisEnvironmentPane(): JSX.Element {
               'DFHIS setup check failed.'
             )
       )
-    } finally {
-      setLoadState('idle')
     }
+    setLoadState('idle')
   }, [hydrateConfigForm])
 
   const install = useCallback(async () => {
@@ -193,9 +194,8 @@ export function DfHisEnvironmentPane(): JSX.Element {
               'DFHIS setup repair failed.'
             )
       )
-    } finally {
-      setLoadState('idle')
     }
+    setLoadState('idle')
   }, [configForm, pathsForm, aiForm, smtpForm, workflowForm, hydrateConfigForm])
 
   const copyCommand = useCallback(async (command: string) => {
@@ -214,30 +214,27 @@ export function DfHisEnvironmentPane(): JSX.Element {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-medium text-foreground">
-            {translate(
+            {t(
               'auto.components.settings.DfHisEnvironmentPane.summary',
               '{{value0}} of {{value1}} prerequisites ready',
               { value0: readyCount, value1: totalCount }
             )}
           </p>
           <p className="max-w-2xl text-xs leading-5 text-muted-foreground">
-            {translate(
+            {t(
               'auto.components.settings.DfHisEnvironmentPane.description',
-              'Run a local readiness check before teammates use GitLab, Yunxiao, HIS, local code, and DFHIS workflow packs in Orca.'
+              'Run a local readiness check before teammates use GitLab, Yunxiao, HIS, local code, and DFHIS requirement workflows in Orca.'
             )}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={check} disabled={isBusy}>
             {loadState === 'checking' ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-            {translate('auto.components.settings.DfHisEnvironmentPane.checkAll', 'Check all')}
+            {t('auto.components.settings.DfHisEnvironmentPane.checkAll', 'Check all')}
           </Button>
           <Button type="button" size="sm" onClick={install} disabled={isBusy}>
             {loadState === 'installing' ? <Loader2 className="animate-spin" /> : <Wrench />}
-            {translate(
-              'auto.components.settings.DfHisEnvironmentPane.installRepair',
-              'Save & install'
-            )}
+            {t('auto.components.settings.DfHisEnvironmentPane.installRepair', 'Install / repair')}
           </Button>
         </div>
       </div>
@@ -296,7 +293,7 @@ export function DfHisEnvironmentPane(): JSX.Element {
         ) : (
           <div className="flex items-center gap-2 text-sm">
             <Loader2 className="size-4 animate-spin" />
-            {translate(
+            {t(
               'auto.components.settings.DfHisEnvironmentPane.loading',
               'Checking prerequisites...'
             )}

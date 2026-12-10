@@ -30,6 +30,7 @@ function makeAutomation(agentId: TuiAgent): Automation {
     executionTargetId: 'local',
     schedulerOwner: 'local_host_service',
     workspaceMode: 'existing',
+    workspaceId: null,
     baseBranch: null,
     reuseSession: false,
     timezone: 'UTC',
@@ -49,7 +50,7 @@ function makeAutomation(agentId: TuiAgent): Automation {
       repoId: 'repo-1',
       path: '/repo'
     }
-  } as Automation
+  }
 }
 
 const TARGET = { ok: true as const, cwd: '/repo', repo: LOCAL_REPO }
@@ -73,7 +74,7 @@ describe('resolveAutomationRunAgent', () => {
   // Why: the wrapper has no Windows launcher, but an SSH host runs its own platform,
   // so the client's win32 must not downgrade a run that happens elsewhere.
   it('does not downgrade a run owned by another host', () => {
-    const sshRepo = { ...LOCAL_REPO, executionHostId: 'ssh:server' } as Repo
+    const sshRepo: Repo = { ...LOCAL_REPO, executionHostId: 'ssh:server' }
     expect(
       resolveAutomationRunAgent(
         'claude-agent-teams',
@@ -120,17 +121,21 @@ async function dispatchThroughLauncher(agentId: TuiAgent): Promise<Automation | 
     dispatchedAt: null,
     createdAt: 1
   }
-  const runs = {
+  const runsStub = {
     updateRun: async (args: { runId: string; status: AutomationRun['status'] }) => {
       run = { ...run, status: args.status }
       return run
     }
-  } as unknown as AutomationRunWriter
-  const store = {
+  }
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: requestAutomationDispatch only calls runs.updateRun on this dispatch path
+  const runs = runsStub as unknown as AutomationRunWriter
+  const storeStub = {
     listAutomationRuns: () => [run],
     listAutomations: () => [automation],
     flushPendingOrThrowAsync: async () => {}
-  } as unknown as Store
+  }
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: requestAutomationDispatch only calls listAutomationRuns, listAutomations, and flushPendingOrThrowAsync on store
+  const store = storeStub as unknown as Store
   let payload: Automation | null = null
   const target = { ok: true as const, cwd: '/repo', repo: LOCAL_REPO }
   await requestAutomationDispatch(

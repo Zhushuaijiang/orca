@@ -20,7 +20,7 @@ export function createYunxiaoReviewHandoffReturn(args: {
       ]
     : undefined
   const originalSessionId = args.implementerPaneKey
-    ? originalState.agentStatusByPaneKey[args.implementerPaneKey]?.providerSession?.id
+    ? originalState.agentStatusByPaneKey.get(args.implementerPaneKey)?.providerSession?.id
     : undefined
   let settled = false
   let lastAssistantMessage: string | null = null
@@ -40,7 +40,7 @@ export function createYunxiaoReviewHandoffReturn(args: {
       ? state.terminalLayoutsByTabId[originalPane.tabId]?.ptyIdsByLeafId?.[originalPane.leafId]
       : undefined
     const currentSessionId = args.implementerPaneKey
-      ? state.agentStatusByPaneKey[args.implementerPaneKey]?.providerSession?.id
+      ? state.agentStatusByPaneKey.get(args.implementerPaneKey)?.providerSession?.id
       : undefined
     if (
       !originalPane ||
@@ -116,7 +116,7 @@ ${review}`
         return
       }
       const checkStatus = (): void => {
-        const entry = useAppStore.getState().agentStatusByPaneKey[paneKey]
+        const entry = useAppStore.getState().agentStatusByPaneKey.get(paneKey)
         if (
           !entry ||
           entry.updatedAt < startedAfter ||

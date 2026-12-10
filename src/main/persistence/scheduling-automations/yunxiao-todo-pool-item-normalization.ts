@@ -1,9 +1,6 @@
+import type { AutomationFailureKind } from '../../../shared/automation-recovery-policy'
 import { getYunxiaoRequirementCompletionGate } from '../../../shared/yunxiao-requirement-review-policy'
-import type {
-  YunxiaoTodoPoolItem,
-  YunxiaoTodoPoolStatus,
-  YunxiaoWorkItemCategory
-} from '../../../shared/yunxiao-types'
+import type { YunxiaoTodoPoolItem, YunxiaoTodoPoolStatus } from '../../../shared/yunxiao-types'
 import {
   normalizeOptionalNonEmptyString,
   normalizeYunxiaoTodoPoolAttempts,
@@ -83,13 +80,25 @@ export function inferYunxiaoTodoPoolCompletedStatus(
     ? 'needs-clarification'
     : 'done'
 }
+function normalizeAutomationFailureKind(value: unknown): AutomationFailureKind | null {
+  return value === 'transient_infrastructure' ||
+    value === 'host_unavailable' ||
+    value === 'authorization' ||
+    value === 'configuration' ||
+    value === 'verification' ||
+    value === 'needs_decision' ||
+    value === 'unknown'
+    ? value
+    : null
+}
+
 function normalizeYunxiaoTodoPoolPerson(
   value: unknown
 ): YunxiaoTodoPoolItem['assignee'] | NonNullable<YunxiaoTodoPoolItem['assignee']> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<NonNullable<YunxiaoTodoPoolItem['assignee']>>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   if (typeof candidate.name !== 'string' || !candidate.name.trim()) {
     return null
   }
@@ -112,7 +121,7 @@ function normalizeYunxiaoTodoPoolSprint(value: unknown): YunxiaoTodoPoolItem['sp
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<NonNullable<YunxiaoTodoPoolItem['sprint']>>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   const id = typeof candidate.id === 'string' ? candidate.id.trim() : ''
   const name = typeof candidate.name === 'string' ? candidate.name.trim() : ''
   return id || name ? { id: id || name, name: name || id } : null
@@ -125,7 +134,7 @@ export function normalizeYunxiaoTodoPoolItem(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoTodoPoolItem>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   if (typeof candidate.id !== 'string' || !candidate.id.trim()) {
     return null
   }
@@ -140,9 +149,10 @@ export function normalizeYunxiaoTodoPoolItem(
         ? candidate.serialNumber.trim()
         : null,
     title: candidate.title.trim(),
-    category: (typeof candidate.category === 'string' && candidate.category.trim()
-      ? candidate.category.trim()
-      : 'Req') as YunxiaoWorkItemCategory | string,
+    category:
+      typeof candidate.category === 'string' && candidate.category.trim()
+        ? candidate.category.trim()
+        : 'Req',
     typeName:
       typeof candidate.typeName === 'string' && candidate.typeName.trim()
         ? candidate.typeName.trim()
@@ -180,7 +190,7 @@ export function normalizeYunxiaoTodoPoolItem(
     retryNotBefore: Number.isFinite(candidate.retryNotBefore)
       ? Number(candidate.retryNotBefore)
       : null,
-    lastFailureKind: candidate.lastFailureKind ?? null,
+    lastFailureKind: normalizeAutomationFailureKind(candidate.lastFailureKind),
     claimedAt: normalizeYunxiaoTodoPoolClaimTime(candidate.claimedAt),
     claimedByAutomationId: normalizeOptionalNonEmptyString(candidate.claimedByAutomationId),
     claimedByRunId: normalizeOptionalNonEmptyString(candidate.claimedByRunId),

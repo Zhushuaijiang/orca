@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { toast } from 'sonner'
 
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type {
   YunxiaoRequirementContractQuestionOption,
   YunxiaoRequirementContractSnapshot,
@@ -16,6 +16,7 @@ export function useYunxiaoRequirementDecisionAnswer(args: {
   option: YunxiaoRequirementContractQuestionOption,
   optionIndex: number
 ) => Promise<void> {
+  const t = useTranslate()
   return async (item, option, optionIndex): Promise<void> => {
     const contract = item.requirementContract
     const question = contract?.blockingQuestions[0]
@@ -32,11 +33,11 @@ export function useYunxiaoRequirementDecisionAnswer(args: {
       owner: remainingQuestions.length === 0 ? 'development' : contract.owner,
       nextAction:
         remainingQuestions.length === 0
-          ? translate(
+          ? t(
               'auto.components.TaskPage.yunxiaoContractRunNext',
               'Run the Yunxiao todo pool automation.'
             )
-          : translate('auto.components.TaskPage.yunxiaoContractAnswerNext', 'Answer {{value0}}.', {
+          : t('auto.components.TaskPage.yunxiaoContractAnswerNext', 'Answer {{value0}}.', {
               value0: remainingQuestions[0].id
             }),
       updatedAt: Date.now(),
@@ -49,7 +50,7 @@ export function useYunxiaoRequirementDecisionAnswer(args: {
           source: question.id,
           impact: option.impact,
           decidedAt: Date.now(),
-          answeredBy: translate('auto.components.TaskPage.yunxiaoContractLocalUser', 'Local user'),
+          answeredBy: t('auto.components.TaskPage.yunxiaoContractLocalUser', 'Local user'),
           answerSourceType: 'orca_ui',
           yunxiaoCommentId: null,
           selectedOptionId

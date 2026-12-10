@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useState, type JSX } from 'react'
 import { toast } from 'sonner'
+import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -21,6 +22,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { YunxiaoTodoPoolStatus, YunxiaoWorkItem } from '../../../shared/types'
 import { RequirementDeepeningDialog } from './requirement-deepening-dialog'
 
@@ -100,6 +102,7 @@ export function TaskPageYunxiaoWorkItemActions({
   todoPoolStatus = null,
   onStartWorkspace
 }: TaskPageYunxiaoWorkItemActionsProps): JSX.Element {
+  const t = useTranslate()
   const statusActions = todoPoolStatusActions(todoPoolStatus)
   const [loadingDeepening, setLoadingDeepening] = useState(false)
   const [deepenOpen, setDeepenOpen] = useState(false)
@@ -112,19 +115,18 @@ export function TaskPageYunxiaoWorkItemActions({
       const detail = await window.api.yunxiao.getWorkItemDetail({ workItemIdOrUrl: workItemRef })
       if (!detail.ok) {
         toast.error(detail.error)
-        return
+      } else if (!detail.description.trim()) {
+        toast.error(
+          t('requirementDeepening.noDescription', 'This work item has no description to deepen.')
+        )
+      } else {
+        setDeepenTarget({ title: detail.subject || item.title, body: detail.description })
+        setDeepenOpen(true)
       }
-      if (!detail.description.trim()) {
-        toast.error(translate('requirementDeepening.noDescription', '该工作项没有可深化的描述。'))
-        return
-      }
-      setDeepenTarget({ title: detail.subject || item.title, body: detail.description })
-      setDeepenOpen(true)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      setLoadingDeepening(false)
     }
+    setLoadingDeepening(false)
   }
 
   const writeBackDeepening = async (description: string): Promise<void> => {
@@ -135,7 +137,7 @@ export function TaskPageYunxiaoWorkItemActions({
     if (!result.ok) {
       throw new Error(result.error)
     }
-    toast.success(translate('requirementDeepening.writeBackDone', '已写回云效描述'))
+    toast.success(t('requirementDeepening.writeBackDone', 'Yunxiao description updated'))
   }
 
   return (
@@ -147,7 +149,7 @@ export function TaskPageYunxiaoWorkItemActions({
             size="icon-xs"
             data-contextual-tour-target="tasks-start-workspace"
             onClick={() => onStartWorkspace(item)}
-            aria-label={translate(
+            aria-label={t(
               'auto.components.TaskPage.yunxiaoStartWorkspaceFrom',
               'Start workspace from {{value0}}',
               { value0: item.serialNumber ?? item.title }
@@ -157,7 +159,7 @@ export function TaskPageYunxiaoWorkItemActions({
           </Button>
         </TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={6}>
-          {translate('auto.components.TaskPage.9497f2787c', 'Start workspace')}
+          {t('auto.components.TaskPage.9497f2787c', 'Start workspace')}
         </TooltipContent>
       </Tooltip>
       {onAddToTodoPool ? (
@@ -166,18 +168,14 @@ export function TaskPageYunxiaoWorkItemActions({
             <Button
               variant={inTodoPool ? 'outline' : 'ghost'}
               size="icon-xs"
-              className={inTodoPool ? 'bg-background/70' : undefined}
               onClick={() => onAddToTodoPool(item)}
-              aria-label={translate(
-                'auto.components.TaskPage.yunxiaoAddToTodoPool',
-                'Add to todo pool'
-              )}
+              aria-label={t('auto.components.TaskPage.yunxiaoAddToTodoPool', 'Add to todo pool')}
             >
               <ListPlus className="size-3.5" />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom" sideOffset={6}>
-            {translate('auto.components.TaskPage.yunxiaoAddToTodoPool', 'Add to todo pool')}
+            {t('auto.components.TaskPage.yunxiaoAddToTodoPool', 'Add to todo pool')}
           </TooltipContent>
         </Tooltip>
       ) : null}
@@ -185,12 +183,12 @@ export function TaskPageYunxiaoWorkItemActions({
         variant="ghost"
         size="icon-xs"
         disabled={!item.url}
-        onClick={() => {
+        onClick={(event) => {
           if (item.url) {
-            void window.api.shell.openUrl(item.url)
+            openAppHttpLink(item.url, { event })
           }
         }}
-        aria-label={translate('auto.components.TaskPage.yunxiaoOpen', 'Open in Yunxiao')}
+        aria-label={t('auto.components.TaskPage.yunxiaoOpen', 'Open in Yunxiao')}
       >
         <ExternalLink className="size-3.5" />
       </Button>
@@ -199,7 +197,7 @@ export function TaskPageYunxiaoWorkItemActions({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={translate('auto.components.TaskPage.f6a4d3f9bc', 'More actions')}
+            aria-label={t('auto.components.TaskPage.f6a4d3f9bc', 'More actions')}
           >
             {archiving ? (
               <LoaderCircle className="size-3.5 animate-spin" />
@@ -218,16 +216,16 @@ export function TaskPageYunxiaoWorkItemActions({
             ) : (
               <Sparkles className="size-3.5" />
             )}
-            {translate('requirementDeepening.menuItem', '深化需求')}
+            {t('requirementDeepening.menuItem', 'Deepen requirement')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onArchive(item)} disabled={archiving}>
             <Archive className="size-3.5" />
-            {translate('auto.components.TaskPage.yunxiaoArchive', 'Archive requirement')}
+            {t('auto.components.TaskPage.yunxiaoArchive', 'Archive requirement')}
           </DropdownMenuItem>
           {onAnswerRequirementQuestion ? (
             <DropdownMenuItem onSelect={() => onAnswerRequirementQuestion(item)}>
               <MessageSquareText className="size-3.5" />
-              {translate('auto.components.TaskPage.yunxiaoAnswerDecision', 'Answer decision')}
+              {t('auto.components.TaskPage.yunxiaoAnswerDecision', 'Answer decision')}
             </DropdownMenuItem>
           ) : null}
           {onSetTodoPoolStatus && statusActions.length > 0 ? (
@@ -244,10 +242,7 @@ export function TaskPageYunxiaoWorkItemActions({
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => onRemoveFromTodoPool(item)}>
-                {translate(
-                  'auto.components.TaskPage.yunxiaoRemoveFromTodoPool',
-                  'Remove from pool'
-                )}
+                {t('auto.components.TaskPage.yunxiaoRemoveFromTodoPool', 'Remove from pool')}
               </DropdownMenuItem>
             </>
           ) : null}
@@ -259,10 +254,10 @@ export function TaskPageYunxiaoWorkItemActions({
         title={deepenTarget?.title ?? item.title}
         body={deepenTarget?.body ?? ''}
         workItem={item}
-        acceptLabel={translate('requirementDeepening.writeBack', '写回云效')}
-        notice={translate(
+        acceptLabel={t('requirementDeepening.writeBack', 'Write to Yunxiao')}
+        notice={t(
           'requirementDeepening.writeBackNotice',
-          '采用后会覆盖云效工作项的描述；深化前的原文会保留在描述末尾。'
+          'Adopting overwrites the Yunxiao work item description; the pre-deepening text stays at the end of it.'
         )}
         onAccept={writeBackDeepening}
       />

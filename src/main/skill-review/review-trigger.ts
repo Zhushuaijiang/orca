@@ -1,5 +1,4 @@
 import type { AgentHookEventPayload } from '../../shared/agent-hook-listener/listener-event'
-import type { TuiAgent } from '../../shared/types'
 import type { SkillReviewRequest } from './review-queue'
 
 // Why: Orca 的 managed hooks 没给 claude/codex/kimi 装 SessionEnd（只有
@@ -65,7 +64,7 @@ export function createSkillReviewTrigger(
       }
       deps.enqueue({
         worktreeId,
-        agent: agent as TuiAgent,
+        agent,
         paneKey: payload.paneKey,
         transcriptPath: payload.providerSession?.transcriptPath,
         providerSessionId: payload.providerSession?.id,

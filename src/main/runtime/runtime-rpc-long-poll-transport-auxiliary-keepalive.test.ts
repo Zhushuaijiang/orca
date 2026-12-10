@@ -23,6 +23,7 @@ describe('OrcaRuntimeRpcServer auxiliary keepalives', () => {
       })
       const dispatch = server['dispatcher']
       vi.spyOn(dispatch, 'dispatch').mockImplementation(async (request) => {
+        // ast-grep-ignore: test-no-real-time-wait -- holds mock dispatch open across real keepaliveIntervalMs ticks
         await sleep(120)
         return {
           id: request.id,

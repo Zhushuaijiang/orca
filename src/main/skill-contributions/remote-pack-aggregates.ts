@@ -3,10 +3,6 @@ import { cancelUnreadResponseBody } from '../lib/unread-response-body'
 
 const FETCH_TIMEOUT_MS = 30_000
 
-type RemoteSkillPackManifest = {
-  files?: { path?: unknown; sha256?: unknown }[]
-}
-
 /** Per-skill content digests of the official pack the team server distributes. */
 export async function fetchRemoteOfficialAggregates(
   skillPackUrl: string
@@ -19,11 +15,22 @@ export async function fetchRemoteOfficialAggregates(
       await cancelUnreadResponseBody(response)
       return aggregates
     }
-    const manifest = (await response.json()) as RemoteSkillPackManifest
+    const manifest: unknown = await response.json()
+    const manifestFiles =
+      manifest &&
+      typeof manifest === 'object' &&
+      'files' in manifest &&
+      Array.isArray(manifest.files)
+        ? manifest.files
+        : []
     const bySkill = new Map<string, { path: string; sha256: string }[]>()
-    for (const file of manifest.files ?? []) {
-      const fullPath = typeof file.path === 'string' ? file.path : ''
-      const sha256 = typeof file.sha256 === 'string' ? file.sha256 : ''
+    for (const file of manifestFiles) {
+      if (!file || typeof file !== 'object') {
+        continue
+      }
+      const record: Record<string, unknown> = Object.fromEntries(Object.entries(file))
+      const fullPath = typeof record.path === 'string' ? record.path : ''
+      const sha256 = typeof record.sha256 === 'string' ? record.sha256 : ''
       const separator = fullPath.indexOf('/')
       if (separator <= 0 || !/^[0-9a-f]{64}$/.test(sha256)) {
         continue

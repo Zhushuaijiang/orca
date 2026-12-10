@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process'
+import { runProcess } from '@orca/process-host'
 import type { DfHisEnvironmentPrerequisiteResult } from '../../shared/dfhis-environment-types'
 
 export type DfHisCliTool = 'git' | 'python' | 'glab'
@@ -31,57 +31,60 @@ const CLI_TOOL_LABELS: Record<DfHisCliTool, string> = {
   glab: 'GitLab CLI'
 }
 
-export function runDfHisCommand(
+export async function runDfHisCommand(
   command: string,
   args: readonly string[],
   timeoutMs = 8000
 ): Promise<DfHisCommandResult> {
-  return new Promise((resolve) => {
-    execFile(command, [...args], { timeout: timeoutMs }, (error, stdout, stderr) => {
-      resolve({
-        ok: !error,
-        stdout: String(stdout),
-        stderr: String(stderr),
-        errorMessage: error instanceof Error ? error.message : undefined
-      })
-    })
-  })
+  try {
+    const result = await runProcess({ program: command, args: [...args], timeoutMs })
+    return {
+      ok: result.code === 0 && !result.timedOut,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      errorMessage: result.timedOut
+        ? 'Command timed out'
+        : result.code === 0
+          ? undefined
+          : `Exited with code ${result.code ?? 'unknown'}`
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      stdout: '',
+      stderr: '',
+      errorMessage: error instanceof Error ? error.message : String(error)
+    }
+  }
 }
 
-export function runDfHisCommandWithInput(
+export async function runDfHisCommandWithInput(
   command: string,
   args: readonly string[],
   input: string,
   timeoutMs = 15_000
 ): Promise<DfHisCommandResult> {
-  return new Promise((resolve) => {
-    const child = spawn(command, [...args], { stdio: ['pipe', 'pipe', 'pipe'] })
-    let stdout = ''
-    let stderr = ''
-    const timer = setTimeout(() => {
-      child.kill('SIGTERM')
-    }, timeoutMs)
-    child.stdout.on('data', (chunk) => {
-      stdout += String(chunk)
+  try {
+    const result = await runProcess({
+      program: command,
+      args: [...args],
+      input: `${input}\n`,
+      timeoutMs
     })
-    child.stderr.on('data', (chunk) => {
-      stderr += String(chunk)
-    })
-    child.on('error', (error) => {
-      clearTimeout(timer)
-      resolve({ ok: false, stdout, stderr, errorMessage: error.message })
-    })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      resolve({
-        ok: code === 0,
-        stdout,
-        stderr,
-        errorMessage: code === null ? 'Command timed out' : undefined
-      })
-    })
-    child.stdin.end(`${input}\n`)
-  })
+    return {
+      ok: result.code === 0 && !result.timedOut,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      errorMessage: result.timedOut ? 'Command timed out' : undefined
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      stdout: '',
+      stderr: '',
+      errorMessage: error instanceof Error ? error.message : String(error)
+    }
+  }
 }
 
 export function getDfHisCliInstallCommand(

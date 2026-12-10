@@ -11,7 +11,7 @@ import {
   DialogTitle,
   DialogTrigger
 } from '../ui/dialog'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 export type DfHisAiConfigState = {
   relayExecModel: string
@@ -44,6 +44,7 @@ export function DfHisAiConfigDialog({
   disabled,
   onSave
 }: DfHisAiConfigDialogProps): JSX.Element {
+  const t = useTranslate()
   const [open, setOpen] = useState(false)
   const [local, setLocal] = useState<DfHisAiConfigState>(value)
 
@@ -64,16 +65,16 @@ export function DfHisAiConfigDialog({
       <DialogTrigger asChild>
         <Button type="button" variant="outline" size="sm" disabled={disabled}>
           <Cpu className="size-4" />
-          {translate('auto.components.settings.DfHisAiConfigDialog.button', 'AI model settings')}
+          {t('auto.components.settings.DfHisAiConfigDialog.button', 'AI model settings')}
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[520px]">
         <DialogHeader>
           <DialogTitle>
-            {translate('auto.components.settings.DfHisAiConfigDialog.title', 'AI model settings')}
+            {t('auto.components.settings.DfHisAiConfigDialog.title', 'AI model settings')}
           </DialogTitle>
           <DialogDescription>
-            {translate(
+            {t(
               'auto.components.settings.DfHisAiConfigDialog.description',
               'Model aliases and API keys for relay exec, vision, and DFHIS skill pack distribution.'
             )}
@@ -83,7 +84,7 @@ export function DfHisAiConfigDialog({
         <div className="grid gap-3 py-2">
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisAiConfigDialog.relayModel',
                 'Relay exec model (kimi alias)'
               )}
@@ -97,7 +98,7 @@ export function DfHisAiConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisAiConfigDialog.relayApiKey',
                 'Relay exec model API key (optional)'
               )}
@@ -108,7 +109,7 @@ export function DfHisAiConfigDialog({
               onChange={(e) => setLocal((s) => ({ ...s, relayExecApiKey: e.target.value }))}
               placeholder={
                 hasRelayApiKey
-                  ? translate(
+                  ? t(
                       'auto.components.settings.DfHisAiConfigDialog.relayKeyKeepHint',
                       '•••••• (leave empty to keep current)'
                     )
@@ -119,7 +120,7 @@ export function DfHisAiConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisAiConfigDialog.visionApiKey',
                 'Vision API key (optional)'
               )}
@@ -130,7 +131,7 @@ export function DfHisAiConfigDialog({
               onChange={(e) => setLocal((s) => ({ ...s, visionApiKey: e.target.value }))}
               placeholder={
                 hasVisionApiKey
-                  ? translate(
+                  ? t(
                       'auto.components.settings.DfHisAiConfigDialog.visionKeyKeepHint',
                       '•••••• (leave empty to keep current)'
                     )
@@ -141,7 +142,7 @@ export function DfHisAiConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisAiConfigDialog.skillPackUrl',
                 'DFHIS skill pack URL'
               )}
@@ -157,10 +158,10 @@ export function DfHisAiConfigDialog({
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-            {translate('auto.components.settings.DfHisAiConfigDialog.cancel', 'Cancel')}
+            {t('auto.components.settings.DfHisAiConfigDialog.cancel', 'Cancel')}
           </Button>
           <Button type="button" onClick={handleSave}>
-            {translate('auto.components.settings.DfHisAiConfigDialog.save', 'Save')}
+            {t('auto.components.settings.DfHisAiConfigDialog.save', 'Save')}
           </Button>
         </DialogFooter>
       </DialogContent>

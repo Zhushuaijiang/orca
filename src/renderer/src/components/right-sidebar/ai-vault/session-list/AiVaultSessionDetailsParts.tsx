@@ -45,7 +45,7 @@ export function conversationRoleLabel(
       return t('auto.components.right.sidebar.AiVaultSessionDetails.toolRole', 'Tool')
     case 'system':
       return t('auto.components.right.sidebar.AiVaultSessionDetails.systemRole', 'System')
-    default:
+    case 'unknown':
       return t('auto.components.right.sidebar.AiVaultSessionDetails.sessionRole', 'Session')
   }
 }

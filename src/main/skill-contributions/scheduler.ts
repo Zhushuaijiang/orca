@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs'
-import { getDfHisEnvironmentConfigPath } from '../dfhis-environment/config'
+import { hasDfHisEnvironmentConfig } from '../dfhis-environment/config'
 import { startSkillContributionChannel } from './channel-listener'
 import { runSkillContributionUpload } from './uploader'
 
@@ -15,7 +14,7 @@ async function runOnce(): Promise<void> {
     return
   }
   // Why: no DFHIS config file means the machine never opted into DFHIS; stay silent.
-  if (!existsSync(getDfHisEnvironmentConfigPath())) {
+  if (!(await hasDfHisEnvironmentConfig())) {
     return
   }
   running = true
@@ -32,10 +31,13 @@ export function startSkillContributionScheduler(): void {
   }
   started = true
   startSkillContributionChannel()
-  const firstRun = setTimeout(() => {
-    void runOnce()
-    const interval = setInterval(() => void runOnce(), RUN_INTERVAL_MS)
-    interval.unref()
-  }, FIRST_RUN_DELAY_MS)
-  firstRun.unref()
+  const schedule = (delayMs: number): void => {
+    const timer = setTimeout(() => {
+      void runOnce().finally(() => {
+        schedule(RUN_INTERVAL_MS)
+      })
+    }, delayMs)
+    timer.unref()
+  }
+  schedule(FIRST_RUN_DELAY_MS)
 }

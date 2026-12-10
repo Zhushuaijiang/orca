@@ -27,13 +27,11 @@ export function normalizeLoadedRunYunxiaoOutcomes(run: AutomationRun): {
       extractYunxiaoRequirementGateOutcomesFromSnapshot(run.outputSnapshot ?? null)
     )
   const yunxiaoRequirementOutcome = yunxiaoRequirementOutcomes?.[0] ?? null
+  const existingOutcomes = run.yunxiaoRequirementOutcomes ?? null
+  const existingOutcome = run.yunxiaoRequirementOutcome ?? null
   const changed =
-    !Object.hasOwn(run, 'yunxiaoRequirementOutcomes') ||
-    !Object.hasOwn(run, 'yunxiaoRequirementOutcome') ||
-    JSON.stringify(run.yunxiaoRequirementOutcomes ?? null) !==
-      JSON.stringify(yunxiaoRequirementOutcomes) ||
-    JSON.stringify(run.yunxiaoRequirementOutcome ?? null) !==
-      JSON.stringify(yunxiaoRequirementOutcome)
+    JSON.stringify(existingOutcomes) !== JSON.stringify(yunxiaoRequirementOutcomes) ||
+    JSON.stringify(existingOutcome) !== JSON.stringify(yunxiaoRequirementOutcome)
   return { changed, yunxiaoRequirementOutcomes, yunxiaoRequirementOutcome }
 }
 

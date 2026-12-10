@@ -1,4 +1,4 @@
-import { useCallback, useContext, useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useOsFileDropOwner } from '@/lib/files/drop/use-os-file-drop-owner'
@@ -118,14 +118,11 @@ export function PluginDeclarativeTree({
       }
     }
   })
-  const attachRoot = useCallback(
-    (element: HTMLDivElement | null): void => {
-      // Without an onFilesDrop handler, the tree must not claim drops that belong to another owner.
-      attachDropRoot(dropCallback ? element : null)
-      trackMenuGesture?.(element)
-    },
-    [attachDropRoot, dropCallback, trackMenuGesture]
-  )
+  const attachRoot = (element: HTMLDivElement | null): void => {
+    // Without an onFilesDrop handler, the tree must not claim drops that belong to another owner.
+    attachDropRoot(dropCallback ? element : null)
+    trackMenuGesture?.(element)
+  }
 
   const focus = (row: ItemRow | undefined): void => {
     if (row) {

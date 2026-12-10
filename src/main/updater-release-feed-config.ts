@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 export type GithubReleaseFeedConfig = {
   mode: 'github'
@@ -30,17 +31,31 @@ type PackagedReleaseFeedConfig = {
   latestDownloadUrl?: unknown
 }
 
-function readPackagedReleaseFeedConfig(
+async function readPackagedReleaseFeedConfig(
   packageJsonPath: string | undefined
-): PackagedReleaseFeedConfig {
+): Promise<PackagedReleaseFeedConfig> {
   if (!packageJsonPath) {
     return {}
   }
   try {
-    const parsed = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as {
-      orca?: { releaseFeed?: PackagedReleaseFeedConfig }
+    const parsed: unknown = JSON.parse(await readFile(packageJsonPath, 'utf8'))
+    if (!parsed || typeof parsed !== 'object') {
+      return {}
     }
-    return parsed.orca?.releaseFeed ?? {}
+    const orca = 'orca' in parsed ? parsed.orca : undefined
+    if (!orca || typeof orca !== 'object' || !('releaseFeed' in orca)) {
+      return {}
+    }
+    const feed = orca.releaseFeed
+    if (!feed || typeof feed !== 'object') {
+      return {}
+    }
+    return {
+      mode: 'mode' in feed ? feed.mode : undefined,
+      atomUrl: 'atomUrl' in feed ? feed.atomUrl : undefined,
+      downloadBaseUrl: 'downloadBaseUrl' in feed ? feed.downloadBaseUrl : undefined,
+      latestDownloadUrl: 'latestDownloadUrl' in feed ? feed.latestDownloadUrl : undefined
+    }
   } catch {
     return {}
   }
@@ -50,11 +65,10 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
-export function resolveReleaseFeedConfig(
-  packageJsonPath?: string,
-  env: NodeJS.ProcessEnv = process.env
+export function resolveReleaseFeedConfigFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  packaged: PackagedReleaseFeedConfig = {}
 ): ReleaseFeedConfig {
-  const packaged = readPackagedReleaseFeedConfig(packageJsonPath)
   const mode = optionalString(env.ORCA_RELEASE_FEED_MODE) ?? optionalString(packaged.mode)
   if (mode === 'disabled') {
     return { mode: 'disabled' }
@@ -75,4 +89,25 @@ export function resolveReleaseFeedConfig(
       optionalString(packaged.latestDownloadUrl) ??
       DEFAULT_GITHUB_FEED.latestDownloadUrl
   }
+}
+
+export async function resolveReleaseFeedConfig(
+  packageJsonPath?: string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<ReleaseFeedConfig> {
+  const packaged = await readPackagedReleaseFeedConfig(packageJsonPath)
+  return resolveReleaseFeedConfigFromEnv(env, packaged)
+}
+
+export async function resolveAppReleaseFeedConfig(
+  getAppPath: () => string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<ReleaseFeedConfig> {
+  let packageJsonPath: string | undefined
+  try {
+    packageJsonPath = join(getAppPath(), 'package.json')
+  } catch {
+    packageJsonPath = undefined
+  }
+  return resolveReleaseFeedConfig(packageJsonPath, env)
 }

@@ -171,7 +171,7 @@ describe('Yunxiao todo pool claims', () => {
       claimedAt: null,
       claimedByRunId: null
     })
-    expect(requeued.retryNotBefore).toBeGreaterThan(Date.now())
+    expect(requeued.retryNotBefore).toBeGreaterThan(1_700_000_000_000)
     expect(
       store.claimYunxiaoTodoPoolItems({
         automationId: 'automation-2',
@@ -219,7 +219,7 @@ describe('Yunxiao todo pool claims', () => {
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
     })
-    const run = store.createAutomationRun(automation, Date.now(), 'manual')
+    const run = store.createAutomationRun(automation, 1_800_000_000_000, 'manual')
     store.claimYunxiaoTodoPoolItems({
       automationId: automation.id,
       runId: run.id,
@@ -228,7 +228,7 @@ describe('Yunxiao todo pool claims', () => {
     })
     store.setAutomationRunYunxiaoTodoPoolClaim(run.id, {
       itemIds: [item.id],
-      claimedAt: Date.now()
+      claimedAt: 1_800_000_000_000
     })
     store.updateYunxiaoTodoPoolItem(item.id, {
       poolStatus: 'workspace-created',
@@ -273,7 +273,7 @@ describe('Yunxiao todo pool claims', () => {
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
     })
-    const run = store.createAutomationRun(automation, Date.now(), 'manual')
+    const run = store.createAutomationRun(automation, 1_800_000_000_000, 'manual')
     store.claimYunxiaoTodoPoolItems({
       automationId: automation.id,
       runId: run.id,
@@ -282,7 +282,7 @@ describe('Yunxiao todo pool claims', () => {
     })
     store.setAutomationRunYunxiaoTodoPoolClaim(run.id, {
       itemIds: [item.id],
-      claimedAt: Date.now()
+      claimedAt: 1_800_000_000_000
     })
     store.updateYunxiaoTodoPoolItem(item.id, { poolStatus: 'needs-clarification' })
     store.updateAutomationRun({
@@ -316,7 +316,7 @@ describe('Yunxiao todo pool claims', () => {
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
     })
-    const run = store.createAutomationRun(automation, Date.now(), 'manual')
+    const run = store.createAutomationRun(automation, 1_800_000_000_000, 'manual')
     store.claimYunxiaoTodoPoolItems({
       automationId: automation.id,
       runId: run.id,
@@ -325,7 +325,7 @@ describe('Yunxiao todo pool claims', () => {
     })
     store.setAutomationRunYunxiaoTodoPoolClaim(run.id, {
       itemIds: [item.id],
-      claimedAt: Date.now()
+      claimedAt: 1_800_000_000_000
     })
     store.updateYunxiaoTodoPoolItem(item.id, { poolStatus: 'ready-to-build' })
     store.updateAutomationRun({

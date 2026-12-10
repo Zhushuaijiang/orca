@@ -13,7 +13,7 @@ import {
 } from '../../../../shared/auxiliary-model-settings'
 import { getAgentCatalog } from '@/lib/agent-catalog/agent-catalog'
 import { isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '../ui/button'
 import { Card, CardContent } from '../ui/card'
 import { Label } from '../ui/label'
@@ -36,13 +36,14 @@ export function AuxiliaryModelsPane({
   onDirtyChange?: (dirty: boolean) => void
   updateSettings: (updates: Partial<GlobalSettings>) => void | Promise<void>
 }): React.JSX.Element {
+  const t = useTranslate()
   const [draft, setDraft] = useState(() =>
     normalizeAuxiliaryModelSettings(settings.auxiliaryModels)
   )
   const [profile, setProfile] = useState<TuiAgent | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const hostKey = useAuxiliaryExecutionHost(settings)
+  const hostKey = useAuxiliaryExecutionHost()
   const entries = getAuxiliaryModelSearchEntries()
   const change = (task: AuxiliaryTaskId, route?: AuxiliaryModelRoute) =>
     setDraft((current) => {
@@ -70,36 +71,35 @@ export function AuxiliaryModelsPane({
       await updateSettings({ auxiliaryModels: normalizeAuxiliaryModelSettings(draft) })
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
-    } finally {
-      setSaving(false)
     }
+    setSaving(false)
   }
   return (
     <div className="space-y-4">
       <div className="sticky top-0 z-10 flex gap-2 bg-background py-2">
         <Button disabled={saving || !dirty} onClick={() => void save()}>
-          {saving ? translate('auxiliary.saving', 'Saving…') : translate('auxiliary.save', 'Save')}
+          {saving ? t('auxiliary.saving', 'Saving…') : t('auxiliary.save', 'Save')}
         </Button>
         <Button
           variant="ghost"
           disabled={saving || !dirty}
           onClick={() => setDraft(normalizeAuxiliaryModelSettings(settings.auxiliaryModels))}
         >
-          {translate('auxiliary.discard', 'Discard changes')}
+          {t('auxiliary.discard', 'Discard changes')}
         </Button>
         <Button variant="ghost" disabled={saving} onClick={() => setDraft({})}>
-          {translate('auxiliary.resetAll', 'Reset all tasks')}
+          {t('auxiliary.resetAll', 'Reset all tasks')}
         </Button>
       </div>
       <p className="text-sm text-muted-foreground">
-        {translate(
+        {t(
           'auxiliary.explanation',
           'Assign an agent and model to each task. Repository overrides take priority. Model selections apply to the current execution host.'
         )}
       </p>
       <div className="space-y-2">
         <Label htmlFor="auxiliary-profile">
-          {translate('auxiliary.profile', 'Apply when the primary agent is')}
+          {t('auxiliary.profile', 'Apply when the primary agent is')}
         </Label>
         <Select
           value={profile ?? '__all'}
@@ -110,7 +110,7 @@ export function AuxiliaryModelsPane({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="__all">{translate('auxiliary.all', 'All agents')}</SelectItem>
+            <SelectItem value="__all">{t('auxiliary.all', 'All agents')}</SelectItem>
             {getAgentCatalog().map((agent) => (
               <SelectItem key={agent.id} value={agent.id}>
                 {agent.label}
@@ -120,7 +120,7 @@ export function AuxiliaryModelsPane({
         </Select>
       </div>
       <p className="text-xs text-muted-foreground">
-        {translate('auxiliary.host', 'Execution host')}: {hostKey}
+        {t('auxiliary.host', 'Execution host')}: {hostKey}
       </p>
 
       <fieldset disabled={saving} className="space-y-4">
@@ -135,7 +135,7 @@ export function AuxiliaryModelsPane({
             <CardContent>
               <div className="space-y-3">
                 <h3 className="text-sm font-medium">
-                  {translate('auxiliary.default', 'Default auxiliary model')}
+                  {t('auxiliary.default', 'Default auxiliary model')}
                 </h3>
                 <AuxiliaryModelRouteFields
                   id="auxiliary-default"

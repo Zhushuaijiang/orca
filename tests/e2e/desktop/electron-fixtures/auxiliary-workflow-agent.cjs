@@ -98,6 +98,7 @@ if (process.env.ORCA_AUXILIARY_REQUEST === '1') {
         )
       } else if (prompt.includes('Orca Yunxiao review handoff')) {
         ledger('review-only')
+        // ast-grep-ignore: test-no-real-time-wait -- simulates reviewer turn latency in fake CLI child process
         await new Promise((resolve) => setTimeout(resolve, 300))
         status(
           'done',
@@ -173,6 +174,7 @@ if (process.env.ORCA_AUXILIARY_REQUEST === '1') {
         status('done', prompt, `${task} completed`)
       } else {
         ledger('original-ready')
+        // ast-grep-ignore: test-no-real-time-wait -- simulates agent work latency in fake CLI child process
         await new Promise((resolve) => setTimeout(resolve, 300))
         status('done', prompt, 'Implementation is complete. Awaiting independent review.')
       }

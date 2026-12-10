@@ -30,6 +30,16 @@ vi.mock('../yunxiao/work-item-list', () => ({
 }))
 
 describe('registerYunxiaoHandlers', () => {
+  function asYunxiaoStore(stub: {
+    addYunxiaoTodoPoolItems: ReturnType<typeof vi.fn>
+    getYunxiaoTodoPool: ReturnType<typeof vi.fn>
+    removeYunxiaoTodoPoolItem: ReturnType<typeof vi.fn>
+    updateYunxiaoTodoPoolItem: ReturnType<typeof vi.fn>
+  }): Store {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: registerYunxiaoHandlers only calls addYunxiaoTodoPoolItems, getYunxiaoTodoPool, removeYunxiaoTodoPoolItem, and updateYunxiaoTodoPoolItem on store
+    return stub as unknown as Store
+  }
+
   beforeEach(() => {
     handlers.clear()
     handleMock.mockClear()
@@ -40,12 +50,14 @@ describe('registerYunxiaoHandlers', () => {
       id,
       ...updates
     }))
-    registerYunxiaoHandlers({
-      addYunxiaoTodoPoolItems: vi.fn(),
-      getYunxiaoTodoPool: vi.fn(),
-      removeYunxiaoTodoPoolItem: vi.fn(),
-      updateYunxiaoTodoPoolItem
-    } as unknown as Store)
+    registerYunxiaoHandlers(
+      asYunxiaoStore({
+        addYunxiaoTodoPoolItems: vi.fn(),
+        getYunxiaoTodoPool: vi.fn(),
+        removeYunxiaoTodoPoolItem: vi.fn(),
+        updateYunxiaoTodoPoolItem
+      })
+    )
     const handler = handlers.get('yunxiao:updateTodoPoolItem')
     const requirementContract = {
       status: 'needs_clarification',
@@ -82,12 +94,14 @@ describe('registerYunxiaoHandlers', () => {
       id,
       ...updates
     }))
-    registerYunxiaoHandlers({
-      addYunxiaoTodoPoolItems: vi.fn(),
-      getYunxiaoTodoPool: vi.fn(),
-      removeYunxiaoTodoPoolItem: vi.fn(),
-      updateYunxiaoTodoPoolItem
-    } as unknown as Store)
+    registerYunxiaoHandlers(
+      asYunxiaoStore({
+        addYunxiaoTodoPoolItems: vi.fn(),
+        getYunxiaoTodoPool: vi.fn(),
+        removeYunxiaoTodoPoolItem: vi.fn(),
+        updateYunxiaoTodoPoolItem
+      })
+    )
     const handler = handlers.get('yunxiao:updateTodoPoolItem')
 
     const result = await handler?.(null, {

@@ -1,4 +1,4 @@
-import { readDfHisEnvironmentConfigSync } from '../../dfhis-environment/config'
+import { readDfHisEnvironmentConfig } from '../../dfhis-environment/config'
 import { getYunxiaoRequirementDirectory } from '../../dfhis-environment/terminal-env'
 import { mkdir } from 'node:fs/promises'
 import type {
@@ -193,7 +193,7 @@ export class RuntimeProjectGroupController {
     if (!explicitFolderPath && input.linkedTask?.provider === 'yunxiao') {
       // Why: a linked Yunxiao requirement defaults its workspace into the requirement
       // archive tree so agents operate inside the archived evidence layout.
-      const config = readDfHisEnvironmentConfigSync()
+      const config = await readDfHisEnvironmentConfig()
       const archiveRoot = config.archiveWorkspacePath || group.parentPath
       const requirementDirectory = getYunxiaoRequirementDirectory(
         archiveRoot,

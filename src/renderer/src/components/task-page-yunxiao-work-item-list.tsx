@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { toast } from 'sonner'
 
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type {
   YunxiaoTodoPoolItem,
   YunxiaoTodoPoolStatus,
@@ -39,6 +39,7 @@ type TaskPageYunxiaoWorkItemListProps = {
 export function TaskPageYunxiaoWorkItemList({
   onStartWorkspace
 }: TaskPageYunxiaoWorkItemListProps): JSX.Element {
+  const t = useTranslate()
   const [restoredSession] = useState(restoreYunxiaoWorkItemListSession)
   const [view, setView] = useState<YunxiaoListView>('work-items')
   const [category, setCategory] = useState<YunxiaoWorkItemCategory | 'all'>(
@@ -149,10 +150,10 @@ export function TaskPageYunxiaoWorkItemList({
     items.some((item) => selectedWorkItemIds.has(item.id)) && !allVisibleWorkItemsSelected
   const footerContextLabel = [
     relation === 'all'
-      ? translate('auto.components.TaskPage.c2268a9982', 'All')
+      ? t('auto.components.TaskPage.c2268a9982', 'All')
       : relation === 'assigned-self'
-        ? translate('auto.components.TaskPage.yunxiaoAssignedToMe', 'Assigned to me')
-        : translate('auto.components.TaskPage.yunxiaoParticipating', 'Participating'),
+        ? t('auto.components.TaskPage.yunxiaoAssignedToMe', 'Assigned to me')
+        : t('auto.components.TaskPage.yunxiaoParticipating', 'Participating'),
     sprintId !== 'all' ? facetLabel(sprints, sprintId) : null,
     statusSelectionLabel(statuses, statusIds)
   ]
@@ -162,7 +163,7 @@ export function TaskPageYunxiaoWorkItemList({
   const setTodoPoolFromApi = async (nextItems: YunxiaoWorkItem[]): Promise<void> => {
     const nextPool = await window.api.yunxiao.addTodoPoolItems({ items: nextItems })
     setTodoPool(nextPool)
-    toast.success(translate('auto.components.TaskPage.yunxiaoTodoPoolAdded', 'Added to todo pool.'))
+    toast.success(t('auto.components.TaskPage.yunxiaoTodoPoolAdded', 'Added to todo pool.'))
   }
 
   const handleAddToTodoPool = async (item: YunxiaoWorkItem): Promise<void> => {
@@ -208,7 +209,7 @@ export function TaskPageYunxiaoWorkItemList({
         )
       } else {
         toast.error(
-          translate(
+          t(
             'auto.components.TaskPage.yunxiaoTodoPoolUpdateMissing',
             'Todo pool item was not found.'
           )
@@ -233,16 +234,15 @@ export function TaskPageYunxiaoWorkItemList({
           void handleTodoPoolStatusChange(item, 'dispatched')
         }
         toast.success(
-          translate('auto.components.TaskPage.yunxiaoArchiveStarted', 'Yunxiao archive started.')
+          t('auto.components.TaskPage.yunxiaoArchiveStarted', 'Yunxiao archive started.')
         )
-        return
+      } else {
+        toast.error(archiveResult.error)
       }
-      toast.error(archiveResult.error)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      setArchiveTarget(null)
     }
+    setArchiveTarget(null)
   }
 
   return (

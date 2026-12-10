@@ -251,46 +251,27 @@ export function useTaskPageComposerActions(model: TaskPageJiraListEffectsModel) 
     setNewIssueRepoId,
     setNewIssueTitle
   ])
-  const nextModel = model as typeof model & {
-    openComposerForLinearItem: typeof openComposerForLinearItem
-    handleUseLinearItem: typeof handleUseLinearItem
-    handleOpenOrUseLinearItem: typeof handleOpenOrUseLinearItem
-    handleLinearWorkspaceChange: typeof handleLinearWorkspaceChange
-    handleLinearTeamSelectionChange: typeof handleLinearTeamSelectionChange
-    handleLinearScopeOpen: typeof handleLinearScopeOpen
-    handleLinearAccessConnected: typeof handleLinearAccessConnected
-    openComposerForJiraItem: typeof openComposerForJiraItem
-    handleUseJiraItem: typeof handleUseJiraItem
-    taskPageListChromeHidden: typeof taskPageListChromeHidden
-    handleUseYunxiaoItem: typeof handleUseYunxiaoItem
-    openComposerForCodeMerge: typeof openComposerForCodeMerge
-    gitlabFilesDialogItem: typeof gitlabFilesDialogItem
-    setGitlabFilesDialogItem: typeof setGitlabFilesDialogItem
-    onOpenFiles: typeof setGitlabFilesDialogItem
-    gitlabFilesDialogRepo: typeof gitlabFilesDialogRepo
-    gitlabFilesDialogSourceContext: typeof gitlabFilesDialogSourceContext
-    resetNewIssueProviderToGithub: typeof resetNewIssueProviderToGithub
-    onCreateGitLabIssue: typeof onCreateGitLabIssue
+  return {
+    ...model,
+    openComposerForLinearItem,
+    handleUseLinearItem,
+    handleOpenOrUseLinearItem,
+    handleLinearWorkspaceChange,
+    handleLinearTeamSelectionChange,
+    handleLinearScopeOpen,
+    handleLinearAccessConnected,
+    openComposerForJiraItem,
+    handleUseJiraItem,
+    taskPageListChromeHidden,
+    handleUseYunxiaoItem,
+    openComposerForCodeMerge,
+    gitlabFilesDialogItem,
+    setGitlabFilesDialogItem,
+    onOpenFiles: setGitlabFilesDialogItem,
+    gitlabFilesDialogRepo,
+    gitlabFilesDialogSourceContext,
+    resetNewIssueProviderToGithub,
+    onCreateGitLabIssue
   }
-  nextModel.openComposerForLinearItem = openComposerForLinearItem
-  nextModel.handleUseLinearItem = handleUseLinearItem
-  nextModel.handleOpenOrUseLinearItem = handleOpenOrUseLinearItem
-  nextModel.handleLinearWorkspaceChange = handleLinearWorkspaceChange
-  nextModel.handleLinearTeamSelectionChange = handleLinearTeamSelectionChange
-  nextModel.handleLinearScopeOpen = handleLinearScopeOpen
-  nextModel.handleLinearAccessConnected = handleLinearAccessConnected
-  nextModel.openComposerForJiraItem = openComposerForJiraItem
-  nextModel.handleUseJiraItem = handleUseJiraItem
-  nextModel.taskPageListChromeHidden = taskPageListChromeHidden
-  nextModel.handleUseYunxiaoItem = handleUseYunxiaoItem
-  nextModel.openComposerForCodeMerge = openComposerForCodeMerge
-  nextModel.gitlabFilesDialogItem = gitlabFilesDialogItem
-  nextModel.setGitlabFilesDialogItem = setGitlabFilesDialogItem
-  nextModel.onOpenFiles = setGitlabFilesDialogItem
-  nextModel.gitlabFilesDialogRepo = gitlabFilesDialogRepo
-  nextModel.gitlabFilesDialogSourceContext = gitlabFilesDialogSourceContext
-  nextModel.resetNewIssueProviderToGithub = resetNewIssueProviderToGithub
-  nextModel.onCreateGitLabIssue = onCreateGitLabIssue
-  return nextModel
 }
 export type TaskPageComposerActionsModel = ReturnType<typeof useTaskPageComposerActions>

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentLaunchPreferences } from '../../../shared/agent-session/lifecycle/operations/agent-session-host-authority'
 import { automationTerminalLaunchInputs } from '../../../shared/automations/launch/automation-launch-setup'
@@ -152,14 +152,14 @@ export function buildAutomationWorktreeCreateArgs({
   }
 }
 
-export function resolveForkAutomationLaunchPreferences(
+export async function resolveForkAutomationLaunchPreferences(
   store: Pick<Store, 'getSettings'>,
   automation: Pick<Automation, 'agentId' | 'yunxiaoTodoPool'>
-): AgentLaunchPreferences | undefined {
+): Promise<AgentLaunchPreferences | undefined> {
   let codexConfig: string | null = null
   if (automation.agentId === 'codex' && automation.yunxiaoTodoPool?.kind === 'yunxiao-todo-pool') {
     try {
-      codexConfig = readFileSync(join(getSystemCodexHomePath(), 'config.toml'), 'utf8')
+      codexConfig = await readFile(join(getSystemCodexHomePath(), 'config.toml'), 'utf8')
     } catch {
       // Missing/unreadable config is fail-open: keep the configured launch.
     }

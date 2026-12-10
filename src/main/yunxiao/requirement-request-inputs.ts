@@ -22,7 +22,7 @@ export function parseOptionalJsonRecord(
   if (!value?.trim()) {
     return undefined
   }
-  const parsed = JSON.parse(value) as unknown
+  const parsed: unknown = JSON.parse(value)
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('YUNXIAO_CUSTOM_FIELD_VALUES_JSON must be a JSON object.')
   }

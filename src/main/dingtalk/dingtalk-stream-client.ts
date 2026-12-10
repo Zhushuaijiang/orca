@@ -35,7 +35,7 @@ export type DingTalkStreamClientOptions = {
 export class DingTalkStreamClient {
   private socket: WebSocket | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  private watchdogTimer: ReturnType<typeof setInterval> | null = null
+  private watchdogTimer: ReturnType<typeof setTimeout> | null = null
   private abortController: AbortController | null = null
   private running = false
   private backoffAttempt = 0
@@ -261,29 +261,39 @@ export class DingTalkStreamClient {
 
   private startWatchdog(): void {
     this.stopWatchdog()
-    this.watchdogTimer = setInterval(() => {
+    const schedule = (): void => {
       if (!this.running || !this.socket || this.socket.readyState !== 1) {
+        this.watchdogTimer = null
         return
       }
-      const idleMs = this.now() - this.lastFrameAt
-      if (idleMs > this.idleTimeoutMs) {
-        this.socket.terminate()
-        return
-      }
-      if (idleMs > this.idleTimeoutMs / 2) {
-        try {
-          this.socket.ping()
-        } catch {
-          this.socket.terminate()
+      this.watchdogTimer = setTimeout(() => {
+        this.watchdogTimer = null
+        if (!this.running || !this.socket || this.socket.readyState !== 1) {
+          return
         }
-      }
-    }, this.watchdogIntervalMs)
-    this.watchdogTimer.unref?.()
+        const idleMs = this.now() - this.lastFrameAt
+        if (idleMs > this.idleTimeoutMs) {
+          this.socket.terminate()
+          return
+        }
+        if (idleMs > this.idleTimeoutMs / 2) {
+          try {
+            this.socket.ping()
+          } catch {
+            this.socket.terminate()
+            return
+          }
+        }
+        schedule()
+      }, this.watchdogIntervalMs)
+      this.watchdogTimer.unref?.()
+    }
+    schedule()
   }
 
   private stopWatchdog(): void {
     if (this.watchdogTimer !== null) {
-      clearInterval(this.watchdogTimer)
+      clearTimeout(this.watchdogTimer)
       this.watchdogTimer = null
     }
   }

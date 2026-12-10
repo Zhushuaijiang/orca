@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import type { Store } from '../../../persistence'
 import type { FolderWorkspace, FolderWorkspaceLinkedTask } from '../../../../shared/types'
 import { parseWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
@@ -65,10 +65,10 @@ export function getYunxiaoFolderRepoWorkspaceForPtyWorktreeId(
   }
 }
 
-export function resolveFolderWorkspacePtyRoot(workspace: {
+export async function resolveFolderWorkspacePtyRoot(workspace: {
   folderPath: string
   linkedTask: FolderWorkspaceLinkedTask | null
-}): string {
+}): Promise<string> {
   const requirementDirectory = getYunxiaoRequirementDirectory(
     workspace.folderPath,
     workspace.linkedTask?.provider === 'yunxiao' ? workspace.linkedTask.yunxiaoIdentifier : null
@@ -77,7 +77,7 @@ export function resolveFolderWorkspacePtyRoot(workspace: {
     return workspace.folderPath
   }
   try {
-    return statSync(requirementDirectory).isDirectory()
+    return (await stat(requirementDirectory)).isDirectory()
       ? requirementDirectory
       : workspace.folderPath
   } catch {
@@ -87,20 +87,36 @@ export function resolveFolderWorkspacePtyRoot(workspace: {
 
 // Why: Yunxiao requirement subdirectory becomes the terminal root so spawns and
 // cwd fallbacks land inside the requirement's isolated workspace.
-export function resolveDfHisFolderWorkspacePath(
+export async function resolveDfHisFolderWorkspacePath(
   store: Store | undefined,
   folderWorkspaceId: string
-): string | null | undefined {
+): Promise<string | null | undefined> {
   const workspace = store?.getFolderWorkspace(folderWorkspaceId)
   return workspace ? resolveFolderWorkspacePtyRoot(workspace) : undefined
 }
 
-export function buildFolderWorkspacePtyEnv(
+export async function resolveDfHisFolderWorkspaceStartupCwd(
+  store: Store | undefined,
+  worktreeId: string | undefined,
+  requestedCwd: string | undefined,
+  resolvedCwd: string | undefined
+): Promise<string | undefined> {
+  if (requestedCwd?.trim()) {
+    return resolvedCwd
+  }
+  const workspace = getFolderWorkspaceForPtyWorktreeId(store, worktreeId)
+  if (!workspace || workspace.linkedTask?.provider !== 'yunxiao') {
+    return resolvedCwd
+  }
+  return resolveFolderWorkspacePtyRoot(workspace)
+}
+
+export async function buildFolderWorkspacePtyEnv(
   store: Store | undefined,
   worktreeId: string | undefined,
   workspaceRoot: string | undefined,
   baseEnv: Record<string, string> | undefined
-): Record<string, string> | undefined {
+): Promise<Record<string, string> | undefined> {
   const workspace = getFolderWorkspaceForPtyWorktreeId(store, worktreeId)
   if (!workspace) {
     const folderRepoWorkspace = getYunxiaoFolderRepoWorkspaceForPtyWorktreeId(store, worktreeId)
@@ -122,17 +138,18 @@ export function buildFolderWorkspacePtyEnv(
   const linkedRepo = workspace.linkedTask?.repoId
     ? store?.getRepos().find((repo) => repo.id === workspace.linkedTask?.repoId)
     : null
+  const effectiveWorkspaceRoot = workspaceRoot ?? (await resolveFolderWorkspacePtyRoot(workspace))
   return buildYunxiaoTerminalEnv(
     workspace,
     {
       ...baseEnv,
       ORCA_WORKSPACE_ID: worktreeId ?? '',
       ORCA_PROJECT_GROUP_ID: workspace.projectGroupId,
-      ORCA_WORKSPACE_ROOT: workspaceRoot ?? resolveFolderWorkspacePtyRoot(workspace)
+      ORCA_WORKSPACE_ROOT: effectiveWorkspaceRoot
     },
     {
       codeWorkspaceRoot: linkedRepo?.path,
-      workspaceRoot: workspaceRoot ?? resolveFolderWorkspacePtyRoot(workspace)
+      workspaceRoot: effectiveWorkspaceRoot
     }
   )
 }

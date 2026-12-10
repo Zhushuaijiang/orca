@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import { getAgentCatalog } from '@/lib/agent-catalog/agent-catalog'
 import { useAppStore } from '@/store'
+import { selectWorktreesByRepo } from '@/store/workspaces/catalog/workspace-record-fields'
 import {
   filterEnabledTuiAgents,
   isTuiAgentEnabled
@@ -115,7 +116,7 @@ function repoLooksLikeYunxiaoArchive(repo: Repo): boolean {
 function resolveTodoPoolAutomationTarget(): TodoPoolAutomationTarget | null {
   const state = useAppStore.getState()
   const worktreeMap = new Map(
-    Object.values(state.worktreesByRepo)
+    Object.values(selectWorktreesByRepo(state))
       .flat()
       .map((worktree) => [worktree.id, worktree])
   )
@@ -169,6 +170,70 @@ export function buildTodoPoolAutomationInput(
   }
 }
 
+async function configureTodoPoolAutomationTask(
+  setConfiguring: (busy: boolean) => void
+): Promise<Automation | null> {
+  const target = resolveTodoPoolAutomationTarget()
+  if (!target) {
+    toast.error(
+      translate(
+        'auto.components.TaskPage.yunxiaoTodoPoolAutomationNoTarget',
+        'Choose a workspace before configuring the Yunxiao todo pool automation.'
+      )
+    )
+    return null
+  }
+  setConfiguring(true)
+  try {
+    const input = buildTodoPoolAutomationInput(target)
+    const updates: AutomationUpdateInput = input
+    // Why: upstream moved desktop automation CRUD onto the runtime RPC surface,
+    // so the todo pool rides the same local-authority client as AutomationsPage.
+    const existing = findTodoPoolAutomation(await listAutomationsForTarget({ kind: 'local' }))
+    const automation = existing
+      ? await updateAutomationForTarget(existing, updates)
+      : await createAutomationForTarget({ kind: 'local' }, input)
+    toast.success(
+      translate(
+        'auto.components.TaskPage.yunxiaoTodoPoolAutomationConfigured',
+        'Yunxiao todo pool automation configured. Use Run next to start the next item.'
+      )
+    )
+    return automation
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error))
+    return null
+  } finally {
+    setConfiguring(false)
+  }
+}
+
+async function runNextTodoPoolAutomationTask(
+  configure: () => Promise<Automation | null>,
+  onTodoPoolChanged: () => void,
+  setRunning: (busy: boolean) => void
+): Promise<void> {
+  setRunning(true)
+  try {
+    const automation = await configure()
+    if (!automation) {
+      return
+    }
+    await runAutomationNowForTarget(automation)
+    onTodoPoolChanged()
+    toast.success(
+      translate(
+        'auto.components.TaskPage.yunxiaoTodoPoolAutomationRunStarted',
+        'Yunxiao todo pool automation run started.'
+      )
+    )
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error))
+  } finally {
+    setRunning(false)
+  }
+}
+
 export function useYunxiaoTodoPoolAutomation(args: { onTodoPoolChanged: () => void }): {
   configureTodoPoolAutomation: () => Promise<Automation | null>
   runNextTodoPoolAutomation: () => Promise<void>
@@ -179,63 +244,21 @@ export function useYunxiaoTodoPoolAutomation(args: { onTodoPoolChanged: () => vo
   const [configuringTodoPoolAutomation, setConfiguringTodoPoolAutomation] = useState(false)
   const [runningTodoPoolAutomation, setRunningTodoPoolAutomation] = useState(false)
 
-  const configureTodoPoolAutomation = useCallback(async (): Promise<Automation | null> => {
-    const target = resolveTodoPoolAutomationTarget()
-    if (!target) {
-      toast.error(
-        translate(
-          'auto.components.TaskPage.yunxiaoTodoPoolAutomationNoTarget',
-          'Choose a workspace before configuring the Yunxiao todo pool automation.'
-        )
-      )
-      return null
-    }
-    setConfiguringTodoPoolAutomation(true)
-    try {
-      const input = buildTodoPoolAutomationInput(target)
-      const updates: AutomationUpdateInput = input
-      // Why: upstream moved desktop automation CRUD onto the runtime RPC surface,
-      // so the todo pool rides the same local-authority client as AutomationsPage.
-      const existing = findTodoPoolAutomation(await listAutomationsForTarget({ kind: 'local' }))
-      const automation = existing
-        ? await updateAutomationForTarget(existing, updates)
-        : await createAutomationForTarget({ kind: 'local' }, input)
-      toast.success(
-        translate(
-          'auto.components.TaskPage.yunxiaoTodoPoolAutomationConfigured',
-          'Yunxiao todo pool automation configured. Use Run next to start the next item.'
-        )
-      )
-      return automation
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
-      return null
-    } finally {
-      setConfiguringTodoPoolAutomation(false)
-    }
-  }, [])
+  const configureTodoPoolAutomation = useCallback(
+    (): Promise<Automation | null> =>
+      configureTodoPoolAutomationTask(setConfiguringTodoPoolAutomation),
+    []
+  )
 
-  const runNextTodoPoolAutomation = useCallback(async (): Promise<void> => {
-    setRunningTodoPoolAutomation(true)
-    try {
-      const automation = await configureTodoPoolAutomation()
-      if (!automation) {
-        return
-      }
-      await runAutomationNowForTarget(automation)
-      onTodoPoolChanged()
-      toast.success(
-        translate(
-          'auto.components.TaskPage.yunxiaoTodoPoolAutomationRunStarted',
-          'Yunxiao todo pool automation run started.'
-        )
-      )
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      setRunningTodoPoolAutomation(false)
-    }
-  }, [configureTodoPoolAutomation, onTodoPoolChanged])
+  const runNextTodoPoolAutomation = useCallback(
+    (): Promise<void> =>
+      runNextTodoPoolAutomationTask(
+        configureTodoPoolAutomation,
+        onTodoPoolChanged,
+        setRunningTodoPoolAutomation
+      ),
+    [configureTodoPoolAutomation, onTodoPoolChanged]
+  )
 
   return {
     configureTodoPoolAutomation,

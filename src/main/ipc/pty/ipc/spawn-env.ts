@@ -57,7 +57,12 @@ export async function assemblePtyIpcSpawnEnv(ctx: PtyIpcSpawnState): Promise<voi
   ctx.baseEnv = baseEnvWithAuth ? { ...baseEnvWithAuth } : undefined
   // Why: Yunxiao folder workspaces inject requirement-scoped env on the renderer IPC path —
   // the runtime spawn preflight only covers runtime-created terminals.
-  ctx.baseEnv = buildFolderWorkspacePtyEnv(ctx.deps.store, args.worktreeId, ctx.cwd, ctx.baseEnv)
+  ctx.baseEnv = await buildFolderWorkspacePtyEnv(
+    ctx.deps.store,
+    args.worktreeId,
+    ctx.cwd,
+    ctx.baseEnv
+  )
   const shouldRefreshAgentTeamsEnv =
     !ctx.preAdoptedStablePane &&
     ctx.deps.runtime !== undefined &&

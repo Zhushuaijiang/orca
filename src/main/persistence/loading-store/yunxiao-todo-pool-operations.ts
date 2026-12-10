@@ -201,12 +201,3 @@ export class YunxiaoTodoPoolOperations {
     return true
   }
 }
-
-export function installYunxiaoTodoPoolOperationsContext(
-  target: object,
-  source: YunxiaoTodoPoolOperations
-): void {
-  Object.defineProperty(target, yunxiaoTodoPoolContext, {
-    value: source[yunxiaoTodoPoolContext]
-  })
-}

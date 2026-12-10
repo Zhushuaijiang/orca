@@ -1,3 +1,4 @@
+import { normalizeTaskProviderSettings } from '../../../../../shared/work-items/task-providers'
 import { normalizeAgentLaunchChoices } from '../../../../../shared/agent-launch/choices/agent-launch-choices'
 import {
   hasLegacyMatchTerminalSidebar,
@@ -221,4 +222,18 @@ export function runtimeChatPermissionSetting(
   return isAgentChatPermissionMode(settings.nativeChatPermissionMode)
     ? { nativeChatPermissionMode: settings.nativeChatPermissionMode }
     : {}
+}
+
+/** The paired host owns task-provider availability (e.g. yunxiao) over stale web-local values. */
+export function runtimeTaskProviderSettings(
+  runtime: Partial<GlobalSettings>,
+  local: Pick<GlobalSettings, 'defaultTaskSource' | 'visibleTaskProviders'>
+): Partial<Pick<GlobalSettings, 'defaultTaskSource' | 'visibleTaskProviders'>> {
+  if (runtime.defaultTaskSource === undefined && runtime.visibleTaskProviders === undefined) {
+    return {}
+  }
+  return normalizeTaskProviderSettings({
+    defaultTaskSource: runtime.defaultTaskSource ?? local.defaultTaskSource,
+    visibleTaskProviders: runtime.visibleTaskProviders ?? local.visibleTaskProviders
+  })
 }

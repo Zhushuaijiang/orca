@@ -6,7 +6,6 @@ import {
   AGENT_SKILL_HOME_DIRECTORIES,
   UNIVERSAL_AGENT_SKILL_HOME_DIRECTORY
 } from '../../shared/agent-skill-home-directories'
-import type { TuiAgent } from '../../shared/types'
 import type { DfHisEnvironmentConfig } from './config'
 
 export const VISION_SKILL_DIRECTORY_NAME = 'vision'
@@ -16,10 +15,7 @@ export async function listInstalledVisionSkillDirectories(
   homeDirectory = homedir()
 ): Promise<string[]> {
   const roots = new Set<string>()
-  for (const [, relativeDirectory] of Object.entries(AGENT_SKILL_HOME_DIRECTORIES) as [
-    TuiAgent,
-    readonly string[]
-  ][]) {
+  for (const relativeDirectory of Object.values(AGENT_SKILL_HOME_DIRECTORIES)) {
     if (relativeDirectory) {
       roots.add(path.join(homeDirectory, ...relativeDirectory))
     }

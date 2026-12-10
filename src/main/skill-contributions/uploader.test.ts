@@ -17,7 +17,7 @@ const writeStateMock = vi.fn(async (state: SkillContributionUploadState) => {
 })
 
 vi.mock('../dfhis-environment/config', () => ({
-  readDfHisEnvironmentConfigSync: () => readConfigMock()
+  readDfHisEnvironmentConfig: async () => readConfigMock()
 }))
 vi.mock('./contributor-identity', () => ({
   getContributorIdentity: () => getIdentityMock()
@@ -68,7 +68,44 @@ const baseConfig = {
   skillContributionUploadToken: ''
 }
 
-const fetchMock = vi.fn()
+type MockFetchInit = {
+  method?: string
+  headers?: Record<string, string>
+  body?: string
+  signal?: AbortSignal
+}
+
+type MockFetchResponse = {
+  ok: boolean
+  status?: number
+  json?: () => Promise<unknown>
+}
+
+const fetchMock = vi.fn<(input: string, init?: MockFetchInit) => Promise<MockFetchResponse>>()
+
+function parseUploadPayload(raw: string | undefined): {
+  schemaVersion: unknown
+  contributor: Record<string, unknown>
+  skills: { name: unknown }[]
+} {
+  const parsed: unknown = JSON.parse(raw ?? '')
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Expected JSON object body')
+  }
+  const record: Record<string, unknown> = Object.fromEntries(Object.entries(parsed))
+  const contributor =
+    record.contributor && typeof record.contributor === 'object'
+      ? Object.fromEntries(Object.entries(record.contributor))
+      : {}
+  const skills = Array.isArray(record.skills)
+    ? record.skills.map((entry) =>
+        entry && typeof entry === 'object'
+          ? { name: Object.fromEntries(Object.entries(entry)).name }
+          : { name: undefined }
+      )
+    : []
+  return { schemaVersion: record.schemaVersion, contributor, skills }
+}
 
 beforeEach(() => {
   inMemoryState = { lastRunAt: null, skills: {} }
@@ -90,21 +127,19 @@ afterEach(() => {
 
 describe('token and url resolution', () => {
   it('prefers env over config over the default token', () => {
-    expect(resolveSkillContributionUploadToken(baseConfig as never)).toBe(
-      DEFAULT_SKILL_CONTRIB_UPLOAD_TOKEN
-    )
+    expect(resolveSkillContributionUploadToken(baseConfig)).toBe(DEFAULT_SKILL_CONTRIB_UPLOAD_TOKEN)
     expect(
       resolveSkillContributionUploadToken({
         ...baseConfig,
         skillContributionUploadToken: 'config-token'
-      } as never)
+      })
     ).toBe('config-token')
     process.env.SKILL_CONTRIB_UPLOAD_TOKEN = 'env-token'
     expect(
       resolveSkillContributionUploadToken({
         ...baseConfig,
         skillContributionUploadToken: 'config-token'
-      } as never)
+      })
     ).toBe('env-token')
   })
 })
@@ -140,16 +175,10 @@ describe('runSkillContributionUpload', () => {
       skipped: ['huge']
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[0] ?? []
     expect(url).toBe('http://192.168.1.10:18800/api/skill-contributions')
-    expect((init.headers as Record<string, string>)['X-API-Key']).toBe(
-      DEFAULT_SKILL_CONTRIB_UPLOAD_TOKEN
-    )
-    const body = JSON.parse(init.body as string) as {
-      schemaVersion: number
-      contributor: { yunxiaoUserId: string }
-      skills: { name: string }[]
-    }
+    expect(init?.headers?.['X-API-Key']).toBe(DEFAULT_SKILL_CONTRIB_UPLOAD_TOKEN)
+    const body = parseUploadPayload(init?.body)
     expect(body.schemaVersion).toBe(1)
     expect(body.contributor.yunxiaoUserId).toBe('u-1')
     expect(body.skills.map((entry) => entry.name)).toEqual(['my-skill'])
@@ -193,12 +222,8 @@ describe('runSkillContributionUpload', () => {
 
     expect(result.error).toBeUndefined()
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    const firstBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as {
-      skills: { name: string }[]
-    }
-    const secondBody = JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string) as {
-      skills: { name: string }[]
-    }
+    const firstBody = parseUploadPayload(fetchMock.mock.calls[0]?.[1]?.body)
+    const secondBody = parseUploadPayload(fetchMock.mock.calls[1]?.[1]?.body)
     expect(firstBody.skills.map((entry) => entry.name)).toEqual(['big-a'])
     expect(secondBody.skills.map((entry) => entry.name)).toEqual(['big-b'])
     expect(inMemoryState.skills['big-a']).toBeTruthy()
@@ -233,9 +258,7 @@ describe('runSkillContributionUpload', () => {
 
     expect(result).toEqual({ uploaded: [], unchanged: [requested.name], skipped: [] })
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const body = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as {
-      skills: { name: string }[]
-    }
+    const body = parseUploadPayload(fetchMock.mock.calls[0]?.[1]?.body)
     expect(body.skills.map((entry) => entry.name)).toEqual([requested.name])
   })
 

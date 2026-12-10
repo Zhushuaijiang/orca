@@ -1,4 +1,3 @@
-import { translate } from '@/i18n/i18n'
 import { RailPageScroll } from '@/components/rail-page/RailPage'
 import { cn } from '@/lib/class-names'
 import { LIST_TABLE_SPAN_TRACKS_CLASS } from '@/lib/list-interaction/list-table-layout'
@@ -124,16 +123,13 @@ export function TaskPageGitLabItemList({
                           useAppStore.getState().recordFeatureInteraction('gitlab-tasks')
                           onOpenFiles(item)
                         }}
-                        aria-label={translate(
-                          'auto.components.TaskPage.viewGitLabMRFiles',
-                          'View files'
-                        )}
+                        aria-label={t('auto.components.TaskPage.viewGitLabMRFiles', 'View files')}
                       >
                         <Files className="size-3.5" />
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom" sideOffset={6}>
-                      {translate('auto.components.TaskPage.viewGitLabMRFiles', 'View files')}
+                      {t('auto.components.TaskPage.viewGitLabMRFiles', 'View files')}
                     </TooltipContent>
                   </Tooltip>
                 ) : null}

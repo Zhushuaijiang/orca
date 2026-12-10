@@ -10,8 +10,8 @@ function agentStatus(paneKey: string): AgentStatusEntry {
     state: 'done',
     prompt: '',
     agentType: 'codex',
-    updatedAt: Date.now(),
-    stateStartedAt: Date.now(),
+    updatedAt: 1_800_000_000_000,
+    stateStartedAt: 1_800_000_000_000,
     stateHistory: []
   }
 }
@@ -29,9 +29,7 @@ describe('Yunxiao terminal paste gate', () => {
     const gated = applyYunxiaoRequirementTerminalPasteGate(text, {
       tabId: 'tab-1',
       leafId: '11111111-1111-4111-8111-111111111111',
-      agentStatusByPaneKey: {
-        [paneKey]: agentStatus(paneKey)
-      }
+      agentStatusByPaneKey: new Map([[paneKey, agentStatus(paneKey)]])
     })
 
     expect(gated).toContain('Orca Yunxiao requirement workflow gate')
@@ -46,7 +44,7 @@ describe('Yunxiao terminal paste gate', () => {
       applyYunxiaoRequirementTerminalPasteGate(text, {
         tabId: 'tab-1',
         leafId: '11111111-1111-4111-8111-111111111111',
-        agentStatusByPaneKey: {}
+        agentStatusByPaneKey: new Map()
       })
     ).toBe(text)
   })

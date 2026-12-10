@@ -5116,6 +5116,8 @@
       "noGitLabTasks": "No GitLab tasks",
       "noLinearTasks": "No Linear tasks",
       "noJiraTasks": "No Jira tasks",
+      "noYunxiaoTasks": "No Yunxiao tasks",
+      "noCodeMergeTasks": "No Code Merge tasks",
       "assignedSubtitle": "Unresolved issues assigned to you",
       "reportedSubtitle": "Unresolved issues you reported",
       "allSubtitle": "Unresolved issues across the selected sites",

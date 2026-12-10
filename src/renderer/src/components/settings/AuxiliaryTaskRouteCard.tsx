@@ -6,7 +6,7 @@ import type {
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import { resolveAuxiliaryModelRoute } from '../../../../shared/auxiliary-model-settings'
 import { listCommitMessageAgentCapabilities } from '../../../../shared/source-control/ai/generation/commit-message-agent-spec'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '../ui/button'
 import { Card, CardContent } from '../ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible'
@@ -29,6 +29,7 @@ export function AuxiliaryTaskRouteCard({
   onChange: (route: AuxiliaryModelRoute) => void
   onReset: () => void
 }): React.JSX.Element {
+  const t = useTranslate()
   const [open, setOpen] = useState(false)
   const effective = resolveAuxiliaryModelRoute(
     { defaults: inherited, tasks: { [task.id]: route } },
@@ -46,7 +47,7 @@ export function AuxiliaryTaskRouteCard({
         ]
           .filter(Boolean)
           .join(' · ')
-      : translate('auxiliary.inherit', 'Use default')
+      : t('auxiliary.inherit', 'Use default')
   return (
     <Card id={`auxiliary-${task.id}`}>
       <CardContent>
@@ -54,22 +55,20 @@ export function AuxiliaryTaskRouteCard({
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h3 className="text-sm font-medium">
-                {translate(`auxiliary.tasks.${task.id}.title`, task.title)}
+                {t(`auxiliary.tasks.${task.id}.title`, task.title)}
               </h3>
               <p className="text-xs text-muted-foreground">
-                {translate(`auxiliary.tasks.${task.id}.description`, task.description)}
+                {t(`auxiliary.tasks.${task.id}.description`, task.description)}
               </p>
               <p className="truncate text-xs text-muted-foreground">{summary}</p>
             </div>
             <div className="flex shrink-0 gap-1">
               <Button variant="ghost" size="sm" onClick={onReset}>
-                {translate('auxiliary.reset', 'Reset')}
+                {t('auxiliary.reset', 'Reset')}
               </Button>
               <CollapsibleTrigger asChild>
                 <Button variant="ghost" size="sm">
-                  {open
-                    ? translate('auxiliary.collapse', 'Collapse')
-                    : translate('auxiliary.change', 'Change')}
+                  {open ? t('auxiliary.collapse', 'Collapse') : t('auxiliary.change', 'Change')}
                 </Button>
               </CollapsibleTrigger>
             </div>

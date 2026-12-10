@@ -2,8 +2,23 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { searchYunxiaoSessions, type YunxiaoSearchOptions } from './yunxiao-requirement-index'
+
+vi.mock(
+  './scanners/opencode/reader-transport/session-scanner-opencode-sqlite-shared-client',
+  async () => {
+    const { OpenCodeSqliteWorkerClient } =
+      await import('./scanners/opencode/reader-transport/session-scanner-opencode-sqlite-worker-client')
+    const { handleOpenCodeSqliteRequest } =
+      await import('./scanners/opencode/reader-transport/session-scanner-opencode-sqlite-dispatch')
+    const { inProcessWorker } = await import('../worker-threads/in-process-worker.test-fixture')
+    const client = new OpenCodeSqliteWorkerClient({
+      workerFactory: inProcessWorker(handleOpenCodeSqliteRequest).factory
+    })
+    return { getNativeOpenCodeSqliteClient: async () => client }
+  }
+)
 
 let options: YunxiaoSearchOptions
 

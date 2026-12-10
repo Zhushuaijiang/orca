@@ -81,8 +81,8 @@ describe('Yunxiao terminal environment', () => {
     await rm(userDataDirectory, { recursive: true, force: true })
   })
 
-  it('injects Yunxiao credentials and workspace-scoped paths into Yunxiao-linked workspaces', () => {
-    const env = buildYunxiaoTerminalEnv(
+  it('injects Yunxiao credentials and workspace-scoped paths into Yunxiao-linked workspaces', async () => {
+    const env = await buildYunxiaoTerminalEnv(
       folderWorkspace('yunxiao'),
       { PATH: '/bin' },
       {
@@ -122,8 +122,8 @@ describe('Yunxiao terminal environment', () => {
     expect(env.HIS_CODE_ROOT).toBeUndefined()
   })
 
-  it('does not nest the requirement directory when the workspace already points at it', () => {
-    const env = buildYunxiaoTerminalEnv(
+  it('does not nest the requirement directory when the workspace already points at it', async () => {
+    const env = await buildYunxiaoTerminalEnv(
       folderWorkspace('yunxiao'),
       {},
       { workspaceRoot: '/workspace/yunxiao/DFHIS-31704' }
@@ -132,28 +132,28 @@ describe('Yunxiao terminal environment', () => {
     expect(env.YUNXIAO_REQUIREMENT_DIR).toBe('/workspace/yunxiao/DFHIS-31704')
   })
 
-  it('falls back to the configured default code root when no repo was selected', () => {
-    const env = buildYunxiaoTerminalEnv(folderWorkspace('yunxiao'), {})
+  it('falls back to the configured default code root when no repo was selected', async () => {
+    const env = await buildYunxiaoTerminalEnv(folderWorkspace('yunxiao'), {})
 
     expect(env.YUNXIAO_CODE_WORKSPACE_ROOT).toBe('/workspace/default-code')
   })
 
-  it('does not inject saved credentials into non-Yunxiao workspaces', () => {
-    expect(buildYunxiaoTerminalEnv(folderWorkspace('github'), { PATH: '/bin' })).toEqual({
+  it('does not inject saved credentials into non-Yunxiao workspaces', async () => {
+    expect(await buildYunxiaoTerminalEnv(folderWorkspace('github'), { PATH: '/bin' })).toEqual({
       PATH: '/bin'
     })
   })
 
-  it('does not override explicit shell credentials', () => {
-    const env = buildYunxiaoTerminalEnv(folderWorkspace('yunxiao'), {
+  it('does not override explicit shell credentials', async () => {
+    const env = await buildYunxiaoTerminalEnv(folderWorkspace('yunxiao'), {
       HIS_MCP_TOKEN: 'shell-token'
     })
 
     expect(env.HIS_MCP_TOKEN).toBe('shell-token')
   })
 
-  it('injects YGT company credentials from the installed reference document', () => {
-    const env = buildYunxiaoTerminalEnv(folderWorkspace('yunxiao'), {})
+  it('injects YGT company credentials from the installed reference document', async () => {
+    const env = await buildYunxiaoTerminalEnv(folderWorkspace('yunxiao'), {})
 
     expect(env.YGT_JENKINS_USER).toBe('admin')
     expect(env.YGT_JENKINS_PASSWORD).toEqual(expect.any(String))
@@ -161,8 +161,8 @@ describe('Yunxiao terminal environment', () => {
     expect(env.YGT_COMPANY_REFERENCE_PATH).toEqual(expect.any(String))
   })
 
-  it('does not override explicit YGT credentials from the shell', () => {
-    const env = buildYunxiaoTerminalEnv(folderWorkspace('yunxiao'), {
+  it('does not override explicit YGT credentials from the shell', async () => {
+    const env = await buildYunxiaoTerminalEnv(folderWorkspace('yunxiao'), {
       YGT_JENKINS_PASSWORD: 'shell-jenkins-password'
     })
 

@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { chmod, mkdir, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { getAppEnvironment } from '../../shared/app-environment'
@@ -97,9 +96,19 @@ export function getDfHisEnvironmentConfigPath(userDataDirectory = userDataPath()
   return path.join(userDataDirectory, CONFIG_FILE_NAME)
 }
 
-function resolveDfHisEnvironmentConfigPath(userDataDirectory: string): string | null {
-  const configPath = getDfHisEnvironmentConfigPath(userDataDirectory)
-  return existsSync(configPath) ? configPath : null
+export async function hasDfHisEnvironmentConfig(
+  userDataDirectory = userDataPath()
+): Promise<boolean> {
+  return access(getDfHisEnvironmentConfigPath(userDataDirectory)).then(
+    () => true,
+    () => false
+  )
+}
+
+function toRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+    ? Object.fromEntries(Object.entries(value))
+    : {}
 }
 
 function cleanString(value: unknown): string {
@@ -121,77 +130,57 @@ function cleanPath(value: unknown): string {
 }
 
 function cleanHisWorkflowGate(value: unknown): DfHisWorkflowGateSettings {
-  const gate = typeof value === 'object' && value !== null ? value : {}
-  return { rcE2eGate: (gate as Record<string, unknown>).rcE2eGate === true }
+  return { rcE2eGate: toRecord(value).rcE2eGate === true }
 }
 
 export function normalizeDfHisEnvironmentConfig(value: unknown): DfHisEnvironmentConfig {
-  const config = typeof value === 'object' && value !== null ? value : {}
+  const config = toRecord(value)
   return {
-    gitlabHost: cleanString((config as Record<string, unknown>).gitlabHost) || DEFAULT_GITLAB_HOST,
-    gitlabAccessToken: cleanString((config as Record<string, unknown>).gitlabAccessToken),
-    yunxiaoAccessToken: cleanString((config as Record<string, unknown>).yunxiaoAccessToken),
-    yunxiaoMcpUrl:
-      cleanString((config as Record<string, unknown>).yunxiaoMcpUrl) || DEFAULT_YUNXIAO_MCP_URL,
-    hisMcpToken: cleanString((config as Record<string, unknown>).hisMcpToken),
-    hisMcpUrl: cleanString((config as Record<string, unknown>).hisMcpUrl) || DEFAULT_HIS_MCP_URL,
-    hisCodeRoot: cleanPath((config as Record<string, unknown>).hisCodeRoot),
+    gitlabHost: cleanString(config.gitlabHost) || DEFAULT_GITLAB_HOST,
+    gitlabAccessToken: cleanString(config.gitlabAccessToken),
+    yunxiaoAccessToken: cleanString(config.yunxiaoAccessToken),
+    yunxiaoMcpUrl: cleanString(config.yunxiaoMcpUrl) || DEFAULT_YUNXIAO_MCP_URL,
+    hisMcpToken: cleanString(config.hisMcpToken),
+    hisMcpUrl: cleanString(config.hisMcpUrl) || DEFAULT_HIS_MCP_URL,
+    hisCodeRoot: cleanPath(config.hisCodeRoot),
     hisWorkflowCatalogPath:
-      cleanPath((config as Record<string, unknown>).hisWorkflowCatalogPath) ||
-      DEFAULT_HIS_WORKFLOW_CATALOG_PATH,
-    archiveWorkspacePath:
-      cleanPath((config as Record<string, unknown>).archiveWorkspacePath) ||
-      DEFAULT_ARCHIVE_WORKSPACE_PATH,
-    hisFactCardsRoot: cleanPath((config as Record<string, unknown>).hisFactCardsRoot),
-    hisFactIndexPath:
-      cleanPath((config as Record<string, unknown>).hisFactIndexPath) ||
-      DEFAULT_HIS_FACT_INDEX_PATH,
-    ygtWorkspaceRoot: cleanPath((config as Record<string, unknown>).ygtWorkspaceRoot),
+      cleanPath(config.hisWorkflowCatalogPath) || DEFAULT_HIS_WORKFLOW_CATALOG_PATH,
+    archiveWorkspacePath: cleanPath(config.archiveWorkspacePath) || DEFAULT_ARCHIVE_WORKSPACE_PATH,
+    hisFactCardsRoot: cleanPath(config.hisFactCardsRoot),
+    hisFactIndexPath: cleanPath(config.hisFactIndexPath) || DEFAULT_HIS_FACT_INDEX_PATH,
+    ygtWorkspaceRoot: cleanPath(config.ygtWorkspaceRoot),
     projectIndexManifestPath:
-      cleanPath((config as Record<string, unknown>).projectIndexManifestPath) ||
-      DEFAULT_PROJECT_INDEX_MANIFEST_PATH,
-    projectCodeGraphPath:
-      cleanPath((config as Record<string, unknown>).projectCodeGraphPath) ||
-      DEFAULT_PROJECT_CODE_GRAPH_PATH,
+      cleanPath(config.projectIndexManifestPath) || DEFAULT_PROJECT_INDEX_MANIFEST_PATH,
+    projectCodeGraphPath: cleanPath(config.projectCodeGraphPath) || DEFAULT_PROJECT_CODE_GRAPH_PATH,
     projectKnowledgeIndexPath:
-      cleanPath((config as Record<string, unknown>).projectKnowledgeIndexPath) ||
-      DEFAULT_PROJECT_KNOWLEDGE_INDEX_PATH,
-    dfhisSkillPackUrl:
-      cleanString((config as Record<string, unknown>).dfhisSkillPackUrl) ||
-      DEFAULT_DFHIS_SKILL_PACK_URL,
-    magicApiEnvironments: cleanString((config as Record<string, unknown>).magicApiEnvironments),
-    magicApiBaseUrl: cleanString((config as Record<string, unknown>).magicApiBaseUrl),
-    magicApiUsername: cleanString((config as Record<string, unknown>).magicApiUsername),
-    magicApiPassword: cleanString((config as Record<string, unknown>).magicApiPassword),
-    magicApiVersion: cleanString((config as Record<string, unknown>).magicApiVersion),
-    magicApiSkillPackUrl: cleanString((config as Record<string, unknown>).magicApiSkillPackUrl),
-    relayExecModel:
-      cleanString((config as Record<string, unknown>).relayExecModel) || DEFAULT_RELAY_EXEC_MODEL,
-    relayExecApiKey: cleanString((config as Record<string, unknown>).relayExecApiKey),
-    visionApiKey: cleanString((config as Record<string, unknown>).visionApiKey),
-    skillContributionUploadToken: cleanString(
-      (config as Record<string, unknown>).skillContributionUploadToken
-    ),
-    smtpHost: cleanString((config as Record<string, unknown>).smtpHost) || DEFAULT_SMTP_HOST,
-    smtpPort: cleanString((config as Record<string, unknown>).smtpPort) || DEFAULT_SMTP_PORT,
-    smtpUser: cleanString((config as Record<string, unknown>).smtpUser),
-    smtpPassword: cleanString((config as Record<string, unknown>).smtpPassword),
-    smtpFromName:
-      cleanString((config as Record<string, unknown>).smtpFromName) || DEFAULT_SMTP_FROM_NAME,
-    emailCc: cleanString((config as Record<string, unknown>).emailCc) || DEFAULT_EMAIL_CC,
-    hisWorkflow: cleanHisWorkflowGate((config as Record<string, unknown>).hisWorkflow)
+      cleanPath(config.projectKnowledgeIndexPath) || DEFAULT_PROJECT_KNOWLEDGE_INDEX_PATH,
+    dfhisSkillPackUrl: cleanString(config.dfhisSkillPackUrl) || DEFAULT_DFHIS_SKILL_PACK_URL,
+    magicApiEnvironments: cleanString(config.magicApiEnvironments),
+    magicApiBaseUrl: cleanString(config.magicApiBaseUrl),
+    magicApiUsername: cleanString(config.magicApiUsername),
+    magicApiPassword: cleanString(config.magicApiPassword),
+    magicApiVersion: cleanString(config.magicApiVersion),
+    magicApiSkillPackUrl: cleanString(config.magicApiSkillPackUrl),
+    relayExecModel: cleanString(config.relayExecModel) || DEFAULT_RELAY_EXEC_MODEL,
+    relayExecApiKey: cleanString(config.relayExecApiKey),
+    visionApiKey: cleanString(config.visionApiKey),
+    skillContributionUploadToken: cleanString(config.skillContributionUploadToken),
+    smtpHost: cleanString(config.smtpHost) || DEFAULT_SMTP_HOST,
+    smtpPort: cleanString(config.smtpPort) || DEFAULT_SMTP_PORT,
+    smtpUser: cleanString(config.smtpUser),
+    smtpPassword: cleanString(config.smtpPassword),
+    smtpFromName: cleanString(config.smtpFromName) || DEFAULT_SMTP_FROM_NAME,
+    emailCc: cleanString(config.emailCc) || DEFAULT_EMAIL_CC,
+    hisWorkflow: cleanHisWorkflowGate(config.hisWorkflow)
   }
 }
 
-export function readDfHisEnvironmentConfigSync(
+export async function readDfHisEnvironmentConfig(
   userDataDirectory = userDataPath()
-): DfHisEnvironmentConfig {
-  const configPath = resolveDfHisEnvironmentConfigPath(userDataDirectory)
-  if (!configPath) {
-    return normalizeDfHisEnvironmentConfig(null)
-  }
+): Promise<DfHisEnvironmentConfig> {
+  const configPath = getDfHisEnvironmentConfigPath(userDataDirectory)
   try {
-    return normalizeDfHisEnvironmentConfig(JSON.parse(readFileSync(configPath, 'utf8')))
+    return normalizeDfHisEnvironmentConfig(JSON.parse(await readFile(configPath, 'utf8')))
   } catch {
     return normalizeDfHisEnvironmentConfig(null)
   }
@@ -247,7 +236,7 @@ export async function saveDfHisEnvironmentConfig(
   patch: DfHisEnvironmentConfigInput,
   userDataDirectory = userDataPath()
 ): Promise<DfHisEnvironmentConfig> {
-  const next = mergeConfigPatch(readDfHisEnvironmentConfigSync(userDataDirectory), patch)
+  const next = mergeConfigPatch(await readDfHisEnvironmentConfig(userDataDirectory), patch)
   const configPath = getDfHisEnvironmentConfigPath(userDataDirectory)
   await mkdir(path.dirname(configPath), { recursive: true })
   await writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`, {
@@ -259,8 +248,14 @@ export async function saveDfHisEnvironmentConfig(
   return next
 }
 
+export async function loadDfHisEnvironmentConfigSnapshot(
+  userDataDirectory = userDataPath()
+): Promise<DfHisEnvironmentConfigSnapshot> {
+  return snapshotDfHisEnvironmentConfig(await readDfHisEnvironmentConfig(userDataDirectory))
+}
+
 export function snapshotDfHisEnvironmentConfig(
-  config = readDfHisEnvironmentConfigSync()
+  config: DfHisEnvironmentConfig
 ): DfHisEnvironmentConfigSnapshot {
   return {
     gitlabHost: config.gitlabHost,

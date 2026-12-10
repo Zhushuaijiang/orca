@@ -26,7 +26,7 @@ describe('DFHIS project runtime resolver', () => {
     await writeFile(path.join(root, 'package.json'), JSON.stringify({ engines: { node: '>=20' } }))
     await writeFile(path.join(root, 'yarn.lock'), '')
 
-    expect(resolveDfHisProjectRuntime(root)).toMatchObject({
+    expect(await resolveDfHisProjectRuntime(root)).toMatchObject({
       family: 'his',
       nodeMajor: 20,
       nodeSource: 'repository',
@@ -38,8 +38,14 @@ describe('DFHIS project runtime resolver', () => {
     const hisRoot = await project('df-web-menzhen')
     const ygtRoot = await project('df-ygt-main')
 
-    expect(resolveDfHisProjectRuntime(hisRoot)).toMatchObject({ family: 'his', nodeMajor: 18 })
-    expect(resolveDfHisProjectRuntime(ygtRoot)).toMatchObject({ family: 'ygt', nodeMajor: 22 })
+    expect(await resolveDfHisProjectRuntime(hisRoot)).toMatchObject({
+      family: 'his',
+      nodeMajor: 18
+    })
+    expect(await resolveDfHisProjectRuntime(ygtRoot)).toMatchObject({
+      family: 'ygt',
+      nodeMajor: 22
+    })
   })
 
   it('accepts Node 24 when a YGT repository declares it', async () => {
@@ -47,7 +53,7 @@ describe('DFHIS project runtime resolver', () => {
     await writeFile(path.join(root, '.nvmrc'), '24\n')
     await writeFile(path.join(root, 'pnpm-lock.yaml'), '')
 
-    expect(resolveDfHisProjectRuntime(root)).toMatchObject({
+    expect(await resolveDfHisProjectRuntime(root)).toMatchObject({
       family: 'ygt',
       nodeMajor: 24,
       packageManager: 'pnpm'
@@ -61,11 +67,11 @@ describe('DFHIS project runtime resolver', () => {
     await mkdir(bin, { recursive: true })
     await writeFile(path.join(bin, 'node'), '')
 
-    expect(resolveDfHisProjectRuntime(root, { homeDirectory, platform: 'win32' }).nodeBinPath).toBe(
-      null
-    )
-    expect(resolveDfHisProjectRuntime(root, { homeDirectory, platform: 'linux' }).nodeBinPath).toBe(
-      bin
-    )
+    expect(
+      (await resolveDfHisProjectRuntime(root, { homeDirectory, platform: 'win32' })).nodeBinPath
+    ).toBe(null)
+    expect(
+      (await resolveDfHisProjectRuntime(root, { homeDirectory, platform: 'linux' })).nodeBinPath
+    ).toBe(bin)
   })
 })

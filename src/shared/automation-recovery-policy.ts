@@ -26,7 +26,8 @@ const CONFIGURATION_FAILURE =
   /(?:not configured|configuration|invalid catalog|not in the catalog|missing environment|workspace .*not found|repository .*not found)/i
 const VERIFICATION_FAILURE =
   /(?:test(?:s)? failed|build failed|verification failed|lint failed|typecheck failed|smoke check failed|Jenkins build .*ended)/i
-const DECISION_FAILURE = /(?:needs[_ -]clarification|blocking question|需求不明确|需要确认|需澄清)/i
+const DECISION_FAILURE =
+  /(?:needs[_ -]clarification|blocking question|\u9700\u6c42\u4e0d\u660e\u786e|\u9700\u8981\u786e\u8ba4|\u9700\u6f84\u6e05)/i
 
 export function getAutomationRecoveryDecision(args: {
   status: AutomationRunStatus

@@ -2,6 +2,7 @@ import type { TaskPageWorkspaceActionsModel } from './task-page/use-task-page-wo
 import { useCallback } from 'react'
 import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
 import { toast } from 'sonner'
+import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import { translate } from '@/i18n/i18n'
 import type { GitLabCommentResult } from '../../../shared/gitlab/gitlab-types'
 
@@ -173,7 +174,11 @@ export function useTaskPageGitLabIssueCreation(
         action: result.url
           ? {
               label: translate('auto.components.TaskPage.9c57663908', 'View'),
-              onClick: () => window.open(result.url, '_blank')
+              onClick: () => {
+                if (result.url) {
+                  openAppHttpLink(result.url)
+                }
+              }
             }
           : undefined
       }

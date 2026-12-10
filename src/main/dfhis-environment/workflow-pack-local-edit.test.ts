@@ -119,10 +119,10 @@ describe('DFHIS workflow pack local edits', () => {
       'skills',
       '.orca-dfhis-workflow-pack.json'
     )
-    const installedManifest = JSON.parse(await readFile(installedManifestPath, 'utf8')) as {
+    const installedManifest: {
       skillHashes?: Record<string, string>
       packageHash: string
-    }
+    } = JSON.parse(await readFile(installedManifestPath, 'utf8'))
     delete installedManifest.skillHashes
     installedManifest.packageHash = 'a'.repeat(64)
     await writeFile(installedManifestPath, `${JSON.stringify(installedManifest, null, 2)}\n`)

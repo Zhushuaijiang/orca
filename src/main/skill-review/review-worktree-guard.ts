@@ -1,9 +1,6 @@
-import { execFile } from 'node:child_process'
+import { runProcess } from '@orca/process-host'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
-import { promisify } from 'node:util'
-
-const execFileAsync = promisify(execFile)
 
 export type WorktreeChangeSnapshot = {
   /** porcelain -z 原始条目（含 XY 状态前缀），用于判定"评审前已存在的改动"。 */
@@ -12,8 +9,15 @@ export type WorktreeChangeSnapshot = {
 
 async function gitStatusPorcelain(cwd: string): Promise<string[] | null> {
   try {
-    const { stdout } = await execFileAsync('git', ['status', '--porcelain=v1', '-z'], { cwd })
-    return stdout.split('\0').filter((entry) => entry.length > 0)
+    const result = await runProcess({
+      program: 'git',
+      args: ['status', '--porcelain=v1', '-z'],
+      cwd
+    })
+    if (result.code !== 0) {
+      return null
+    }
+    return result.stdout.split('\0').filter((entry) => entry.length > 0)
   } catch {
     // Why: folder workspace 或非 git 目录拿不到快照，安全网静默失效（prompt + hook 沙箱仍在）。
     return null
@@ -38,7 +42,7 @@ export async function restoreUnauthorizedWorktreeChanges(
   cwd: string,
   before: WorktreeChangeSnapshot
 ): Promise<{ reverted: string[]; removed: string[] }> {
-  const result = { reverted: [] as string[], removed: [] as string[] }
+  const result: { reverted: string[]; removed: string[] } = { reverted: [], removed: [] }
   if (!before) {
     return result
   }
@@ -58,7 +62,14 @@ export async function restoreUnauthorizedWorktreeChanges(
         result.removed.push(target)
       } else {
         // Why: checkout -- 同时覆盖修改与新增暂存外的删除；Git 2.25 基线兼容（不用 git restore）。
-        await execFileAsync('git', ['checkout', '--', target], { cwd })
+        const checkout = await runProcess({
+          program: 'git',
+          args: ['checkout', '--', target],
+          cwd
+        })
+        if (checkout.code !== 0) {
+          throw new Error(checkout.stderr.trim() || `git checkout exited with ${checkout.code}`)
+        }
         result.reverted.push(target)
       }
     } catch (err) {

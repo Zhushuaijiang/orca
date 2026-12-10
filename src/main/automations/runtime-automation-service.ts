@@ -122,7 +122,7 @@ export function createRuntimeAutomationService(input: {
       const opened = await deps.launchAutomationTerminalAgent(runtime, {
         ...request,
         runs: store.listAutomationRuns(request.automation.id),
-        launchPreferences: resolveForkAutomationLaunchPreferences(store, request.automation)
+        launchPreferences: await resolveForkAutomationLaunchPreferences(store, request.automation)
       })
       // Let the watcher retry wait timeouts until completion or its observation deadline.
       return finishLaunch(deps, request, opened)

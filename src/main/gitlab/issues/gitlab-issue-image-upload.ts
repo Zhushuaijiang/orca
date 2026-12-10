@@ -38,12 +38,28 @@ function execErrorOutput(error: unknown): string {
   if (!error || typeof error !== 'object') {
     return String(error)
   }
-  const execLike = error as { stdout?: unknown; stderr?: unknown; message?: unknown }
   return (
-    [execLike.stdout, execLike.stderr, execLike.message]
+    [
+      'stdout' in error ? error.stdout : undefined,
+      'stderr' in error ? error.stderr : undefined,
+      'message' in error ? error.message : undefined
+    ]
       .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
       .join('\n') || String(error)
   )
+}
+
+function parseGitLabUploadResponse(rawJson: string, alt: string): string {
+  const data: unknown = JSON.parse(rawJson)
+  if (typeof data === 'object' && data !== null) {
+    if ('markdown' in data && typeof data.markdown === 'string' && data.markdown.trim()) {
+      return data.markdown
+    }
+    if ('url' in data && typeof data.url === 'string' && data.url.trim()) {
+      return `![${alt}](${data.url})`
+    }
+  }
+  throw new Error('Unexpected response from GitLab upload')
 }
 
 async function getGlabAuthStatusOutput(args: {
@@ -164,14 +180,7 @@ async function uploadGitLabIssueBodyImageWithNodeMultipart(args: {
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}: ${text}`)
   }
-  const data = JSON.parse(text) as { markdown?: string; url?: string }
-  if (typeof data.markdown === 'string' && data.markdown.trim()) {
-    return data.markdown
-  }
-  if (typeof data.url === 'string' && data.url.trim()) {
-    return `![${args.alt}](${data.url})`
-  }
-  throw new Error('Unexpected response from GitLab upload')
+  return parseGitLabUploadResponse(text, args.alt)
 }
 
 async function uploadGitLabIssueBodyImage(args: {
@@ -208,14 +217,7 @@ async function uploadGitLabIssueBodyImage(args: {
         ],
         glabRepoExecOptions(args.repoPath, args.connectionId, args.localGitOptions)
       )
-      const data = JSON.parse(stdout) as { markdown?: string; url?: string }
-      if (typeof data.markdown === 'string' && data.markdown.trim()) {
-        return data.markdown
-      }
-      if (typeof data.url === 'string' && data.url.trim()) {
-        return `![${args.alt}](${data.url})`
-      }
-      throw new Error('Unexpected response from GitLab upload')
+      return parseGitLabUploadResponse(stdout, args.alt)
     } catch (error) {
       try {
         return await uploadGitLabIssueBodyImageWithNodeMultipart({

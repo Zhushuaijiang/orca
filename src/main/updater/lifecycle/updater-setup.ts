@@ -1,6 +1,8 @@
 import { initDfhisUpdater } from '../../dfhis-updater'
-import { resolveReleaseFeedConfig } from '../../updater-release-feed-config'
-import { join } from 'node:path'
+import {
+  resolveAppReleaseFeedConfig,
+  resolveReleaseFeedConfigFromEnv
+} from '../../updater-release-feed-config'
 import { app } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type { ReleaseBuild, ReleaseChannel } from '../../../shared/updater/release-channel'
@@ -59,14 +61,6 @@ export type UpdaterSetupOptions = {
   getAutomaticUpdates?: () => boolean
   installMode?: UpdateInstallMode
   onBeforeQuitFailure?: PreQuitCleanupFailureMode
-}
-
-function getPackageJsonPath(): string | undefined {
-  try {
-    return join(app.getAppPath(), 'package.json')
-  } catch {
-    return undefined
-  }
 }
 
 export class UpdaterSetup extends UpdaterDownloadInstall {
@@ -166,7 +160,13 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
   }
 
   setupAutoUpdater(mainWindow: BrowserWindow | null, opts?: UpdaterSetupOptions): void {
-    this.releaseFeedConfig = resolveReleaseFeedConfig(getPackageJsonPath())
+    this.releaseFeedConfig = resolveReleaseFeedConfigFromEnv()
+    void resolveAppReleaseFeedConfig(() => app.getAppPath()).then((config) => {
+      this.releaseFeedConfig = config
+      if (app.isPackaged && this.activeUpdateSource === 'release' && config.mode === 'github') {
+        this.getAutoUpdater().setFeedURL(getGenericUpdateFeedOptions(config.latestDownloadUrl))
+      }
+    })
     // Keep direct-window callers compatible; desktop composition supplies the lifecycle getter.
     this.getMainWindow = opts?.getMainWindow ?? (mainWindow ? () => mainWindow : this.getMainWindow)
     initDfhisUpdater((status) => this.sendStatus(status))

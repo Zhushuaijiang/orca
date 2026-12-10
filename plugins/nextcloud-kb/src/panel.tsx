@@ -433,7 +433,7 @@ async function downloadEntry(entry: KbEntry): Promise<void> {
 }
 
 function mimeFor(name: string): string {
-  const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase()
+  const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ''
   switch (ext) {
     case 'png':
       return 'image/png'
@@ -700,9 +700,15 @@ async function toggleMcp(): Promise<void> {
       await plugin.request('kb.mcp.stop')
       set(mcpState, null)
     } else {
-      const result = (await plugin.request('kb.mcp.start')) as {
-        url: string
-        configFile: string
+      const result = await plugin.request('kb.mcp.start')
+      if (
+        typeof result !== 'object' ||
+        result === null ||
+        Array.isArray(result) ||
+        typeof result.url !== 'string' ||
+        typeof result.configFile !== 'string'
+      ) {
+        throw new Error('MCP 启动返回了无效响应')
       }
       set(mcpState, { running: true, url: result.url, configFile: result.configFile })
     }

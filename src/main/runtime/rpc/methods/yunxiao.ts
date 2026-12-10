@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
 import type { YunxiaoTodoPoolUpdateArgs, YunxiaoWorkItem } from '../../../../shared/yunxiao-types'
 import { archiveYunxiaoRequirement, createYunxiaoRequirement } from '../../../yunxiao/client'
 import {
@@ -7,6 +8,7 @@ import {
 } from '../../../yunxiao/work-item-detail'
 import { listYunxiaoRequirementFieldOptions } from '../../../yunxiao/requirement-field-options'
 import { listYunxiaoWorkItems } from '../../../yunxiao/work-item-list'
+import { normalizeYunxiaoRequirementContract } from '../../../persistence/scheduling-automations/yunxiao-requirement-contract-normalization'
 import { defineMethod } from '../core'
 import {
   OptionalBoolean,
@@ -15,85 +17,103 @@ import {
   requiredString
 } from '../../../../shared/rpc-contract/rpc-param-primitives'
 
-const YunxiaoWorkItemCategory = z.enum(['Req', 'Task', 'Bug', 'all']).optional()
-const YunxiaoRelationId = z.union([z.string(), z.null()]).optional()
-const PositiveInteger = z.number().int().positive().optional()
+const YunxiaoWorkItemCategory = lazyZodSchema(() =>
+  z.enum(['Req', 'Task', 'Bug', 'all']).optional()
+)
+const YunxiaoRelationId = lazyZodSchema(() => z.union([z.string(), z.null()]).optional())
+const PositiveInteger = lazyZodSchema(() => z.number().int().positive().optional())
 
-const YunxiaoListWorkItems = z
-  .object({
-    filters: z
-      .object({
-        category: YunxiaoWorkItemCategory,
-        statusIds: z.array(z.string()).optional(),
-        sprintId: YunxiaoRelationId,
-        assigneeId: YunxiaoRelationId,
-        participantId: YunxiaoRelationId,
-        query: YunxiaoRelationId,
-        page: PositiveInteger,
-        perPage: PositiveInteger
-      })
-      .optional()
-  })
-  .optional()
-  .default({})
-
-const YunxiaoPriority = z.enum(['low', 'medium', 'high', 'urgent']).optional()
-const YunxiaoCreateRequirement = z.object({
-  title: requiredString('Title is required.'),
-  description: OptionalString,
-  priority: YunxiaoPriority,
-  businessPriority: OptionalString,
-  system: OptionalString,
-  customer: OptionalString,
-  labels: z.array(z.string()).optional(),
-  assignee: YunxiaoRelationId,
-  archiveAfterCreate: OptionalBoolean
-})
-
-const YunxiaoArchiveRequirement = z.object({
-  workItemIdOrUrl: requiredString('Yunxiao work item id or URL is required.'),
-  dispatch: OptionalBoolean,
-  reviewMode: z.enum(['deep', 'quick']).optional()
-})
-
-const YunxiaoWorkItemDetail = z.object({
-  workItemIdOrUrl: requiredString('Yunxiao work item id or URL is required.')
-})
-
-const YunxiaoUpdateWorkItemDescription = z.object({
-  workItemIdOrUrl: requiredString('Yunxiao work item id or URL is required.'),
-  description: requiredString('Description is required.')
-})
-
-const YunxiaoTodoPoolStatus = z.enum([
-  'queued',
-  'needs-clarification',
-  'ready-to-build',
-  'archived',
-  'running',
-  'dispatched',
-  'workspace-created',
-  'failed',
-  'done',
-  'dismissed'
-])
-
-const YunxiaoTodoPoolAdd = z.object({
-  items: z.array(z.custom<YunxiaoWorkItem>((value) => Boolean(value))).default([])
-})
-
-const YunxiaoTodoPoolUpdate = z.object({
-  id: requiredString('Missing Yunxiao todo pool item id'),
-  updates: z
+const YunxiaoListWorkItems = lazyZodSchema(() =>
+  z
     .object({
-      poolStatus: YunxiaoTodoPoolStatus.optional(),
-      poolOrder: OptionalFiniteNumber,
-      notes: OptionalString,
-      lastError: z.union([z.string(), z.null()]).optional(),
-      requirementContract: z.unknown().optional()
+      filters: z
+        .object({
+          category: YunxiaoWorkItemCategory,
+          statusIds: z.array(z.string()).optional(),
+          sprintId: YunxiaoRelationId,
+          assigneeId: YunxiaoRelationId,
+          participantId: YunxiaoRelationId,
+          query: YunxiaoRelationId,
+          page: PositiveInteger,
+          perPage: PositiveInteger
+        })
+        .optional()
     })
+    .optional()
     .default({})
-})
+)
+
+const YunxiaoPriority = lazyZodSchema(() => z.enum(['low', 'medium', 'high', 'urgent']).optional())
+const YunxiaoCreateRequirement = lazyZodSchema(() =>
+  z.object({
+    title: requiredString('Title is required.'),
+    description: OptionalString,
+    priority: YunxiaoPriority,
+    businessPriority: OptionalString,
+    system: OptionalString,
+    customer: OptionalString,
+    labels: z.array(z.string()).optional(),
+    assignee: YunxiaoRelationId,
+    archiveAfterCreate: OptionalBoolean
+  })
+)
+
+const YunxiaoArchiveRequirement = lazyZodSchema(() =>
+  z.object({
+    workItemIdOrUrl: requiredString('Yunxiao work item id or URL is required.'),
+    dispatch: OptionalBoolean,
+    reviewMode: z.enum(['deep', 'quick']).optional()
+  })
+)
+
+const YunxiaoWorkItemDetail = lazyZodSchema(() =>
+  z.object({
+    workItemIdOrUrl: requiredString('Yunxiao work item id or URL is required.')
+  })
+)
+
+const YunxiaoUpdateWorkItemDescription = lazyZodSchema(() =>
+  z.object({
+    workItemIdOrUrl: requiredString('Yunxiao work item id or URL is required.'),
+    description: requiredString('Description is required.')
+  })
+)
+
+const YunxiaoTodoPoolStatus = lazyZodSchema(() =>
+  z.enum([
+    'queued',
+    'needs-clarification',
+    'ready-to-build',
+    'archived',
+    'running',
+    'dispatched',
+    'workspace-created',
+    'failed',
+    'done',
+    'dismissed'
+  ])
+)
+
+const YunxiaoTodoPoolAdd = lazyZodSchema(() =>
+  z.object({
+    items: z.array(z.custom<YunxiaoWorkItem>((value) => Boolean(value))).default([])
+  })
+)
+
+const YunxiaoTodoPoolUpdate = lazyZodSchema(() =>
+  z.object({
+    id: requiredString('Missing Yunxiao todo pool item id'),
+    updates: z
+      .object({
+        poolStatus: YunxiaoTodoPoolStatus.optional(),
+        poolOrder: OptionalFiniteNumber,
+        notes: OptionalString,
+        lastError: z.union([z.string(), z.null()]).optional(),
+        requirementContract: z.unknown().optional()
+      })
+      .default({})
+  })
+)
 
 export const YUNXIAO_METHODS = [
   defineMethod({
@@ -148,11 +168,16 @@ export const YUNXIAO_METHODS = [
     name: 'yunxiao.updateTodoPoolItem',
     permission: 'workspace',
     params: YunxiaoTodoPoolUpdate,
-    handler: (params, { runtime }) =>
-      runtime.updateYunxiaoTodoPoolItem(
-        params.id,
-        params.updates as YunxiaoTodoPoolUpdateArgs['updates']
-      )
+    handler: (params, { runtime }) => {
+      const { requirementContract, ...rest } = params.updates
+      const updates: YunxiaoTodoPoolUpdateArgs['updates'] = {
+        ...rest,
+        ...(requirementContract !== undefined
+          ? { requirementContract: normalizeYunxiaoRequirementContract(requirementContract) }
+          : {})
+      }
+      return runtime.updateYunxiaoTodoPoolItem(params.id, updates)
+    }
   }),
   defineMethod({
     name: 'yunxiao.removeTodoPoolItem',

@@ -149,6 +149,7 @@ export function openSessionSearchDatabase(path: string): SyncDatabase {
       // Each small commit adds an FTS segment; wider merges mean fewer levels rewriting it (#36666).
       db.prepare("INSERT INTO messages_fts(messages_fts, rank) VALUES ('automerge', 8)").run()
       // Older Cursor rows omitted the file-time fallback; repair metadata without rereading transcripts.
+      // Existing Antigravity rows lacked sidecar cwd enrichment; schedule a one-time reread without rebuilding FTS.
       db.exec(`
         UPDATE sessions SET updated_at = (
           SELECT strftime('%Y-%m-%dT%H:%M:%fZ', CAST(files.mtime_ms AS INTEGER) / 1000.0, 'unixepoch')
@@ -156,33 +157,17 @@ export function openSessionSearchDatabase(path: string): SyncDatabase {
         )
         WHERE agent = 'cursor' AND updated_at IS NULL
           AND EXISTS (SELECT 1 FROM files WHERE files.path = sessions.file_path
-            AND files.session_row_id = sessions.id)
+            AND files.session_row_id = sessions.id);
+        UPDATE files SET state = 'due'
+        WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = 'antigravity_cwd_backfill_v1')
+          AND session_row_id IN (
+            SELECT id FROM sessions WHERE agent = 'antigravity' AND cwd IS NULL
+          );
+        INSERT OR IGNORE INTO meta(key, value) VALUES ('antigravity_cwd_backfill_v1', '1');
       `)
       addSessionSearchPrefixHashColumn(db)
-      markUnenrichedAntigravityFilesDue(db)
     }
   })
-}
-
-/** Existing Antigravity rows lacked sidecar cwd enrichment; schedule a one-time reread without rebuilding FTS. */
-export function markUnenrichedAntigravityFilesDue(db: SyncDatabase): void {
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    const applied = db.prepare("SELECT 1 FROM meta WHERE key = 'antigravity_cwd_backfill_v1'").get()
-    if (!applied) {
-      db.exec(`
-        UPDATE files SET state = 'due'
-        WHERE session_row_id IN (
-          SELECT id FROM sessions WHERE agent = 'antigravity' AND cwd IS NULL
-        )
-      `)
-      db.prepare("INSERT INTO meta(key, value) VALUES ('antigravity_cwd_backfill_v1', '1')").run()
-    }
-    db.exec('COMMIT')
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
-  }
 }
 
 /** Version 8 indexes predate the column; check under the write lock so concurrent openers add it once. */

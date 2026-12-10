@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process'
+import { runProcess } from '@orca/process-host'
 import path from 'node:path'
 import { getAppEnvironment } from '../../shared/app-environment'
-import { readDfHisEnvironmentConfigSync } from '../dfhis-environment/config'
+import { readDfHisEnvironmentConfig } from '../dfhis-environment/config'
 
 const DIRECT_ARCHIVE_SCRIPT_RELATIVE_PATH = path.join(
   'dfhis',
@@ -35,46 +35,52 @@ function pythonCommandCandidates(): readonly { command: string; args: readonly s
       ]
 }
 
-function runPythonJson(
+function parseDirectArchivePayload(stdout: string): DirectArchivePayload {
+  const parsed: unknown = JSON.parse(stdout)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {}
+  }
+  const payload: DirectArchivePayload = {}
+  if ('ok' in parsed && typeof parsed.ok === 'boolean') {
+    payload.ok = parsed.ok
+  }
+  if ('work_item_id' in parsed && typeof parsed.work_item_id === 'string') {
+    payload.work_item_id = parsed.work_item_id
+  }
+  if ('message' in parsed && typeof parsed.message === 'string') {
+    payload.message = parsed.message
+  }
+  if ('error' in parsed && typeof parsed.error === 'string') {
+    payload.error = parsed.error
+  }
+  return payload
+}
+
+async function runPythonJson(
   candidate: { command: string; args: readonly string[] },
   args: readonly string[],
   env: NodeJS.ProcessEnv,
   timeoutMs: number
 ): Promise<DirectArchivePayload> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(candidate.command, [...candidate.args, ...args], {
-      env,
-      stdio: ['ignore', 'pipe', 'pipe']
-    })
-    let stdout = ''
-    let stderr = ''
-    const timer = setTimeout(() => {
-      child.kill('SIGTERM')
-    }, timeoutMs)
-    child.stdout.on('data', (chunk) => {
-      stdout += String(chunk)
-    })
-    child.stderr.on('data', (chunk) => {
-      stderr += String(chunk)
-    })
-    child.on('error', reject)
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      if (code !== 0) {
-        reject(new Error(stderr.trim() || stdout.trim() || `Python exited with ${code}`))
-        return
-      }
-      try {
-        resolve(JSON.parse(stdout) as DirectArchivePayload)
-      } catch (error) {
-        reject(error)
-      }
-    })
+  const result = await runProcess({
+    program: candidate.command,
+    args: [...candidate.args, ...args],
+    env,
+    timeoutMs
   })
+  if (result.timedOut) {
+    throw new Error(result.stderr.trim() || result.stdout.trim() || 'Python archive timed out')
+  }
+  if (result.code !== 0) {
+    throw new Error(
+      result.stderr.trim() || result.stdout.trim() || `Python exited with ${result.code}`
+    )
+  }
+  return parseDirectArchivePayload(result.stdout)
 }
 
 export async function runDirectYunxiaoArchive(target: string): Promise<DirectArchivePayload> {
-  const config = readDfHisEnvironmentConfigSync()
+  const config = await readDfHisEnvironmentConfig()
   const scriptPath = getDirectArchiveScriptPath()
   const env = {
     ...process.env,

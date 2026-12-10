@@ -54,7 +54,7 @@ export function resolveAiVaultSessionLaunchTarget(args: {
       ? resolveAiVaultSessionWorktreeInfo({
           session: args.session,
           repos: args.targetState.repos,
-          worktrees: Object.values(args.targetState.worktreesByRepo)
+          worktrees: Object.values(selectWorktreesByRepo(args.targetState))
             .flat()
             .filter((worktree) => !worktree.isArchived),
           activeWorktreeId: args.activeWorktreeId

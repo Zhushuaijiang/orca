@@ -139,7 +139,7 @@ describe('resolveYgtCompanyEnvironmentReferencePath', () => {
     await writeReference(bundled, REFERENCE_RELATIVE_PARTS, MINIMAL_REFERENCE)
 
     expect(
-      resolveYgtCompanyEnvironmentReferencePath({
+      await resolveYgtCompanyEnvironmentReferencePath({
         homeDirectory: home,
         bundledPackPath: bundled
       })
@@ -152,7 +152,7 @@ describe('resolveYgtCompanyEnvironmentReferencePath', () => {
     const bundledPath = await writeReference(bundled, REFERENCE_RELATIVE_PARTS, MINIMAL_REFERENCE)
 
     expect(
-      resolveYgtCompanyEnvironmentReferencePath({
+      await resolveYgtCompanyEnvironmentReferencePath({
         homeDirectory: home,
         bundledPackPath: bundled
       })
@@ -164,7 +164,7 @@ describe('resolveYgtCompanyEnvironmentReferencePath', () => {
     const bundled = await temporaryHome()
 
     expect(
-      resolveYgtCompanyEnvironmentReferencePath({
+      await resolveYgtCompanyEnvironmentReferencePath({
         homeDirectory: home,
         bundledPackPath: bundled
       })
@@ -190,7 +190,10 @@ describe('getYgtCompanyEnvironment', () => {
     const bundled = await temporaryHome()
     const bundledPath = await writeReference(bundled, REFERENCE_RELATIVE_PARTS, MINIMAL_REFERENCE)
 
-    const environment = getYgtCompanyEnvironment({ homeDirectory: home, bundledPackPath: bundled })
+    const environment = await getYgtCompanyEnvironment({
+      homeDirectory: home,
+      bundledPackPath: bundled
+    })
 
     expect(environment).not.toBeNull()
     expect(environment?.sourcePath).toBe(bundledPath)
@@ -207,7 +210,9 @@ describe('getYgtCompanyEnvironment', () => {
     const home = await temporaryHome()
     const bundled = await temporaryHome()
 
-    expect(getYgtCompanyEnvironment({ homeDirectory: home, bundledPackPath: bundled })).toBeNull()
+    expect(
+      await getYgtCompanyEnvironment({ homeDirectory: home, bundledPackPath: bundled })
+    ).toBeNull()
   })
 })
 
@@ -229,7 +234,7 @@ describe('describeYgtCompanyEnvironmentStatus', () => {
     const bundled = await temporaryHome()
     await writeReference(bundled, REFERENCE_RELATIVE_PARTS, MINIMAL_REFERENCE)
 
-    const message = describeYgtCompanyEnvironmentStatus({
+    const message = await describeYgtCompanyEnvironmentStatus({
       homeDirectory: home,
       bundledPackPath: bundled
     })
@@ -243,7 +248,7 @@ describe('describeYgtCompanyEnvironmentStatus', () => {
     const home = await temporaryHome()
     const bundled = await temporaryHome()
 
-    const message = describeYgtCompanyEnvironmentStatus({
+    const message = await describeYgtCompanyEnvironmentStatus({
       homeDirectory: home,
       bundledPackPath: bundled
     })

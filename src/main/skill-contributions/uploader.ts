@@ -1,6 +1,6 @@
 import { hostname } from 'node:os'
 import {
-  readDfHisEnvironmentConfigSync,
+  readDfHisEnvironmentConfig,
   type DfHisEnvironmentConfig
 } from '../dfhis-environment/config'
 import { collectLocalSkills, type CollectedSkill } from './collect-local-skills'
@@ -56,7 +56,9 @@ export type SkillContributionUploadOptions = {
   skillName?: string
 }
 
-export function resolveSkillContributionUploadToken(config: DfHisEnvironmentConfig): string {
+export function resolveSkillContributionUploadToken(
+  config: Pick<DfHisEnvironmentConfig, 'skillContributionUploadToken'>
+): string {
   return (
     process.env.SKILL_CONTRIB_UPLOAD_TOKEN?.trim() ||
     config.skillContributionUploadToken ||
@@ -73,7 +75,7 @@ export async function runSkillContributionUpload(
     if (!identity) {
       return result
     }
-    const config = readDfHisEnvironmentConfigSync()
+    const config = await readDfHisEnvironmentConfig()
     const origin = await resolveSkillContributionServerOrigin(config)
     const remoteOfficialAggregates = await fetchRemoteOfficialAggregates(
       skillPackUrlForOrigin(config, origin)
@@ -130,10 +132,20 @@ export async function runSkillContributionUpload(
       }
       const body: unknown = await response.json().catch(() => null)
       const stored = new Set(
-        body && typeof body === 'object' && Array.isArray((body as { results?: unknown }).results)
-          ? (body as { results: { skill?: unknown; status?: unknown }[] }).results
-              .filter((entry) => entry.status === 'stored' && typeof entry.skill === 'string')
-              .map((entry) => entry.skill as string)
+        body && typeof body === 'object' && 'results' in body && Array.isArray(body.results)
+          ? body.results.flatMap((entry: unknown) => {
+              if (
+                entry &&
+                typeof entry === 'object' &&
+                'status' in entry &&
+                entry.status === 'stored' &&
+                'skill' in entry &&
+                typeof entry.skill === 'string'
+              ) {
+                return [entry.skill]
+              }
+              return []
+            })
           : batch.map((skill) => skill.name)
       )
       for (const skill of batch) {

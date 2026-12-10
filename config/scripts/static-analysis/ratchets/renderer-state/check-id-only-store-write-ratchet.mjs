@@ -41,7 +41,19 @@ export const NOT_HOST_TWINNED = new Map([
   ['AutomationPersistence.advanceAutomationNextRuns', 'automation ids are minted UUIDs'],
   ['AutomationPersistence.deleteAutomation', 'automation ids are minted UUIDs'],
   ['AutomationPersistence.disableAutomations', 'automation ids are minted UUIDs'],
+  [
+    'AutomationPersistence.setAutomationRunYunxiaoTodoPoolClaim',
+    'automation run ids are minted UUIDs'
+  ],
   ['AutomationPersistence.updateAutomation', 'automation ids are minted UUIDs'],
+  [
+    'YunxiaoTodoPoolOperations.removeYunxiaoTodoPoolItem',
+    'todo pool ids identify Yunxiao work items, not host-twinned repos or worktrees'
+  ],
+  [
+    'YunxiaoTodoPoolOperations.updateYunxiaoTodoPoolItem',
+    'todo pool ids identify Yunxiao work items, not host-twinned repos or worktrees'
+  ],
   [
     'MetadataLineageOperations.removeUnhostedWorktreeMeta',
     'acts only on a row no host stamped; it refuses a stamped one'

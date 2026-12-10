@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { expect } from './desktop/electron-fixtures/orca-app'
+import { expect } from '@playwright/test'
 import {
   test,
   auxiliaryModels,
@@ -20,6 +20,7 @@ test('discusses, dispatches task models, settles workers and returns review to t
   electronApp,
   testRepoPath
 }, testInfo) => {
+  // Multi-turn E2E launches Electron, runs worker dispatches, and completes a 3-round review handoff.
   test.setTimeout(240_000)
   await waitForSessionReady(orcaPage)
   const worktreeId = await waitForActiveWorktree(orcaPage)

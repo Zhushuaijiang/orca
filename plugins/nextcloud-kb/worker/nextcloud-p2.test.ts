@@ -32,6 +32,14 @@ function response(
   return new Response(body, { status, headers: init.headers })
 }
 
+function errorCode(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
+}
+
+function headerValue(headers: HeadersInit | undefined, name: string): string | undefined {
+  return new Headers(headers).get(name) ?? undefined
+}
+
 test('createShareLink posts shareType 3 and returns the OCS url', async () => {
   const seen: { url?: string; body?: string } = {}
   const fetchLike: FetchLike = (url, init) => {
@@ -67,7 +75,7 @@ test('createDirectory MKCOLs and maps 405 to conflict', async () => {
   const existsFetch: FetchLike = () => Promise.resolve(response('', { status: 405 }))
   await assert.rejects(
     () => createDirectory(existsFetch, connection, '/新目录'),
-    (error: unknown) => (error as { code?: string }).code === 'conflict'
+    (error: unknown) => errorCode(error) === 'conflict'
   )
 })
 
@@ -82,7 +90,7 @@ test('deleteEntry DELETEs and maps 423 to conflict', async () => {
   const lockedFetch: FetchLike = () => Promise.resolve(response('', { status: 423 }))
   await assert.rejects(
     () => deleteEntry(lockedFetch, connection, '/旧目录'),
-    (error: unknown) => (error as { code?: string }).code === 'conflict'
+    (error: unknown) => errorCode(error) === 'conflict'
   )
 })
 
@@ -90,7 +98,7 @@ test('moveEntry sends a Destination header and maps 412 to conflict', async () =
   const seen: { destination?: string; method?: string } = {}
   const okFetch: FetchLike = (_url, init) => {
     seen.method = init.method ?? ''
-    seen.destination = (init.headers as Record<string, string>)?.Destination
+    seen.destination = headerValue(init.headers, 'Destination')
     return Promise.resolve(response('', { status: 201 }))
   }
   await moveEntry(okFetch, connection, '/a/旧名.md', '/b/新名.md')
@@ -102,7 +110,7 @@ test('moveEntry sends a Destination header and maps 412 to conflict', async () =
   const conflictFetch: FetchLike = () => Promise.resolve(response('', { status: 412 }))
   await assert.rejects(
     () => moveEntry(conflictFetch, connection, '/a.md', '/b.md'),
-    (error: unknown) => (error as { code?: string }).code === 'conflict'
+    (error: unknown) => errorCode(error) === 'conflict'
   )
 })
 
@@ -111,7 +119,7 @@ test('uploadBytes PUTs the bytes with a content type', async () => {
   const fetchLike: FetchLike = (url, init) => {
     seen.url = url
     seen.method = init.method ?? ''
-    seen.type = (init.headers as Record<string, string>)?.['Content-Type']
+    seen.type = headerValue(init.headers, 'Content-Type')
     return Promise.resolve(response('', { status: 201, headers: { 'OC-ETag': '"up-etag"' } }))
   }
   const bytes = Uint8Array.from('PDFDATA', (char) => char.charCodeAt(0))
@@ -137,7 +145,7 @@ test('search fixtures keep cursor parsing stable (regression guard)', () => {
 test('readBlobChunk sends a Range header and reports total and done', async () => {
   const seen: { range?: string } = {}
   const fetchLike: FetchLike = (_url, init) => {
-    seen.range = (init.headers as Record<string, string>)?.Range
+    seen.range = headerValue(init.headers, 'Range')
     return Promise.resolve(
       response('0123', {
         status: 206,

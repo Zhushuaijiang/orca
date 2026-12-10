@@ -21,13 +21,13 @@ export function stripInheritedAgentHookRuntimeEnv(
   return cleanBaseEnv
 }
 
-export function buildYunxiaoFolderTerminalEnv(args: {
+export async function buildYunxiaoFolderTerminalEnv(args: {
   folderWorkspace: FolderWorkspace
   scopeId: string
   scopePath: string
   env: Record<string, string>
   repos: readonly Repo[]
-}): Record<string, string> {
+}): Promise<Record<string, string>> {
   const { folderWorkspace, scopeId, scopePath, env, repos } = args
   // Why: a linked Yunxiao requirement workspace carries the DFHIS environment
   // (requirement dir, code root, MCP credentials) into every spawned PTY.

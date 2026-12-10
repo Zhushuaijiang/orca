@@ -3,9 +3,7 @@ import { createWriteStream } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { spawn, type SpawnOptions } from 'node:child_process'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { runProcess, spawnProcess } from '@orca/process-host'
 
 import { app, dialog, net, shell } from 'electron'
 
@@ -13,7 +11,12 @@ import { compareAppVersions } from '../shared/app-version'
 import type { UpdateStatus } from '../shared/types'
 import { installDfhisUpdateOnMac } from './dfhis-mac-update-install'
 
-const execFileAsync = promisify(execFile)
+async function runCheckedProcess(program: string, args: readonly string[]): Promise<void> {
+  const result = await runProcess({ program, args })
+  if (result.code !== 0) {
+    throw new Error(result.stderr.trim() || `${program} exited with ${result.code ?? 'unknown'}`)
+  }
+}
 
 // Why: the DFHIS release feed is a plain static server; latest.json is the
 // single manifest the publish pipeline keeps current (see
@@ -82,31 +85,33 @@ function manifestBaseUrl(manifestUrl: string): string {
   return manifestUrl.replace(/latest\.json$/, '')
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 function asDownload(value: unknown): DfhisUpdateDownload | undefined {
-  if (!value || typeof value !== 'object') {
+  if (!isRecord(value)) {
     return undefined
   }
-  const record = value as Record<string, unknown>
-  return typeof record.path === 'string' && typeof record.sha256 === 'string'
+  return typeof value.path === 'string' && typeof value.sha256 === 'string'
     ? {
-        path: record.path,
-        size: typeof record.size === 'number' ? record.size : 0,
-        sha256: record.sha256
+        path: value.path,
+        size: typeof value.size === 'number' ? value.size : 0,
+        sha256: value.sha256
       }
     : undefined
 }
 
 export function parseDfhisUpdateManifest(value: unknown): DfhisUpdateManifest | null {
-  if (!value || typeof value !== 'object') {
+  if (!isRecord(value)) {
     return null
   }
-  const record = value as Record<string, unknown>
-  if (typeof record.version !== 'string' || !record.version.trim()) {
+  if (typeof value.version !== 'string' || !value.version.trim()) {
     return null
   }
-  const downloads = (record.downloads ?? {}) as Record<string, unknown>
+  const downloads = isRecord(value.downloads) ? value.downloads : {}
   return {
-    version: record.version.trim(),
+    version: value.version.trim(),
     downloads: {
       macos: asDownload(downloads.macos),
       windows: asDownload(downloads.windows)
@@ -187,17 +192,16 @@ function defaultDeps(): DfhisUpdaterDeps {
       })
     },
     spawnDetached: (file) => {
-      const options: SpawnOptions = { detached: true, stdio: 'ignore' }
-      spawn(file, [], options).unref()
+      spawnProcess({ program: file, args: [], detached: true, stdio: 'ignore' }).unref()
     },
     getInstallBundlePath: defaultInstallBundlePath,
     extractAppArchive: async (archivePath, destDir) => {
-      await execFileAsync('ditto', ['-xk', archivePath, destDir])
+      await runCheckedProcess('ditto', ['-xk', archivePath, destDir])
     },
     submitDetachedInstaller: async ({ label, scriptPath }) => {
       // Why: a stale job from a failed attempt would hold the label; replace it.
-      await execFileAsync('launchctl', ['remove', label]).catch(() => {})
-      await execFileAsync('launchctl', ['submit', '-l', label, '--', '/bin/zsh', scriptPath])
+      await runProcess({ program: 'launchctl', args: ['remove', label] }).catch(() => {})
+      await runCheckedProcess('launchctl', ['submit', '-l', label, '--', '/bin/zsh', scriptPath])
     },
     quitApp: () => {
       app.quit()

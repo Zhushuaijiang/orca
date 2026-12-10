@@ -1,10 +1,12 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+type MockUploadResult = { uploaded: string[]; unchanged: string[]; skipped: string[] }
+
 const identityMock = vi.fn()
-const uploadMock = vi.fn(async (_options?: { skillName?: string }) => ({
+const uploadMock = vi.fn(async (_options?: { skillName?: string }): Promise<MockUploadResult> => ({
   uploaded: [],
   unchanged: [],
   skipped: []
@@ -14,8 +16,8 @@ let configDirectory: string
 let configPath: string
 
 vi.mock('../dfhis-environment/config', () => ({
-  getDfHisEnvironmentConfigPath: () => configPath,
-  readDfHisEnvironmentConfigSync: () => ({
+  hasDfHisEnvironmentConfig: async () => existsSync(configPath),
+  readDfHisEnvironmentConfig: async () => ({
     dfhisSkillPackUrl: 'http://192.168.1.10:18800/static/downloads/dfhis/dfhis-skill-pack.json',
     skillContributionUploadToken: 'test-token'
   })
@@ -38,7 +40,15 @@ import {
   stopSkillContributionChannel
 } from './channel-listener'
 
-const fetchMock = vi.fn()
+type MockFetchResponse = { ok: boolean; body?: ReadableStream<Uint8Array> | null }
+
+const fetchMock =
+  vi.fn<
+    (
+      input: string,
+      init?: { headers?: Record<string, string>; signal?: AbortSignal }
+    ) => Promise<MockFetchResponse>
+  >()
 
 function streamFrom(text: string): ReadableStream<Uint8Array> {
   const encoded = new TextEncoder().encode(text)
@@ -127,11 +137,11 @@ describe('startSkillContributionChannel', () => {
     await flushAsync()
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[0] ?? []
     expect(url).toBe(
       'http://192.168.1.10:18800/api/skill-contributions/channel?userId=u-1&capabilities=targeted-collect'
     )
-    expect((init.headers as Record<string, string>)['X-API-Key']).toBe('test-token')
+    expect(init?.headers?.['X-API-Key']).toBe('test-token')
     expect(uploadMock).toHaveBeenCalledTimes(1)
   })
 
@@ -160,11 +170,11 @@ describe('startSkillContributionChannel', () => {
   })
 
   it('skips duplicate collect events while an upload is still running', async () => {
-    let resolveUpload: ((value: unknown) => void) | undefined
+    let resolveUpload: ((value: MockUploadResult) => void) | undefined
     uploadMock.mockReturnValue(
-      new Promise((resolve) => {
+      new Promise<MockUploadResult>((resolve) => {
         resolveUpload = resolve
-      }) as never
+      })
     )
     fetchMock.mockResolvedValue({
       ok: true,
@@ -181,12 +191,12 @@ describe('startSkillContributionChannel', () => {
   })
 
   it('queues a different targeted request while an upload is running', async () => {
-    let resolveFirstUpload: ((value: unknown) => void) | undefined
+    let resolveFirstUpload: ((value: MockUploadResult) => void) | undefined
     uploadMock
       .mockReturnValueOnce(
-        new Promise((resolve) => {
+        new Promise<MockUploadResult>((resolve) => {
           resolveFirstUpload = resolve
-        }) as never
+        })
       )
       .mockResolvedValue({ uploaded: [], unchanged: [], skipped: [] })
     fetchMock.mockResolvedValue({

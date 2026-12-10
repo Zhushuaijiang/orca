@@ -25,6 +25,7 @@ function parseJsonCandidate(value: string): unknown {
 
 function extractOutcomesFromParsed(value: unknown): YunxiaoRequirementGateOutcome[] | null {
   if (Array.isArray(value)) {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: parsed agent JSON arrays may carry unnormalized fields (e.g. snake_case poolStatus) validated downstream by normalizeYunxiaoRequirementGateOutcomes.
     return value as YunxiaoRequirementGateOutcome[]
   }
   if (!isRecord(value)) {
@@ -32,13 +33,16 @@ function extractOutcomesFromParsed(value: unknown): YunxiaoRequirementGateOutcom
   }
   const outcomes = value.yunxiaoRequirementOutcomes
   if (Array.isArray(outcomes)) {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: yunxiaoRequirementOutcomes array from agent JSON is validated and coerced downstream by normalizeYunxiaoRequirementGateOutcomes.
     return outcomes as YunxiaoRequirementGateOutcome[]
   }
   const outcome = value.yunxiaoRequirementOutcome
   if (isRecord(outcome)) {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: single yunxiaoRequirementOutcome object from agent JSON is validated and coerced downstream by normalizeYunxiaoRequirementGateOutcomes.
     return [outcome as YunxiaoRequirementGateOutcome]
   }
   if ('poolStatus' in value || 'requirementContract' in value || 'itemId' in value) {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: top-level agent JSON outcome matched by gate keys is validated and coerced downstream by normalizeYunxiaoRequirementGateOutcomes.
     return [value as YunxiaoRequirementGateOutcome]
   }
   return null
@@ -169,7 +173,7 @@ function extractTextField(block: string, key: string): string | null {
 }
 
 function extractTextEvidence(text: string): string | null {
-  const match = text.match(/^验证结果\s*[:：]\s*(\S[^\n]*)$/im)
+  const match = text.match(/^\u9a8c\u8bc1\u7ed3\u679c\s*[:\uff1a]\s*(\S[^\n]*)$/im)
   return match?.[1]?.trim() ?? null
 }
 

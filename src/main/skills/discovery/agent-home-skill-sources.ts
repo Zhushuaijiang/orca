@@ -1,5 +1,5 @@
 import type { posix } from 'node:path'
-import type { TuiAgent } from '../../../shared/agent-launch/catalog/tui-agent'
+import { isTuiAgent } from '../../../shared/agent-launch/catalog/tui-agent-config'
 import type { AgentType } from '../../../shared/agent-status/contracts/agent-status-types'
 import type { SkillProvider, SkillSourceKind } from '../../../shared/skills/discovery/skills'
 import { AGENT_SKILL_HOME_DIRECTORIES } from '../../shared/agent-skill-home-directories'
@@ -52,19 +52,22 @@ export function extraAgentHomeSkillSources(
     ),
     homeSource('home-hermes', 'Hermes home', hermesSkillsRoot, 'home', ['agent-skills'], 'hermes'),
     // Codex/Claude keep dedicated providers and scan order; grok and hermes keep env-aware roots.
-    ...(Object.entries(AGENT_SKILL_HOME_DIRECTORIES) as [TuiAgent, readonly string[]][])
-      .filter(
-        ([agent]) =>
-          agent !== 'codex' &&
-          agent !== 'hermes' &&
-          agent !== 'opencode' &&
-          agent !== 'pi' &&
-          agent !== 'omp' &&
-          !SKILL_INSTALL_PROVIDERS.some(
-            (provider) => provider.id === agent && provider.globalSegments !== null
-          )
-      )
-      .map(([agent, relativeDirectory]) =>
+    ...Object.entries(AGENT_SKILL_HOME_DIRECTORIES).flatMap(([agent, relativeDirectory]) => {
+      if (
+        !isTuiAgent(agent) ||
+        !relativeDirectory ||
+        agent === 'codex' ||
+        agent === 'hermes' ||
+        agent === 'opencode' ||
+        agent === 'pi' ||
+        agent === 'omp' ||
+        SKILL_INSTALL_PROVIDERS.some(
+          (provider) => provider.id === agent && provider.globalSegments !== null
+        )
+      ) {
+        return []
+      }
+      return [
         homeSource(
           `home-${agent}`,
           `${TUI_AGENT_DISPLAY_NAMES[agent]} home`,
@@ -73,7 +76,8 @@ export function extraAgentHomeSkillSources(
           ['agent-skills'],
           agent
         )
-      ),
+      ]
+    }),
     homeSource(
       'home-prime-agent',
       'Prime Agent home',

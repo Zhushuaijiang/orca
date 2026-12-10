@@ -8,33 +8,7 @@ import { translate } from '@/i18n/i18n'
 import type { GitHubWorkItem } from '../../../../../../shared/github/work-items/work-item-types'
 import { codeHostErrorText } from '@/lib/source-control/remote/code-host-error-copy'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
-type TaskPageGitHubIssueCreationInput = Pick<
-  TaskPageWorkspaceActionsModel,
-  | 'setTaskRefreshNonce'
-  | 'setDialogWorkItem'
-  | 'openGitHubDetailPage'
-  | 'handleUseWorkItem'
-  | 'setNewIssueOpen'
-  | 'newIssueTitle'
-  | 'setNewIssueTitle'
-  | 'newIssueBody'
-  | 'setNewIssueBody'
-  | 'newIssueLabels'
-  | 'setNewIssueLabels'
-  | 'newIssueAssignees'
-  | 'setNewIssueAssignees'
-  | 'newIssueSubmitting'
-  | 'setNewIssueSubmitting'
-  | 'setNewIssueDraft'
-  | 'clearNewIssueDraft'
-  | 'newIssueTargetRepo'
-  | 'newIssueSourceContext'
-  | 'newIssueRuntimeTarget'
-  | 'newIssueProvider'
-  | 'newIssueArchiveYunxiao'
->
-
-export function useTaskPageGitHubIssueCreation<Model extends TaskPageGitHubIssueCreationInput>(
+export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceActionsModel>(
   model: Model
 ) {
   const {
@@ -60,10 +34,7 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageGitHubIssue
     newIssueSourceContext,
     newIssueRuntimeTarget
   } = model
-  // SAFETY: composer callers pass the full workspace model; the narrow input type exists for hook tests.
-  const handleCreateGitLabIssue = useTaskPageGitLabIssueCreation(
-    model as unknown as TaskPageWorkspaceActionsModel
-  )
+  const handleCreateGitLabIssue = useTaskPageGitLabIssueCreation(model)
   const handleCreateNewIssue = useCallback(async (): Promise<void> => {
     if (!newIssueTargetRepo && newIssueProvider !== 'yunxiao') {
       return
@@ -261,11 +232,10 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageGitHubIssue
             state.taskPageData.openGitHubWorkItem === stub &&
             state.githubTaskDrawerWorkItem === stub
           ) {
-            // Why: cast through unknown — spreading the discriminated union loses the discriminant, so { ...full, repoId } won't typecheck.
-            const withRepoId = {
+            const withRepoId: GitHubWorkItem = {
               ...full,
               repoId: stubRepoId
-            } as unknown as GitHubWorkItem
+            }
             setDialogWorkItem(withRepoId)
           }
         })
@@ -297,11 +267,7 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageGitHubIssue
     newIssueArchiveYunxiao,
     handleCreateGitLabIssue
   ])
-  const nextModel = model as typeof model & {
-    handleCreateNewIssue: typeof handleCreateNewIssue
-  }
-  nextModel.handleCreateNewIssue = handleCreateNewIssue
-  return nextModel
+  return Object.assign(model, { handleCreateNewIssue })
 }
 export type TaskPageGitHubIssueCreationModel = ReturnType<
   typeof useTaskPageGitHubIssueCreation<TaskPageWorkspaceActionsModel>

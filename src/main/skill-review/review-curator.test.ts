@@ -39,34 +39,36 @@ function makeDeps(spawn: SpawnReviewProcess, overrides: Record<string, unknown> 
 describe('skill review curator', () => {
   it('does nothing when disabled', async () => {
     await useIsolatedUserData()
-    const spawn = vi.fn()
+    const spawn = vi.fn<SpawnReviewProcess>()
 
-    await runSkillReviewCuratorOnce(
-      makeDeps(spawn as unknown as SpawnReviewProcess, { isEnabled: () => false })
-    )
+    await runSkillReviewCuratorOnce(makeDeps(spawn, { isEnabled: () => false }))
     expect(spawn).not.toHaveBeenCalled()
   })
 
   it('skips when the last curator run is still fresh', async () => {
     await useIsolatedUserData()
-    await writeSkillReviewState({
-      lastReviewAtByTarget: {},
-      lastCuratorRunAt: new Date().toISOString()
-    })
-    const spawn = vi.fn()
+    vi.useFakeTimers()
+    vi.setSystemTime('2026-05-14T12:00:00.000Z')
+    try {
+      await writeSkillReviewState({
+        lastReviewAtByTarget: {},
+        lastCuratorRunAt: '2026-05-14T11:55:00.000Z'
+      })
+      const spawn = vi.fn<SpawnReviewProcess>()
 
-    await runSkillReviewCuratorOnce(makeDeps(spawn as unknown as SpawnReviewProcess))
-    expect(spawn).not.toHaveBeenCalled()
+      await runSkillReviewCuratorOnce(makeDeps(spawn))
+      expect(spawn).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('warns and skips when no supported agent binary exists', async () => {
     await useIsolatedUserData()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const spawn = vi.fn()
+    const spawn = vi.fn<SpawnReviewProcess>()
 
-    await runSkillReviewCuratorOnce(
-      makeDeps(spawn as unknown as SpawnReviewProcess, { binaryExists: () => false })
-    )
+    await runSkillReviewCuratorOnce(makeDeps(spawn, { binaryExists: () => false }))
 
     expect(spawn).not.toHaveBeenCalled()
     expect(warn).toHaveBeenCalled()

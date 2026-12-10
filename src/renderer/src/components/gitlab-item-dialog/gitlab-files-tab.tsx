@@ -1,4 +1,3 @@
-import { translate } from '@/i18n/i18n'
 import { GitLabMRFileDiff } from '../gitlab-mr-file-diff'
 import { LoaderCircle, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -41,10 +40,7 @@ export function GitLabFilesTab({ item, state, reviewActions, onOpenFiles }: Prop
         </div>
       ) : details?.filesUnavailable ? (
         <p className="text-sm text-muted-foreground">
-          {translate(
-            'auto.components.GitLabItemDialog.filesUnavailable',
-            "Couldn't load changed files."
-          )}
+          {t('auto.components.GitLabItemDialog.filesUnavailable', "Couldn't load changed files.")}
         </p>
       ) : details?.files?.length ? (
         <>
@@ -56,7 +52,7 @@ export function GitLabFilesTab({ item, state, reviewActions, onOpenFiles }: Prop
               onClick={() => item && onOpenFiles?.(item)}
               disabled={!item || !onOpenFiles}
             >
-              {translate('auto.components.GitLabItemDialog.openFilesDialog', 'Open file viewer')}
+              {t('auto.components.GitLabItemDialog.openFilesDialog', 'Open file viewer')}
             </Button>
           </div>
           <div className="rounded-md border border-border/50 bg-muted/20 p-3">

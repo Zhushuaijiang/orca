@@ -26,16 +26,17 @@ DFHIS 前端通过锚点（maoDian）机制在业务页面注入自定义插件�
 ### 插件 SDK（DfApp.plugin）
 
 ```javascript
-const { logInfo, message, request, pluginUtils, getUserInfo, openNewUrl, getCurrentKeShi } = DfApp.plugin
-const config = DfApp.plugin.pluginConfig  // chaJianPz JSON
+const { logInfo, message, request, pluginUtils, getUserInfo, openNewUrl, getCurrentKeShi } =
+  DfApp.plugin
+const config = DfApp.plugin.pluginConfig // chaJianPz JSON
 
 // 统一入口
 async function performAction(inputParams) {
-    // inputParams: 患者上下文（ehealth_card_id, id_no, shenFenZheng, jiuZhenLsh, bingRenId...）
-    // config: 插件配置（自定义 key）
-    // request(): 走 OAPI 网关，自动代理到后端
-    // openNewUrl(url): 在新窗口打开
-    // message({ message, type }): 弹出提示
+  // inputParams: 患者上下文（ehealth_card_id, id_no, shenFenZheng, jiuZhenLsh, bingRenId...）
+  // config: 插件配置（自定义 key）
+  // request(): 走 OAPI 网关，自动代理到后端
+  // openNewUrl(url): 在新窗口打开
+  // message({ message, type }): 弹出提示
 }
 ```
 
@@ -59,9 +60,9 @@ async function performAction(inputParams) {
 
 ### 常用锚点
 
-| 编码 | 含义 | 来源 |
-|------|------|------|
-| 38 | 健康档案调阅 | maoDianEnum.js:81 |
+| 编码 | 含义         | 来源              |
+| ---- | ------------ | ----------------- |
+| 38   | 健康档案调阅 | maoDianEnum.js:81 |
 
 > 新增锚点需改 `df-web-yewugymk`，复用已有锚点则不需要改前端代码。
 
@@ -139,10 +140,10 @@ DFHIS 前端经常在多个工作站/模块间复用页面。确认页面归属�
 
 云效 API 中存在两套 ID，不可混用：
 
-| ID 类型 | 用途 | 获取方式 | 示例 |
-|---------|------|---------|------|
-| memberId | 组织成员管理 | `search_organization_members` | `64d328d9...` |
-| userId | 工作项指派 | 工作项详情的 `assignedTo` 字段 | `5fbb502f...` |
+| ID 类型  | 用途         | 获取方式                       | 示例          |
+| -------- | ------------ | ------------------------------ | ------------- |
+| memberId | 组织成员管理 | `search_organization_members`  | `64d328d9...` |
+| userId   | 工作项指派   | 工作项详情的 `assignedTo` 字段 | `5fbb502f...` |
 
 **工作项负责人流转用 userId，不是 memberId**。
 

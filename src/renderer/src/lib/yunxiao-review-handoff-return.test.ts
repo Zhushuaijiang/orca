@@ -8,12 +8,12 @@ const send = vi.fn()
 const reportError = vi.fn()
 const listeners = new Set<() => void>()
 const state: {
-  agentStatusByPaneKey: Record<string, AgentStatusEntry>
+  agentStatusByPaneKey: Map<string, AgentStatusEntry>
   terminalLayoutsByTabId: Record<string, { ptyIdsByLeafId: Record<string, string> }>
-} = { agentStatusByPaneKey: {}, terminalLayoutsByTabId: {} }
+} = { agentStatusByPaneKey: new Map(), terminalLayoutsByTabId: {} }
 
 vi.mock('sonner', () => ({ toast: { error: (...args: unknown[]) => reportError(...args) } }))
-vi.mock('./active-agent-note-send', () => ({
+vi.mock('./agent-session/messaging/terminal/active-agent-note-send', () => ({
   sendNotesToActiveAgentSession: (...args: unknown[]) => send(...args)
 }))
 vi.mock('@/store', () => ({
@@ -49,7 +49,7 @@ function createReturn() {
 }
 
 function publish(entry: AgentStatusEntry) {
-  state.agentStatusByPaneKey[reviewerPaneKey] = entry
+  state.agentStatusByPaneKey.set(reviewerPaneKey, entry)
   for (const listener of listeners) {
     listener()
   }
@@ -63,12 +63,15 @@ describe('Yunxiao review return', () => {
     state.terminalLayoutsByTabId = {
       implementer: { ptyIdsByLeafId: { [leafId]: 'original-pty' } }
     }
-    state.agentStatusByPaneKey = {
-      [implementerPaneKey]: status({
-        paneKey: implementerPaneKey,
-        providerSession: { key: 'session_id', id: 'original-session' }
-      })
-    }
+    state.agentStatusByPaneKey = new Map([
+      [
+        implementerPaneKey,
+        status({
+          paneKey: implementerPaneKey,
+          providerSession: { key: 'session_id', id: 'original-session' }
+        })
+      ]
+    ])
   })
 
   it('returns the final review once to the original pane through the host-routed sender', async () => {
@@ -150,9 +153,12 @@ describe('Yunxiao review return', () => {
       } else if (change === 'rebound') {
         state.terminalLayoutsByTabId.implementer = { ptyIdsByLeafId: { [leafId]: 'new-pty' } }
       } else {
-        state.agentStatusByPaneKey[implementerPaneKey] = status({
-          providerSession: { key: 'session_id', id: 'new-session' }
-        })
+        state.agentStatusByPaneKey.set(
+          implementerPaneKey,
+          status({
+            providerSession: { key: 'session_id', id: 'new-session' }
+          })
+        )
       }
       reviewReturn.onAgentStatus({
         prompt: 'review',

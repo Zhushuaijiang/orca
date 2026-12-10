@@ -30,6 +30,7 @@ beforeAll(async () => {
       resolve('src/main/persistence/profile-state/backup/profile-state-backup-worker-entry.ts')
     ],
     outdir: bundleRoot,
+    entryNames: '[name]',
     bundle: true,
     platform: 'node',
     format: 'cjs',

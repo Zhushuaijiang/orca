@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { access, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { getBundledSkillPackPath } from '../skill-packs/bundled-skill-pack-files'
@@ -134,9 +134,9 @@ function defaultBundledPackPath(): string | null {
   }
 }
 
-export function resolveYgtCompanyEnvironmentReferencePath(
+export async function resolveYgtCompanyEnvironmentReferencePath(
   options: YgtCompanyEnvironmentResolveOptions = {}
-): string | null {
+): Promise<string | null> {
   const homeDirectory = options.homeDirectory ?? homedir()
   const bundledPackPath = options.bundledPackPath ?? defaultBundledPackPath()
   const candidates = [
@@ -145,19 +145,28 @@ export function resolveYgtCompanyEnvironmentReferencePath(
     ),
     ...(bundledPackPath ? [path.join(bundledPackPath, ...REFERENCE_RELATIVE_PARTS)] : [])
   ]
-  return candidates.find((candidate) => existsSync(candidate)) ?? null
+  for (const candidate of candidates) {
+    const exists = await access(candidate).then(
+      () => true,
+      () => false
+    )
+    if (exists) {
+      return candidate
+    }
+  }
+  return null
 }
 
-export function getYgtCompanyEnvironment(
+export async function getYgtCompanyEnvironment(
   options: YgtCompanyEnvironmentResolveOptions = {}
-): YgtCompanyEnvironment | null {
-  const sourcePath = resolveYgtCompanyEnvironmentReferencePath(options)
+): Promise<YgtCompanyEnvironment | null> {
+  const sourcePath = await resolveYgtCompanyEnvironmentReferencePath(options)
   if (!sourcePath) {
     return null
   }
   let text: string
   try {
-    text = readFileSync(sourcePath, 'utf8')
+    text = await readFile(sourcePath, 'utf8')
   } catch {
     return null
   }
@@ -168,10 +177,10 @@ export function getYgtCompanyEnvironment(
   return { sourcePath, variables: { ...variables, YGT_COMPANY_REFERENCE_PATH: sourcePath } }
 }
 
-export function describeYgtCompanyEnvironmentStatus(
+export async function describeYgtCompanyEnvironmentStatus(
   options: YgtCompanyEnvironmentResolveOptions = {}
-): string {
-  const environment = getYgtCompanyEnvironment(options)
+): Promise<string> {
+  const environment = await getYgtCompanyEnvironment(options)
   if (!environment) {
     return 'YGT company environment reference is missing; agent terminals will not receive YGT Jenkins/Doris credentials.'
   }

@@ -3,6 +3,7 @@ import type { DragEvent, JSX } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import type {
   YunxiaoTodoPoolItem,
@@ -93,6 +94,7 @@ export function YunxiaoTableRow({
   todoPoolStatusByIdentity,
   view
 }: YunxiaoTableRowProps): JSX.Element {
+  const t = useTranslate()
   const poolItem = view === 'todo-pool' && 'poolStatus' in item ? item : null
   const todoPoolStatus =
     poolItem?.poolStatus ?? todoPoolStatusByIdentity.get(workItemIdentity(item))
@@ -139,13 +141,9 @@ export function YunxiaoTableRow({
               }
               onSelectionChange(next)
             }}
-            aria-label={translate(
-              'auto.components.TaskPage.yunxiaoSelectWorkItem',
-              'Select {{value0}}',
-              {
-                value0: item.serialNumber ?? item.title
-              }
-            )}
+            aria-label={t('auto.components.TaskPage.yunxiaoSelectWorkItem', 'Select {{value0}}', {
+              value0: item.serialNumber ?? item.title
+            })}
           />
         ) : null}
       </span>
@@ -168,7 +166,7 @@ export function YunxiaoTableRow({
           <span className="truncate">{item.typeName ?? item.category}</span>
           {item.participants.length > 0 ? (
             <span className="truncate">
-              {translate('auto.components.TaskPage.yunxiaoParticipants', 'Participants')}:{' '}
+              {t('auto.components.TaskPage.yunxiaoParticipants', 'Participants')}:{' '}
               {item.participants.map((participant) => participant.name).join(', ')}
             </span>
           ) : null}

@@ -217,11 +217,11 @@ export abstract class OrcaRuntimeWithResolveBrowserNetworkExecutionHostForWorktr
     }
   }
 
-  protected buildTerminalWorkspaceEnv(
+  protected async buildTerminalWorkspaceEnv(
     scope: TerminalWorkspaceLaunchScope,
     baseEnv: Record<string, string>,
     agentTeamsEnv?: Record<string, string>
-  ): Record<string, string> {
+  ): Promise<Record<string, string>> {
     // Spawn stamps pane ids and jcode dir; match the window's ORCA_WORKSPACE_ID for every workspace kind.
     const env = {
       ...stripInheritedAgentHookRuntimeEnv(baseEnv),

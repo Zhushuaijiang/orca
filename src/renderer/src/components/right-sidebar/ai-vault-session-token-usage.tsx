@@ -1,8 +1,11 @@
 import type React from 'react'
 import { Coins } from 'lucide-react'
 import { formatTokens } from '@/components/stats/usage-formatters'
-import { translate } from '@/i18n/i18n'
-import type { AiVaultSession, AiVaultTokenUsage } from '../../../../shared/ai-vault/contracts/ai-vault-types'
+import { useTranslate } from '@/i18n/use-translate'
+import type {
+  AiVaultSession,
+  AiVaultTokenUsage
+} from '../../../../shared/ai-vault/contracts/ai-vault-types'
 
 // Per-session token receipt: overall total, category rows, and one group per
 // model when more than one model contributed usage.
@@ -11,6 +14,7 @@ export function SessionTokenUsageSection({
 }: {
   session: AiVaultSession
 }): React.JSX.Element | null {
+  const t = useTranslate()
   const usage = session.tokenUsage
   if (!usage || usage.total <= 0) {
     return null
@@ -26,16 +30,13 @@ export function SessionTokenUsageSection({
           <Coins className="size-3" />
         </span>
         <span>
-          {translate(
-            'auto.components.right.sidebar.AiVaultSessionDetails.tokenUsage',
-            'Token usage'
-          )}
+          {t('auto.components.right.sidebar.AiVaultSessionDetails.tokenUsage', 'Token usage')}
         </span>
       </div>
       <div className="space-y-1 rounded-md border border-sidebar-border/70 bg-sidebar-accent/25 px-2.5 py-2">
         <div className="flex items-center justify-between gap-3 text-[11px] leading-4">
           <span className="font-medium text-foreground">
-            {translate('auto.components.right.sidebar.AiVaultSessionDetails.tokenTotal', 'Total')}
+            {t('auto.components.right.sidebar.AiVaultSessionDetails.tokenTotal', 'Total')}
           </span>
           <span className="shrink-0 font-mono text-foreground">{formatTokens(usage.total)}</span>
         </div>
@@ -60,23 +61,21 @@ export function SessionTokenUsageSection({
 }
 
 function TokenUsageCategoryRows({ usage }: { usage: AiVaultTokenUsage }): React.JSX.Element | null {
+  const t = useTranslate()
   const rows = [
     {
       key: 'input',
-      label: translate('auto.components.right.sidebar.AiVaultSessionDetails.tokenInput', 'Input'),
+      label: t('auto.components.right.sidebar.AiVaultSessionDetails.tokenInput', 'Input'),
       value: usage.input
     },
     {
       key: 'cacheRead',
-      label: translate(
-        'auto.components.right.sidebar.AiVaultSessionDetails.tokenCacheRead',
-        'Cache read'
-      ),
+      label: t('auto.components.right.sidebar.AiVaultSessionDetails.tokenCacheRead', 'Cache read'),
       value: usage.cacheRead
     },
     {
       key: 'cacheWrite',
-      label: translate(
+      label: t(
         'auto.components.right.sidebar.AiVaultSessionDetails.tokenCacheWrite',
         'Cache write'
       ),
@@ -84,15 +83,12 @@ function TokenUsageCategoryRows({ usage }: { usage: AiVaultTokenUsage }): React.
     },
     {
       key: 'output',
-      label: translate('auto.components.right.sidebar.AiVaultSessionDetails.tokenOutput', 'Output'),
+      label: t('auto.components.right.sidebar.AiVaultSessionDetails.tokenOutput', 'Output'),
       value: usage.output
     },
     {
       key: 'reasoning',
-      label: translate(
-        'auto.components.right.sidebar.AiVaultSessionDetails.tokenReasoning',
-        'Reasoning'
-      ),
+      label: t('auto.components.right.sidebar.AiVaultSessionDetails.tokenReasoning', 'Reasoning'),
       value: usage.reasoning
     }
   ].filter((row) => row.value > 0)

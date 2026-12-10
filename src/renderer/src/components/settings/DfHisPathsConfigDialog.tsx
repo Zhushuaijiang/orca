@@ -11,7 +11,7 @@ import {
   DialogTitle,
   DialogTrigger
 } from '../ui/dialog'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 
 export type DfHisPathsConfigState = {
   hisCodeRoot: string
@@ -50,6 +50,7 @@ export function DfHisPathsConfigDialog({
   disabled,
   onSave
 }: DfHisPathsConfigDialogProps): JSX.Element {
+  const t = useTranslate()
   const [open, setOpen] = useState(false)
   const [local, setLocal] = useState<DfHisPathsConfigState>(value)
 
@@ -70,16 +71,16 @@ export function DfHisPathsConfigDialog({
       <DialogTrigger asChild>
         <Button type="button" variant="outline" size="sm" disabled={disabled}>
           <FolderTree className="size-4" />
-          {translate('auto.components.settings.DfHisPathsConfigDialog.button', 'Path settings')}
+          {t('auto.components.settings.DfHisPathsConfigDialog.button', 'Path settings')}
         </Button>
       </DialogTrigger>
-      <DialogContent className="scrollbar-sleek max-h-[85vh] overflow-y-auto sm:max-w-[520px]">
+      <DialogContent scrollable className="sm:max-w-[520px]">
         <DialogHeader>
           <DialogTitle>
-            {translate('auto.components.settings.DfHisPathsConfigDialog.title', 'Path settings')}
+            {t('auto.components.settings.DfHisPathsConfigDialog.title', 'Path settings')}
           </DialogTitle>
           <DialogDescription>
-            {translate(
+            {t(
               'auto.components.settings.DfHisPathsConfigDialog.description',
               'Local workspace paths for HIS code, workflow catalog, and Yunxiao archive output.'
             )}
@@ -89,10 +90,7 @@ export function DfHisPathsConfigDialog({
         <div className="grid gap-3 py-2">
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
-                'auto.components.settings.DfHisPathsConfigDialog.codeRoot',
-                'Default code root'
-              )}
+              {t('auto.components.settings.DfHisPathsConfigDialog.codeRoot', 'Default code root')}
             </span>
             <Input
               value={local.hisCodeRoot}
@@ -103,7 +101,7 @@ export function DfHisPathsConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisPathsConfigDialog.ygtWorkspaceRoot',
                 'YGT workspace root'
               )}
@@ -117,10 +115,7 @@ export function DfHisPathsConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
-                'auto.components.settings.DfHisPathsConfigDialog.factCards',
-                'HIS fact cards'
-              )}
+              {t('auto.components.settings.DfHisPathsConfigDialog.factCards', 'HIS fact cards')}
             </span>
             <Input
               value={local.hisFactCardsRoot}
@@ -131,7 +126,7 @@ export function DfHisPathsConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisPathsConfigDialog.projectIndexManifest',
                 'Multi-project index manifest'
               )}
@@ -147,7 +142,7 @@ export function DfHisPathsConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisPathsConfigDialog.projectCodeGraph',
                 'Multi-project code graph'
               )}
@@ -161,7 +156,7 @@ export function DfHisPathsConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisPathsConfigDialog.projectKnowledgeIndex',
                 'Multi-project knowledge index'
               )}
@@ -177,10 +172,7 @@ export function DfHisPathsConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
-                'auto.components.settings.DfHisPathsConfigDialog.factIndex',
-                'HIS fact index'
-              )}
+              {t('auto.components.settings.DfHisPathsConfigDialog.factIndex', 'HIS fact index')}
             </span>
             <Input
               value={local.hisFactIndexPath}
@@ -191,7 +183,7 @@ export function DfHisPathsConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisPathsConfigDialog.workflowCatalog',
                 'HIS workflow service catalog'
               )}
@@ -205,7 +197,7 @@ export function DfHisPathsConfigDialog({
           </label>
           <label className="space-y-1.5">
             <span className="text-xs font-medium text-foreground">
-              {translate(
+              {t(
                 'auto.components.settings.DfHisPathsConfigDialog.archiveWorkspace',
                 'Yunxiao archive workspace'
               )}
@@ -221,10 +213,10 @@ export function DfHisPathsConfigDialog({
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-            {translate('auto.components.settings.DfHisPathsConfigDialog.cancel', 'Cancel')}
+            {t('auto.components.settings.DfHisPathsConfigDialog.cancel', 'Cancel')}
           </Button>
           <Button type="button" onClick={handleSave}>
-            {translate('auto.components.settings.DfHisPathsConfigDialog.save', 'Save')}
+            {t('auto.components.settings.DfHisPathsConfigDialog.save', 'Save')}
           </Button>
         </DialogFooter>
       </DialogContent>

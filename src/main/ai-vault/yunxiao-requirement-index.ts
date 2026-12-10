@@ -1,18 +1,16 @@
-import { readdirSync } from 'node:fs'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { isPathInsideOrEqual } from '../../shared/file-access/cross-platform-path'
 import type { AiVaultSession } from '../../shared/ai-vault/contracts/ai-vault-types'
 import { extractString } from '../../shared/text/trimmed-string'
-import { readDfHisEnvironmentConfigSync } from '../dfhis-environment/config'
-import SyncDatabase from '../sqlite/sync-database'
+import { readDfHisEnvironmentConfig } from '../dfhis-environment/config'
 import {
   kimiSessionIndexPathFromStatePath,
   readKimiWorkDirBySessionId,
   resolveKimiSessionsDir
 } from './scanners/kimi/session-scanner-kimi-paths'
-import { parseOpenCodeSqliteSession } from './scanners/opencode/sqlite/session-scanner-opencode-sqlite'
+import { getNativeOpenCodeSqliteClient } from './scanners/opencode/reader-transport/session-scanner-opencode-sqlite-shared-client'
 import { parseAgentSessionFileCached } from './parse-cache/session-scanner-parse-cache'
 import { parseJsonObject } from './parsing/session-json-object'
 import type { SessionFileCandidate } from './session-scanner-types'
@@ -29,10 +27,6 @@ export type YunxiaoSearchOptions = {
 
 function compactId(value: string): string {
   return value.replace(/[^a-z0-9]+/g, '')
-}
-
-function likePattern(value: string): string {
-  return `%${value.replace(/[\\%_]/g, (char) => `\\${char}`)}%`
 }
 
 function matchesText(
@@ -68,9 +62,15 @@ async function matchedRequirementDirs(
     .map((name) => join(root, name))
 }
 
-function codexStateDbPath(homeDir: string): string | null {
+async function codexStateDbPath(homeDir: string): Promise<string | null> {
+  let names: string[]
+  try {
+    names = await readdir(homeDir)
+  } catch {
+    return null
+  }
   let best: { path: string; version: number } | null = null
-  for (const name of readdirSyncSafe(homeDir)) {
+  for (const name of names) {
     const match = /^state_(\d+)\.sqlite$/.exec(name)
     const version = match ? Number(match[1]) : Number.NaN
     if (match && (!best || version > best.version)) {
@@ -78,85 +78,6 @@ function codexStateDbPath(homeDir: string): string | null {
     }
   }
   return best?.path ?? null
-}
-
-function readdirSyncSafe(dir: string): string[] {
-  try {
-    return readdirSync(dir)
-  } catch {
-    return []
-  }
-}
-
-type CodexThreadRow = {
-  rollout_path: string | null
-  cwd: string | null
-  title: string | null
-  first_user_message: string | null
-  preview: string | null
-}
-
-function searchCodexRollouts(
-  dbPath: string,
-  normalized: string,
-  compact: string,
-  dirs: string[]
-): string[] {
-  let db: SyncDatabase | null = null
-  try {
-    db = new SyncDatabase(dbPath, { readonly: true, fileMustExist: true })
-    const rows = db
-      .prepare('SELECT rollout_path, cwd, title, first_user_message, preview FROM threads')
-      .all() as CodexThreadRow[]
-    return rows
-      .filter(
-        (row) =>
-          matchesText(row.title, normalized, compact) ||
-          matchesText(row.first_user_message, normalized, compact) ||
-          matchesText(row.preview, normalized, compact) ||
-          (row.cwd !== null && dirs.some((dir) => isPathInsideOrEqual(dir, row.cwd as string)))
-      )
-      .map((row) => row.rollout_path)
-      .filter((path): path is string => typeof path === 'string' && path !== '')
-  } catch {
-    return []
-  } finally {
-    db?.close()
-  }
-}
-
-function searchOpencodeSessionIds(dbPath: string, normalized: string, dirs: string[]): string[] {
-  let db: SyncDatabase | null = null
-  try {
-    db = new SyncDatabase(dbPath, { readonly: true, fileMustExist: true })
-    const ids = new Set<string>()
-    const rows = db.prepare('SELECT id, directory, title FROM session').all() as {
-      id: string
-      directory: string | null
-      title: string | null
-    }[]
-    for (const row of rows) {
-      const loweredTitle = row.title?.toLowerCase() ?? ''
-      if (
-        loweredTitle.includes(normalized) ||
-        (row.directory !== null &&
-          dirs.some((dir) => isPathInsideOrEqual(dir, row.directory as string)))
-      ) {
-        ids.add(row.id)
-      }
-    }
-    const partRows = db
-      .prepare('SELECT DISTINCT session_id FROM part WHERE data LIKE ? ESCAPE ?')
-      .all(likePattern(normalized), '\\') as { session_id: string }[]
-    for (const row of partRows) {
-      ids.add(row.session_id)
-    }
-    return [...ids]
-  } catch {
-    return []
-  } finally {
-    db?.close()
-  }
 }
 
 async function searchKimiStatePaths(
@@ -239,36 +160,41 @@ export async function searchYunxiaoSessions(
     return { sessions: [] }
   }
   const compact = compactId(normalized)
-  const root = options.archiveWorkspacePath ?? readDfHisEnvironmentConfigSync().archiveWorkspacePath
+  const root =
+    options.archiveWorkspacePath ?? (await readDfHisEnvironmentConfig()).archiveWorkspacePath
   const dirs = await matchedRequirementDirs(root, normalized, compact)
 
-  const codexDb = options.codexHomeDir
-    ? codexStateDbPath(options.codexHomeDir)
-    : codexStateDbPath(join(homedir(), '.codex'))
+  const codexDb = await codexStateDbPath(options.codexHomeDir ?? join(homedir(), '.codex'))
   const opencodeDb =
     options.opencodeDbPath ?? join(homedir(), '.local', 'share', 'opencode', 'opencode.db')
   const kimiSessions = options.kimiSessionsDir ?? resolveKimiSessionsDir()
 
-  const [codexRollouts, opencodeIds, kimiStates] = await Promise.all([
-    Promise.resolve(codexDb ? searchCodexRollouts(codexDb, normalized, compact, dirs) : []),
-    Promise.resolve(searchOpencodeSessionIds(opencodeDb, normalized, dirs)),
+  const [sqliteHits, kimiStates] = await Promise.all([
+    getNativeOpenCodeSqliteClient()
+      .then((client) =>
+        client.searchYunxiaoSqlite({
+          codexDb,
+          opencodeDb,
+          normalized,
+          compact,
+          dirs,
+          platform: process.platform
+        })
+      )
+      .catch((): { codexRollouts: string[]; opencodeSessions: AiVaultSession[] } => ({
+        codexRollouts: [],
+        opencodeSessions: []
+      })),
     searchKimiStatePaths(kimiSessions, normalized, compact, dirs)
   ])
 
   const parsed = await Promise.all([
-    ...codexRollouts.map((path) => parseFileCandidate('codex', path)),
-    ...kimiStates.map((path) => parseFileCandidate('kimi', path)),
-    ...opencodeIds.map((sessionId) =>
-      parseOpenCodeSqliteSession({
-        dbPath: opencodeDb,
-        sessionId,
-        platform: process.platform
-      }).catch(() => null)
-    )
+    ...sqliteHits.codexRollouts.map((path) => parseFileCandidate('codex', path)),
+    ...kimiStates.map((path) => parseFileCandidate('kimi', path))
   ])
 
   const byId = new Map<string, AiVaultSession>()
-  for (const session of parsed) {
+  for (const session of [...parsed, ...sqliteHits.opencodeSessions]) {
     if (session && !byId.has(session.id)) {
       byId.set(session.id, session)
     }

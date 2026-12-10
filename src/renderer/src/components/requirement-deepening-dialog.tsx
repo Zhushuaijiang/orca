@@ -1,7 +1,7 @@
 import { LoaderCircle } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { requestRequirementDeepening } from '@/lib/requirement-deepening-compile'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import {
@@ -63,7 +63,7 @@ export function RequirementDeepeningDialog(
   props: RequirementDeepeningDialogProps
 ): JSX.Element | null {
   const settings = useAppStore((state) => state.settings)
-  if (!settings) {
+  if (!settings || !props.open) {
     return null
   }
   return <RequirementDeepeningDialogBody settings={settings} {...props} />
@@ -80,8 +80,9 @@ function RequirementDeepeningDialogBody({
   notice,
   workItem
 }: RequirementDeepeningDialogProps & { settings: GlobalSettings }): JSX.Element {
+  const t = useTranslate()
   const worktreeId = useAppStore((state) => state.activeWorktreeId)
-  const hostKey = useAuxiliaryExecutionHost(settings)
+  const hostKey = useAuxiliaryExecutionHost()
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [brief, setBrief] = useState<RequirementDeepeningBrief | null>(null)
@@ -131,9 +132,8 @@ function RequirementDeepeningDialogBody({
       setSplitDone(split.packages.length)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
-    } finally {
-      setSplitting(false)
     }
+    setSplitting(false)
   }, [split, workItem])
 
   const runSeq = useRef(0)
@@ -169,18 +169,11 @@ function RequirementDeepeningDialogBody({
   }, [run])
 
   useEffect(() => {
-    if (!open) {
-      runSeq.current += 1
-      setBrief(null)
-      setRewritten('')
-      setError('')
-      setRunning(false)
-      setAccepting(false)
-      setSplitDone(0)
-      return
-    }
     void runRef.current()
-  }, [open])
+    return () => {
+      runSeq.current += 1
+    }
+  }, [])
 
   const growthRatio = getRequirementGrowthRatio(body, rewritten)
   const overLimit = exceedsRequirementGrowthLimit(body, rewritten)
@@ -190,11 +183,11 @@ function RequirementDeepeningDialogBody({
       {/* Why z-[60]: this panel opens on top of another z-50 dialog (new requirement). */}
       <DialogContent className="sm:max-w-3xl z-[60]" overlayClassName="z-[60]">
         <DialogHeader>
-          <DialogTitle>{translate('requirementDeepening.title', '需求深化')}</DialogTitle>
+          <DialogTitle>{t('requirementDeepening.title', 'Requirement deepening')}</DialogTitle>
           <DialogDescription>
-            {translate(
+            {t(
               'requirementDeepening.description',
-              '先把需求改写成更深入、而不是更大的执行提示词：四问分析、重写稿、删除清单、待取证。确认后才采用。'
+              'Rewrite the requirement into a deeper, not bigger, execution prompt: four analysis sections, the rewrite, what was dropped, and what still needs evidence. Nothing is adopted until you confirm.'
             )}
           </DialogDescription>
         </DialogHeader>
@@ -202,7 +195,7 @@ function RequirementDeepeningDialogBody({
           {running ? (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <LoaderCircle className="size-3.5 animate-spin" />
-              {translate('requirementDeepening.running', '正在深化…')}
+              {t('requirementDeepening.running', 'Deepening…')}
             </div>
           ) : null}
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
@@ -210,7 +203,7 @@ function RequirementDeepeningDialogBody({
             ? ANALYSIS_SECTIONS.filter((section) => brief[section.key]).map((section) => (
                 <div key={section.key} className="flex flex-col gap-1">
                   <span className="text-[11px] font-medium text-muted-foreground">
-                    {translate(section.label, ANALYSIS_FALLBACKS[section.label] ?? section.label)}
+                    {t(section.label, ANALYSIS_FALLBACKS[section.label] ?? section.label)}
                   </span>
                   <pre className="whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-2 text-[11px] text-foreground">
                     {brief[section.key]}
@@ -222,21 +215,17 @@ function RequirementDeepeningDialogBody({
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-muted-foreground">
-                  {translate('requirementDeepening.rewrite', '重写稿（可编辑）')}
+                  {t('requirementDeepening.rewrite', 'Rewritten prompt (editable)')}
                 </span>
                 <span
                   className={
                     overLimit ? 'text-[11px] text-destructive' : 'text-[11px] text-muted-foreground'
                   }
                 >
-                  {translate(
-                    'requirementDeepening.growth',
-                    '长度 {{value0}}%（上限 {{value1}}%）',
-                    {
-                      value0: Math.round(growthRatio * 100),
-                      value1: Math.round(REQUIREMENT_DEEPENING_GROWTH_LIMIT * 100)
-                    }
-                  )}
+                  {t('requirementDeepening.growth', 'Length {{value0}}% (cap {{value1}}%)', {
+                    value0: Math.round(growthRatio * 100),
+                    value1: Math.round(REQUIREMENT_DEEPENING_GROWTH_LIMIT * 100)
+                  })}
                 </span>
               </div>
               <Textarea
@@ -250,13 +239,16 @@ function RequirementDeepeningDialogBody({
           {showPackages && split ? (
             <div className="flex flex-col gap-2">
               <span className="text-[11px] font-medium text-muted-foreground">
-                {translate('requirementDeepening.packages', '工作包（按模块标签确定性拆分）')}
+                {t(
+                  'requirementDeepening.packages',
+                  'Work packages (deterministic split by module tag)'
+                )}
               </span>
               {split.untaggedCriteria.length > 0 ? (
                 <p className="text-[11px] text-destructive">
-                  {translate(
+                  {t(
                     'requirementDeepening.untaggedWarning',
-                    '有 {{value0}} 条验收标准缺模块标签，拆分不可用：请补标后重新拆分，或采用整单模式。',
+                    '{{value0}} acceptance criteria lack a module tag, so the split is unavailable: add tags and split again, or keep the monolithic flow.',
                     { value0: split.untaggedCriteria.length }
                   )}
                 </p>
@@ -271,9 +263,9 @@ function RequirementDeepeningDialogBody({
               ))}
               {splitDone > 0 ? (
                 <p className="text-[11px] text-muted-foreground">
-                  {translate(
+                  {t(
                     'requirementDeepening.splitDone',
-                    '已写入 {{value0}} 个执行包到待办池（按 数据变更 → 后端 → 前端 → 测试 顺序）。',
+                    'Wrote {{value0}} execution packages to the todo pool (ordered 数据变更 → 后端 → 前端 → 测试).',
                     { value0: splitDone }
                   )}
                 </p>
@@ -288,7 +280,7 @@ function RequirementDeepeningDialogBody({
             disabled={accepting || splitting}
             onClick={() => onOpenChange(false)}
           >
-            {translate('requirementDeepening.cancel', '取消')}
+            {t('requirementDeepening.cancel', 'Cancel')}
           </Button>
           {showPackages && split ? (
             <Button
@@ -303,7 +295,7 @@ function RequirementDeepeningDialogBody({
               onClick={() => void splitToPool()}
             >
               {splitting ? <LoaderCircle className="size-4 animate-spin" /> : null}
-              {translate('requirementDeepening.splitToPool', '拆分写入待办池')}
+              {t('requirementDeepening.splitToPool', 'Split into todo pool')}
             </Button>
           ) : null}
           <Button
@@ -311,7 +303,7 @@ function RequirementDeepeningDialogBody({
             disabled={running || accepting || !body.trim()}
             onClick={() => void run()}
           >
-            {translate('requirementDeepening.retry', '重新深化')}
+            {t('requirementDeepening.retry', 'Deepen again')}
           </Button>
           <Button
             disabled={!rewritten.trim() || running || accepting}
@@ -329,14 +321,13 @@ function RequirementDeepeningDialogBody({
                   onOpenChange(false)
                 } catch (failure) {
                   setError(failure instanceof Error ? failure.message : String(failure))
-                } finally {
-                  setAccepting(false)
                 }
+                setAccepting(false)
               })()
             }}
           >
             {accepting ? <LoaderCircle className="size-4 animate-spin" /> : null}
-            {acceptLabel ?? translate('requirementDeepening.accept', '采用')}
+            {acceptLabel ?? t('requirementDeepening.accept', 'Adopt')}
           </Button>
         </DialogFooter>
       </DialogContent>

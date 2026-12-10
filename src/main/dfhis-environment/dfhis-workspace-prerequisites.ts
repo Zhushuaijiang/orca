@@ -1,7 +1,7 @@
 import { constants } from 'node:fs'
 import { access, mkdir, readFile, stat } from 'node:fs/promises'
 import type { DfHisEnvironmentPrerequisiteResult } from '../../shared/dfhis-environment-types'
-import { readDfHisEnvironmentConfigSync, type DfHisEnvironmentConfig } from './config'
+import { readDfHisEnvironmentConfig, type DfHisEnvironmentConfig } from './config'
 
 async function pathExists(filePath: string): Promise<boolean> {
   try {
@@ -30,7 +30,7 @@ async function pathHasAccess(filePath: string, mode: number): Promise<boolean> {
 }
 
 export async function checkHisCodeRootPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
-  const config = readDfHisEnvironmentConfigSync()
+  const config = await readDfHisEnvironmentConfig()
   if (!config.hisCodeRoot) {
     return {
       id: 'his-code-root',
@@ -72,7 +72,7 @@ export async function checkHisCodeRootPrerequisite(): Promise<DfHisEnvironmentPr
 }
 
 export async function checkHisWorkflowCatalogPrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
-  const { hisWorkflowCatalogPath } = readDfHisEnvironmentConfigSync()
+  const { hisWorkflowCatalogPath } = await readDfHisEnvironmentConfig()
   const base = {
     id: 'his-workflow-catalog' as const,
     label: 'HIS workflow service catalog',
@@ -91,11 +91,16 @@ export async function checkHisWorkflowCatalogPrerequisite(): Promise<DfHisEnviro
     }
   }
   try {
-    const value = JSON.parse(await readFile(hisWorkflowCatalogPath, 'utf8')) as {
-      schemaVersion?: unknown
-      services?: unknown
-    }
-    if (value.schemaVersion !== 1 || !value.services || typeof value.services !== 'object') {
+    const value: unknown = JSON.parse(await readFile(hisWorkflowCatalogPath, 'utf8'))
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      !('schemaVersion' in value) ||
+      value.schemaVersion !== 1 ||
+      !('services' in value) ||
+      !value.services ||
+      typeof value.services !== 'object'
+    ) {
       throw new Error('Expected schemaVersion 1 and a services object')
     }
   } catch (error) {
@@ -115,7 +120,7 @@ export async function checkHisWorkflowCatalogPrerequisite(): Promise<DfHisEnviro
 }
 
 export async function checkArchiveWorkspacePrerequisite(): Promise<DfHisEnvironmentPrerequisiteResult> {
-  const config = readDfHisEnvironmentConfigSync()
+  const config = await readDfHisEnvironmentConfig()
   if (!(await pathExists(config.archiveWorkspacePath))) {
     return {
       id: 'archive-workspace',

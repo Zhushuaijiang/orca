@@ -1,4 +1,3 @@
-import { translate } from '@/i18n/i18n'
 import { SkillReviewSetting } from '../SkillReviewSetting'
 import { useAppStore } from '@/store/index'
 import {
@@ -152,14 +151,15 @@ function YunxiaoRequirementPromptGateSetting({
   settings,
   updateSettings
 }: AgentSettingProps): React.JSX.Element {
+  const t = useTranslate()
   const enabled = settings.yunxiaoRequirementPromptGateEnabled === true
   return (
     <SettingsSwitchRow
-      label={translate(
+      label={t(
         'auto.components.settings.AgentsPane.yunxiaoRequirementPromptGateTitle',
         '需求流程提示词注入'
       )}
-      description={translate(
+      description={t(
         'auto.components.settings.AgentsPane.yunxiaoRequirementPromptGateDescription',
         '粘贴/发送含 DFHIS 或云效需求链接的提示词时，自动追加受控需求流程指令。关闭则只发送原始内容。'
       )}
@@ -169,7 +169,7 @@ function YunxiaoRequirementPromptGateSetting({
           yunxiaoRequirementPromptGateEnabled: !enabled
         })
       }
-      ariaLabel={translate(
+      ariaLabel={t(
         'auto.components.settings.AgentsPane.yunxiaoRequirementPromptGateTitle',
         '需求流程提示词注入'
       )}

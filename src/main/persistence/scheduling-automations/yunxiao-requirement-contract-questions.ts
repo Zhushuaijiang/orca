@@ -40,7 +40,7 @@ function normalizeYunxiaoRequirementContractQuestionOption(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoRequirementContractQuestionOption>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   const label = normalizeOptionalNonEmptyString(candidate.label)
   if (!label) {
     return null
@@ -62,7 +62,7 @@ export function normalizeYunxiaoRequirementContractQuestion(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoRequirementContractQuestion>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   const question = normalizeOptionalNonEmptyString(candidate.question)
   if (!question) {
     return null
@@ -88,7 +88,7 @@ export function normalizeYunxiaoRequirementContractDecision(
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const candidate = value as Partial<YunxiaoRequirementContractDecision>
+  const candidate: Record<string, unknown> = Object.fromEntries(Object.entries(value))
   const summary = normalizeOptionalNonEmptyString(candidate.summary)
   if (!summary) {
     return null

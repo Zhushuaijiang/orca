@@ -81,6 +81,18 @@ function makeWorktree(overrides: Partial<Worktree> = {}): Worktree {
   }
 }
 
+function makeRepo(overrides: Partial<Repo> = {}): Repo {
+  return {
+    id: 'repo-1',
+    path: '/repo/orca',
+    displayName: 'orca',
+    badgeColor: '#000000',
+    addedAt: 1,
+    connectionId: null,
+    ...overrides
+  }
+}
+
 function makeFolderWorkspace(overrides: Partial<FolderWorkspace> = {}): FolderWorkspace {
   return {
     id: 'folder-1',
@@ -160,7 +172,7 @@ describe('findVaultSessionForAgentRow', () => {
 describe('resolveAgentRowWorkspaceTarget', () => {
   const state = {
     worktreesByRepo: { 'repo-1': [makeWorktree()] },
-    repos: [{ id: 'repo-1', connectionId: null } as Repo],
+    repos: [makeRepo()],
     folderWorkspaces: [makeFolderWorkspace()]
   }
 
@@ -243,7 +255,7 @@ describe('resolveAgentRowWorkspaceTarget', () => {
   it('derives an ssh host from the repo connection', () => {
     const remote = {
       ...state,
-      repos: [{ id: 'repo-1', connectionId: 'prod-box' } as Repo]
+      repos: [makeRepo({ connectionId: 'prod-box' })]
     }
     expect(resolveAgentRowWorkspaceTarget(remote, 'repo-1::/repo/orca')?.executionHostId).toBe(
       'ssh:prod-box'

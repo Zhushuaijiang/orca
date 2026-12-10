@@ -95,9 +95,10 @@ describe('his-remote-ops-mcp auto-installer', () => {
     ])
 
     // Antigravity (`~/.gemini/config/mcp_config.json`) AND Gemini (`~/.gemini/settings.json`) updated
-    const agyMcpConfig = JSON.parse(
-      await readFile(path.join(homeDirectory, '.gemini', 'config', 'mcp_config.json'), 'utf8')
-    ) as { mcpServers: Record<string, { command: string; args: string[] }> }
+    const agyMcpConfig: { mcpServers: Record<string, { command: string; args: string[] }> } =
+      JSON.parse(
+        await readFile(path.join(homeDirectory, '.gemini', 'config', 'mcp_config.json'), 'utf8')
+      )
     expect(agyMcpConfig.mcpServers[HIS_REMOTE_OPS_MCP_NAME]?.args).toEqual([
       '-I',
       '-X',
@@ -105,9 +106,8 @@ describe('his-remote-ops-mcp auto-installer', () => {
       expectedScriptPath
     ])
 
-    const geminiSettings = JSON.parse(
-      await readFile(path.join(homeDirectory, '.gemini', 'settings.json'), 'utf8')
-    ) as { mcpServers: Record<string, { command: string; args: string[] }> }
+    const geminiSettings: { mcpServers: Record<string, { command: string; args: string[] }> } =
+      JSON.parse(await readFile(path.join(homeDirectory, '.gemini', 'settings.json'), 'utf8'))
     expect(geminiSettings.mcpServers.existing).toEqual({ command: 'echo' })
     expect(geminiSettings.mcpServers[HIS_REMOTE_OPS_MCP_NAME]?.args).toEqual([
       '-I',

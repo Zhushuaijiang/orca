@@ -36,7 +36,7 @@ export abstract class OrcaRuntimeWithCreateAgentSession extends OrcaRuntimeWithG
     scope: TerminalWorkspaceLaunchScope,
     baseEnv: Record<string, string>,
     agentTeamsEnv?: Record<string, string>
-  ): Record<string, string>
+  ): Promise<Record<string, string>>
 
   abstract getAuthoritativeWindowId(missingWindowMessage?: string): number
 

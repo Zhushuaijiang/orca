@@ -18,6 +18,10 @@ import {
   resolveFolderWorkspaceYunxiaoRequirementId,
   resolveWorktreeYunxiaoRequirementId
 } from '@/lib/workspace-yunxiao-requirement'
+import {
+  selectFolderWorkspaces,
+  selectWorktreesByRepo
+} from '@/store/workspaces/catalog/workspace-record-fields'
 
 // Why: rows only get the session menu when a resume identity exists — without
 // a provider session id no vault transcript can be matched, so the row keeps
@@ -33,8 +37,7 @@ export function findVaultSessionForAgentRow(
   args: { agentType: string; providerSessionId: string }
 ): AiVaultSession | null {
   const matches = sessions.filter(
-    (session) =>
-      (session.agent as string) === args.agentType && session.sessionId === args.providerSessionId
+    (session) => session.agent === args.agentType && session.sessionId === args.providerSessionId
   )
   // Why: a spawned subagent transcript can share the parent's id; the sidebar
   // row represents the top-level session.
@@ -55,7 +58,7 @@ export function resolveAgentRowWorkspaceTarget(
 ): AgentRowWorkspaceTarget | null {
   const folderScope = parseWorkspaceKey(workspaceId)
   if (folderScope?.type === 'folder') {
-    const folder = state.folderWorkspaces.find(
+    const folder = selectFolderWorkspaces(state).find(
       (entry) => entry.id === folderScope.folderWorkspaceId
     )
     if (!folder) {
@@ -71,7 +74,7 @@ export function resolveAgentRowWorkspaceTarget(
       ...(yunxiaoRequirementId ? { yunxiaoRequirementId } : {})
     }
   }
-  const worktree = getIndexedWorktreeById(state.worktreesByRepo, workspaceId)
+  const worktree = getIndexedWorktreeById(selectWorktreesByRepo(state), workspaceId)
   if (!worktree) {
     return null
   }
@@ -96,10 +99,10 @@ export function snapshotAgentRowResumeTargetState(
   state: AppState
 ): AiVaultSessionResumeTargetState {
   return {
-    folderWorkspaces: state.folderWorkspaces,
+    folderWorkspaces: selectFolderWorkspaces(state),
     projectGroups: state.projectGroups,
     repos: state.repos,
-    worktreesByRepo: state.worktreesByRepo
+    worktreesByRepo: selectWorktreesByRepo(state)
   }
 }
 

@@ -34,10 +34,16 @@ afterAll(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-async function runGuard(payload: object): Promise<{ code: number }> {
+type GuardPayload = {
+  tool_name?: string
+  tool_input?: Record<string, unknown>
+  cwd?: string
+}
+
+async function runGuard(payload: GuardPayload): Promise<{ code: number }> {
   return new Promise((resolve) => {
     const child = execFile('node', [guardPath, '--roots-file', rootsPath], (err) => {
-      resolve({ code: err ? ((err as { code?: number }).code ?? -1) : 0 })
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0 })
     })
     child.stdin?.end(JSON.stringify(payload))
   })

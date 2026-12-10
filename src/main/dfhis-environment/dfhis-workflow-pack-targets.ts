@@ -5,6 +5,7 @@ import {
   UNIVERSAL_AGENT_SKILL_HOME_DIRECTORY
 } from '../../shared/agent-skill-home-directories'
 import { TUI_AGENT_DISPLAY_NAMES } from '../../shared/agent-launch/catalog/tui-agent-display-names'
+import { isTuiAgent } from '../../shared/agent-launch/catalog/tui-agent-config'
 import type {
   BundledSkillPackDefinition,
   BundledSkillPackTarget
@@ -68,15 +69,20 @@ function agentWorkflowPackTarget(
 
 // Why: the original three rows keep their long-standing order; every other
 // supported agent home follows, sorted by display name.
-const PINNED_PROVIDER_TARGETS: readonly TuiAgent[] = ['codex', 'claude']
+const PINNED_PROVIDER_TARGETS: readonly DfHisWorkflowPackTarget['providerTarget'][] = [
+  'codex',
+  'claude'
+]
 
-const agentWorkflowPackTargets = (
-  Object.entries(AGENT_SKILL_HOME_DIRECTORIES) as [TuiAgent, readonly string[]][]
-)
-  .map(([agent, relativeDirectory]) => agentWorkflowPackTarget(agent, relativeDirectory))
+const agentWorkflowPackTargets = Object.entries(AGENT_SKILL_HOME_DIRECTORIES)
+  .flatMap(([agent, relativeDirectory]) =>
+    isTuiAgent(agent) && relativeDirectory
+      ? [agentWorkflowPackTarget(agent, relativeDirectory)]
+      : []
+  )
   .sort((left, right) => {
-    const leftRank = PINNED_PROVIDER_TARGETS.indexOf(left.providerTarget as TuiAgent)
-    const rightRank = PINNED_PROVIDER_TARGETS.indexOf(right.providerTarget as TuiAgent)
+    const leftRank = PINNED_PROVIDER_TARGETS.indexOf(left.providerTarget)
+    const rightRank = PINNED_PROVIDER_TARGETS.indexOf(right.providerTarget)
     if (leftRank !== rightRank) {
       return (
         (leftRank === -1 ? PINNED_PROVIDER_TARGETS.length : leftRank) -

@@ -1,9 +1,6 @@
 import { homedir } from 'node:os'
 import path from 'node:path'
-import type {
-  DfHisEnvironmentPrerequisiteId,
-  DfHisEnvironmentPrerequisiteResult
-} from '../../shared/dfhis-environment-types'
+import type { DfHisEnvironmentPrerequisiteResult } from '../../shared/dfhis-environment-types'
 import {
   checkBundledSkillPackPrerequisites,
   ensureBundledSkillPackInstalled
@@ -15,7 +12,7 @@ import {
   listPackFiles,
   pathExists
 } from '../skill-packs/bundled-skill-pack-files'
-import { readDfHisEnvironmentConfigSync } from './config'
+import { readDfHisEnvironmentConfig } from './config'
 import { WORKFLOW_PACK_TARGETS } from './dfhis-workflow-pack-targets'
 import {
   getCachedRemoteSkillPackPathIfPresent,
@@ -39,10 +36,10 @@ export const MAGIC_API_SKILL_PACK: EnvironmentBundledSkillPackDefinition = {
   manifestFileName: MAGIC_API_SKILL_PACK_MANIFEST_FILE_NAME,
   skillNames: [],
   targets: WORKFLOW_PACK_TARGETS.map((target) => ({
-    id: target.id.replace(
-      'dfhis-workflow-pack',
-      'oapi-develop-skill-pack'
-    ) as DfHisEnvironmentPrerequisiteId,
+    id:
+      target.providerTarget === 'agent-skills'
+        ? 'oapi-develop-skill-pack'
+        : `oapi-develop-skill-pack-${target.providerTarget}`,
     providerTarget: target.providerTarget,
     label: target.label.replace('DFHIS workflow pack', MAGIC_API_SKILL_PACK_LABEL),
     relativeDirectory: target.relativeDirectory
@@ -87,7 +84,7 @@ async function countInstalledTargets(cachePath: string, homeDirectory: string): 
 export async function checkMagicApiSkillPackPrerequisite(
   homeDirectory = homedir()
 ): Promise<DfHisEnvironmentPrerequisiteResult | null> {
-  const config = readDfHisEnvironmentConfigSync()
+  const config = await readDfHisEnvironmentConfig()
   if (!config.magicApiSkillPackUrl.trim()) {
     return null
   }

@@ -17,16 +17,16 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/store', () => ({ useAppStore: { getState: mocks.getState } }))
-vi.mock('@/lib/ai-vault-session-resume-preparation', () => ({
+vi.mock('@/lib/agent-session/resume/history/ai-vault-session-resume-preparation', () => ({
   prepareAiVaultSessionForResume: mocks.prepareSession
 }))
-vi.mock('@/lib/ai-vault-resume-command', () => ({
+vi.mock('@/lib/agent-session/resume/history/ai-vault-resume-command', () => ({
   buildAiVaultResumeStartupForWorktree: mocks.buildStartup
 }))
 vi.mock('@/lib/agent-session/resume/history/launch-ai-vault-session', () => ({
   launchAiVaultSessionInNewTab: mocks.launchSession
 }))
-vi.mock('@/lib/worktree-activation', () => ({
+vi.mock('@/lib/workspace/activation/worktree-activation', () => ({
   activateAndRevealWorktree: mocks.activateWorktree,
   activateAndRevealFolderWorkspace: mocks.activateFolder
 }))
@@ -94,13 +94,25 @@ function worktree(overrides: Partial<Worktree> = {}): Worktree {
   }
 }
 
+function repo(overrides: Partial<Repo> = {}): Repo {
+  return {
+    id: 'repo-1',
+    path: '/repo/orca',
+    displayName: 'orca',
+    badgeColor: '#000000',
+    addedAt: 1,
+    connectionId: null,
+    ...overrides
+  }
+}
+
 function storeState(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     worktreesByRepo: { 'repo-1': [worktree()] },
-    repos: [{ id: 'repo-1', connectionId: null } as Repo],
+    repos: [repo()],
     folderWorkspaces: [],
     tabsByWorktree: { [WORKTREE_ID]: [] },
-    agentStatusByPaneKey: {},
+    agentStatusByPaneKey: new Map(),
     agentConversationsByPaneKey: {},
     sleepingAgentSessionsByPaneKey: {},
     pendingStartupByTabId: {},

@@ -1,6 +1,7 @@
 import { LoaderCircle } from 'lucide-react'
 import { useEffect, useState, type JSX } from 'react'
 import { toast } from 'sonner'
+import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 
 import { GitHubMarkdownComposer } from '@/components/github/GitHubMarkdownComposer'
 import { Button } from '@/components/ui/button'
@@ -21,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import {
   getScreenSubmitShortcutLabel,
   isScreenSubmitShortcut
@@ -63,6 +64,10 @@ function firstOptionValue(options: YunxiaoRequirementFieldOption[]): string {
   return options[0]?.value ?? ''
 }
 
+function isYunxiaoRequirementPriority(value: string): value is YunxiaoRequirementPriority {
+  return value === 'low' || value === 'medium' || value === 'high' || value === 'urgent'
+}
+
 type TaskPageYunxiaoCreateRequirementDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -74,6 +79,7 @@ export function TaskPageYunxiaoCreateRequirementDialog({
   onOpenChange,
   onCreated
 }: TaskPageYunxiaoCreateRequirementDialogProps): JSX.Element {
+  const t = useTranslate()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState<YunxiaoRequirementPriority>('low')
@@ -140,44 +146,44 @@ export function TaskPageYunxiaoCreateRequirementDialog({
       if (!result.ok) {
         toast.error(
           result.error ||
-            translate(
-              'auto.components.TaskPage.ae3894e891',
-              'Failed to create Yunxiao requirement.'
-            )
+            t('auto.components.TaskPage.ae3894e891', 'Failed to create Yunxiao requirement.')
         )
-        return
+      } else {
+        const identifier =
+          result.workItemId ?? t('auto.components.TaskPage.14cb2e282f', 'Yunxiao requirement')
+        toast.success(
+          t('auto.components.TaskPage.633c9bd347', 'Created {{value0}}', {
+            value0: identifier
+          }),
+          {
+            description: result.archiveMessage
+              ? t(
+                  'auto.components.TaskPage.f1a03a62c3',
+                  'Archived and dispatched to the Yunxiao requirement skill.'
+                )
+              : undefined,
+            action: result.url
+              ? {
+                  label: t('auto.components.TaskPage.9c57663908', 'View'),
+                  onClick: () => {
+                    if (result.url) {
+                      openAppHttpLink(result.url)
+                    }
+                  }
+                }
+              : undefined
+          }
+        )
+        setTitle('')
+        setDescription('')
+        setArchiveAfterCreate(true)
+        onOpenChange(false)
+        onCreated()
       }
-      const identifier =
-        result.workItemId ?? translate('auto.components.TaskPage.14cb2e282f', 'Yunxiao requirement')
-      toast.success(
-        translate('auto.components.TaskPage.633c9bd347', 'Created {{value0}}', {
-          value0: identifier
-        }),
-        {
-          description: result.archiveMessage
-            ? translate(
-                'auto.components.TaskPage.f1a03a62c3',
-                'Archived and dispatched to the Yunxiao requirement skill.'
-              )
-            : undefined,
-          action: result.url
-            ? {
-                label: translate('auto.components.TaskPage.9c57663908', 'View'),
-                onClick: () => window.open(result.url ?? '', '_blank')
-              }
-            : undefined
-        }
-      )
-      setTitle('')
-      setDescription('')
-      setArchiveAfterCreate(true)
-      onOpenChange(false)
-      onCreated()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      setCreating(false)
     }
+    setCreating(false)
   }
 
   return (
@@ -200,10 +206,10 @@ export function TaskPageYunxiaoCreateRequirementDialog({
       >
         <DialogHeader>
           <DialogTitle>
-            {translate('auto.components.TaskPage.7c80f6a313', 'New Yunxiao requirement')}
+            {t('auto.components.TaskPage.7c80f6a313', 'New Yunxiao requirement')}
           </DialogTitle>
           <DialogDescription>
-            {translate(
+            {t(
               'auto.components.TaskPage.c57bf5f830',
               'Submits through official Yunxiao MCP. After creation, Orca can archive it and dispatch it to the Yunxiao requirement skill.'
             )}
@@ -212,7 +218,7 @@ export function TaskPageYunxiaoCreateRequirementDialog({
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-medium text-muted-foreground">
-              {translate('auto.components.TaskPage.16cba35bee', 'Title')}
+              {t('auto.components.TaskPage.16cba35bee', 'Title')}
             </label>
             <Input
               autoFocus
@@ -224,17 +230,14 @@ export function TaskPageYunxiaoCreateRequirementDialog({
                   void handleCreate()
                 }
               }}
-              placeholder={translate('auto.components.TaskPage.578f730c16', 'Short summary')}
+              placeholder={t('auto.components.TaskPage.578f730c16', 'Short summary')}
               disabled={creating}
             />
           </div>
           <div className="flex flex-col gap-1">
             <div className="flex items-center justify-between gap-2">
               <label className="text-[11px] font-medium text-muted-foreground">
-                {translate(
-                  'auto.components.TaskPage.7f3f7b4c18',
-                  'Description (optional, markdown)'
-                )}
+                {t('auto.components.TaskPage.7f3f7b4c18', 'Description (optional, markdown)')}
               </label>
               <Button
                 type="button"
@@ -243,13 +246,13 @@ export function TaskPageYunxiaoCreateRequirementDialog({
                 disabled={creating || !description.trim()}
                 onClick={() => setDeepening(true)}
               >
-                {translate('requirementDeepening.trigger', '深化需求')}
+                {t('requirementDeepening.trigger', 'Deepen requirement')}
               </Button>
             </div>
             <GitHubMarkdownComposer
               value={description}
               onChange={setDescription}
-              placeholder={translate('auto.components.TaskPage.34d97ca682', "What's going on?")}
+              placeholder={t('auto.components.TaskPage.34d97ca682', "What's going on?")}
               disabled={creating}
               minHeightClassName="min-h-40"
               onSubmitShortcut={() => void handleCreate()}
@@ -258,11 +261,15 @@ export function TaskPageYunxiaoCreateRequirementDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-medium text-muted-foreground">
-                {translate('auto.components.TaskPage.yunxiaoFieldPriority', 'Priority')}
+                {t('auto.components.TaskPage.yunxiaoFieldPriority', 'Priority')}
               </label>
               <Select
                 value={priority}
-                onValueChange={(value) => setPriority(value as YunxiaoRequirementPriority)}
+                onValueChange={(value) => {
+                  if (isYunxiaoRequirementPriority(value)) {
+                    setPriority(value)
+                  }
+                }}
                 disabled={creating}
               >
                 <SelectTrigger className="w-full">
@@ -279,10 +286,7 @@ export function TaskPageYunxiaoCreateRequirementDialog({
             </div>
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-medium text-muted-foreground">
-                {translate(
-                  'auto.components.TaskPage.yunxiaoFieldBusinessPriority',
-                  'Business priority'
-                )}
+                {t('auto.components.TaskPage.yunxiaoFieldBusinessPriority', 'Business priority')}
               </label>
               <Select
                 value={businessPriority}
@@ -303,7 +307,7 @@ export function TaskPageYunxiaoCreateRequirementDialog({
             </div>
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-medium text-muted-foreground">
-                {translate('auto.components.TaskPage.yunxiaoFieldSystem', 'System')}
+                {t('auto.components.TaskPage.yunxiaoFieldSystem', 'System')}
               </label>
               <SearchableOptionSelect
                 value={system}
@@ -314,7 +318,7 @@ export function TaskPageYunxiaoCreateRequirementDialog({
             </div>
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-medium text-muted-foreground">
-                {translate('auto.components.TaskPage.yunxiaoFieldCustomer', 'Customer')}
+                {t('auto.components.TaskPage.yunxiaoFieldCustomer', 'Customer')}
               </label>
               <SearchableOptionSelect
                 value={customer}
@@ -330,28 +334,28 @@ export function TaskPageYunxiaoCreateRequirementDialog({
               disabled={creating}
               onCheckedChange={(checked) => setArchiveAfterCreate(checked === true)}
             />
-            {translate(
+            {t(
               'auto.components.TaskPage.72c283c5e8',
               'Archive and dispatch to the Yunxiao requirement skill after creation'
             )}
           </label>
           <p className="text-[10px] text-muted-foreground">
             {getScreenSubmitShortcutLabel()}{' '}
-            {translate('auto.components.TaskPage.fc0d8a1fa4', 'to submit.')}
+            {t('auto.components.TaskPage.fc0d8a1fa4', 'to submit.')}
           </p>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={creating}>
-            {translate('auto.components.TaskPage.ff69a30681', 'Cancel')}
+            {t('auto.components.TaskPage.ff69a30681', 'Cancel')}
           </Button>
           <Button onClick={() => void handleCreate()} disabled={!title.trim() || creating}>
             {creating ? (
               <>
                 <LoaderCircle className="size-4 animate-spin" />
-                {translate('auto.components.TaskPage.8ff6fdc368', 'Creating…')}
+                {t('auto.components.TaskPage.8ff6fdc368', 'Creating…')}
               </>
             ) : (
-              translate('auto.components.TaskPage.56851d859e', 'Create requirement')
+              t('auto.components.TaskPage.56851d859e', 'Create requirement')
             )}
           </Button>
         </DialogFooter>

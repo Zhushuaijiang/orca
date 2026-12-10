@@ -1,8 +1,4 @@
-import { existsSync } from 'node:fs'
-import {
-  getDfHisEnvironmentConfigPath,
-  readDfHisEnvironmentConfigSync
-} from '../dfhis-environment/config'
+import { hasDfHisEnvironmentConfig, readDfHisEnvironmentConfig } from '../dfhis-environment/config'
 import { getContributorIdentity } from './contributor-identity'
 import { resolveSkillContributionServerOrigin } from './server-origin'
 import { withoutProxyEnv } from './direct-fetch'
@@ -76,7 +72,10 @@ function parseCollectRequest(data: string): { skillName?: string } | null {
     if (!payload || typeof payload !== 'object') {
       return null
     }
-    const skillName = (payload as { skillName?: unknown }).skillName
+    if (!('skillName' in payload)) {
+      return {}
+    }
+    const { skillName } = payload
     if (skillName === undefined) {
       return {}
     }
@@ -156,12 +155,17 @@ function sleepUnref(ms: number): Promise<void> {
 }
 
 async function runChannelLoop(): Promise<void> {
+  // Why: no DFHIS config file means the machine never opted into DFHIS; stay silent.
+  if (!(await hasDfHisEnvironmentConfig()) || !started) {
+    started = false
+    return
+  }
   const identity = await getContributorIdentity().catch(() => null)
   if (!identity || !started) {
     started = false
     return
   }
-  const config = readDfHisEnvironmentConfigSync()
+  const config = await readDfHisEnvironmentConfig()
   const headers = {
     Accept: 'text/event-stream',
     'X-API-Key': resolveSkillContributionUploadToken(config)
@@ -214,10 +218,6 @@ async function runChannelLoop(): Promise<void> {
 
 export function startSkillContributionChannel(): void {
   if (started) {
-    return
-  }
-  // Why: no DFHIS config file means the machine never opted into DFHIS; stay silent.
-  if (!existsSync(getDfHisEnvironmentConfigPath())) {
     return
   }
   started = true

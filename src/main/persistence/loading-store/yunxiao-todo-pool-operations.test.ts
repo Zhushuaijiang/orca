@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { rmSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { PersistedState } from '../../../shared/orca-profiles/persisted-state-types'
 import type {
   YunxiaoRequirementContractSnapshot,
   YunxiaoWorkItem
@@ -161,7 +160,7 @@ describe('Yunxiao todo pool persistence', () => {
       claimedByRunId: null
     })
     store.flush()
-    expect((readDataFile() as PersistedState).yunxiaoTodoPool[0]?.claimedAt).toBeNull()
+    expect(readDataFile().yunxiaoTodoPool[0]?.claimedAt).toBeNull()
   })
 
   it('orders Yunxiao todo pool items from top to bottom and claims in that order', async () => {

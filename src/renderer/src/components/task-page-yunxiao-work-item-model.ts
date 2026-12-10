@@ -1,4 +1,4 @@
-import { translate } from '@/i18n/i18n'
+import { getIntlLocale, translate } from '@/i18n/i18n'
 import type {
   YunxiaoListWorkItemsResult,
   YunxiaoTodoPoolStatus,
@@ -66,7 +66,7 @@ export function formatYunxiaoDate(value: string | null): string {
   if (Number.isNaN(date.getTime())) {
     return ''
   }
-  return date.toLocaleDateString()
+  return date.toLocaleDateString(getIntlLocale())
 }
 
 export function facetLabel(facets: readonly YunxiaoWorkItemFacet[], id: string): string {

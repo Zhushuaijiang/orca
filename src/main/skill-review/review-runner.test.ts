@@ -44,7 +44,7 @@ function makeRequest(overrides: Partial<SkillReviewRequest> = {}): SkillReviewRe
     worktreeId: 'wt-1',
     agent: 'claude',
     paneKey: 'pane-1',
-    receivedAt: Date.now(),
+    receivedAt: 1_800_000_000_000,
     ...overrides
   }
 }
@@ -58,10 +58,10 @@ function okSpawn(capture: { prompt?: string }): SpawnReviewProcess {
 
 describe('runSkillReview', () => {
   it('skips when the worktree no longer exists', async () => {
-    const spawn = vi.fn()
+    const spawn = vi.fn<SpawnReviewProcess>()
     await runSkillReview(makeRequest(), {
       resolveWorktreePath: () => null,
-      spawnProcess: spawn as unknown as SpawnReviewProcess
+      spawnProcess: spawn
     })
     expect(spawn).not.toHaveBeenCalled()
   })
@@ -70,11 +70,11 @@ describe('runSkillReview', () => {
     const worktree = await createGitWorktree()
     const transcript = path.join(worktree, 't.jsonl')
     await writeFile(transcript, '{}', 'utf8')
-    const spawn = vi.fn()
+    const spawn = vi.fn<SpawnReviewProcess>()
 
     await runSkillReview(makeRequest({ transcriptPath: transcript }), {
       resolveWorktreePath: () => worktree,
-      spawnProcess: spawn as unknown as SpawnReviewProcess,
+      spawnProcess: spawn,
       homeDirectory: await createTempDirectory('orca-review-runner-home-'),
       stateDirectory: await createTempDirectory('orca-review-runner-state-')
     })
@@ -123,11 +123,11 @@ describe('runSkillReview', () => {
   it('skips agents without a headless spec and only warns', async () => {
     const worktree = await createGitWorktree()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const spawn = vi.fn()
+    const spawn = vi.fn<SpawnReviewProcess>()
 
     await runSkillReview(makeRequest({ agent: 'goose' }), {
       resolveWorktreePath: () => worktree,
-      spawnProcess: spawn as unknown as SpawnReviewProcess,
+      spawnProcess: spawn,
       homeDirectory: await createTempDirectory('orca-review-runner-home-'),
       stateDirectory: await createTempDirectory('orca-review-runner-state-')
     })

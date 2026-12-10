@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
 
 import { Checkbox } from '@/components/ui/checkbox'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import type {
   YunxiaoTodoPoolItem,
@@ -70,6 +70,7 @@ export function TaskPageYunxiaoWorkItemTable({
   todoPoolLoading,
   view
 }: TaskPageYunxiaoWorkItemTableProps): JSX.Element {
+  const t = useTranslate()
   return (
     <>
       <YunxiaoTableHeader
@@ -117,7 +118,7 @@ export function TaskPageYunxiaoWorkItemTable({
         contextLabel={
           view === 'work-items'
             ? footerContextLabel
-            : translate('auto.components.TaskPage.yunxiaoTodoPoolView', 'Todo pool')
+            : t('auto.components.TaskPage.yunxiaoTodoPoolView', 'Todo pool')
         }
         page={view === 'work-items' ? page : 1}
         loadedCount={view === 'work-items' ? items.length : todoPoolItems.length}
@@ -146,6 +147,7 @@ function YunxiaoTableHeader({
   | 'someVisibleWorkItemsSelected'
   | 'view'
 >): JSX.Element {
+  const t = useTranslate()
   return (
     <div
       className={cn(
@@ -155,7 +157,7 @@ function YunxiaoTableHeader({
     >
       <span className="flex items-center justify-center">
         {view === 'todo-pool' ? (
-          translate('auto.components.TaskPage.yunxiaoPoolOrder', 'Order')
+          t('auto.components.TaskPage.yunxiaoPoolOrder', 'Order')
         ) : (
           <Checkbox
             checked={
@@ -173,20 +175,20 @@ function YunxiaoTableHeader({
               }
               onSelectionChange(next)
             }}
-            aria-label={translate('auto.components.TaskPage.yunxiaoSelectPage', 'Select page')}
+            aria-label={t('auto.components.TaskPage.yunxiaoSelectPage', 'Select page')}
           />
         )}
       </span>
-      <span>{translate('auto.components.TaskPage.eb10c32872', 'ID')}</span>
-      <span>{translate('auto.components.TaskPage.16cba35bee', 'Title')}</span>
-      <span>{translate('auto.components.TaskPage.154b0fa623', 'Status')}</span>
+      <span>{t('auto.components.TaskPage.eb10c32872', 'ID')}</span>
+      <span>{t('auto.components.TaskPage.16cba35bee', 'Title')}</span>
+      <span>{t('auto.components.TaskPage.154b0fa623', 'Status')}</span>
       {view === 'todo-pool' ? (
-        <span>{translate('auto.components.TaskPage.yunxiaoPoolState', 'Pool state')}</span>
+        <span>{t('auto.components.TaskPage.yunxiaoPoolState', 'Pool state')}</span>
       ) : null}
-      <span>{translate('auto.components.TaskPage.yunxiaoCustomer', 'Customer')}</span>
-      <span>{translate('auto.components.TaskPage.c8d5bec5f7', 'Priority')}</span>
-      <span>{translate('auto.components.TaskPage.d2a876ca53', 'Assignee')}</span>
-      <span>{translate('auto.components.TaskPage.yunxiaoSprint', 'Sprint')}</span>
+      <span>{t('auto.components.TaskPage.yunxiaoCustomer', 'Customer')}</span>
+      <span>{t('auto.components.TaskPage.c8d5bec5f7', 'Priority')}</span>
+      <span>{t('auto.components.TaskPage.d2a876ca53', 'Assignee')}</span>
+      <span>{t('auto.components.TaskPage.yunxiaoSprint', 'Sprint')}</span>
       <span className="sticky right-0 z-20 h-full border-l border-border/50 bg-muted/25" />
     </div>
   )

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { translate } from '@/i18n/i18n'
+import { useTranslate, useIntlLocale } from '@/i18n/use-translate'
 import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
 import { runtimeTargetForOwnerEnvironment } from '../../runtime/rpc/targets/runtime-client-target'
 import { captureRuntimeEnvironmentRequestRevision } from '../../runtime/rpc/environment-revisions/runtime-environment-revision'
@@ -24,6 +24,8 @@ type RoutingRecord = {
 }
 
 export function AutomaticRoutingHistory(): React.JSX.Element {
+  const intlLocale = useIntlLocale()
+  const t = useTranslate()
   const worktreeId = useAppStore((state) => state.activeWorktreeId)
   const [result, setResult] = useState<{ worktree: string; records: RoutingRecord[] } | null>(null)
   const records = result?.worktree === worktreeId ? result.records : []
@@ -43,10 +45,7 @@ export function AutomaticRoutingHistory(): React.JSX.Element {
     if (owner === undefined) {
       setFailure({
         worktree: worktreeId,
-        message: translate(
-          'auxiliary.automatic.unknownHost',
-          'The workspace execution host is unknown.'
-        )
+        message: t('auxiliary.automatic.unknownHost', 'The workspace execution host is unknown.')
       })
       setLoadingFor(null)
       return
@@ -77,16 +76,15 @@ export function AutomaticRoutingHistory(): React.JSX.Element {
           message: failure instanceof Error ? failure.message : String(failure)
         })
       }
-    } finally {
-      if (generation === request.current) {
-        setLoadingFor(null)
-      }
+    }
+    if (generation === request.current) {
+      setLoadingFor(null)
     }
   }
   const difficulties = {
-    simple: translate('auxiliary.automatic.simple', 'Simple tasks'),
-    standard: translate('auxiliary.automatic.standard', 'Standard tasks'),
-    complex: translate('auxiliary.automatic.complex', 'Complex tasks')
+    simple: t('auxiliary.automatic.simple', 'Simple tasks'),
+    standard: t('auxiliary.automatic.standard', 'Standard tasks'),
+    complex: t('auxiliary.automatic.complex', 'Complex tasks')
   }
   return (
     <Card>
@@ -94,7 +92,7 @@ export function AutomaticRoutingHistory(): React.JSX.Element {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-medium">
-              {translate('auxiliary.automatic.history', 'Automatic routing history')}
+              {t('auxiliary.automatic.history', 'Automatic routing history')}
             </h3>
             <Button
               variant="ghost"
@@ -102,12 +100,12 @@ export function AutomaticRoutingHistory(): React.JSX.Element {
               onClick={() => void refresh()}
             >
               {loading
-                ? translate('auxiliary.automatic.loading', 'Loading…')
-                : translate('auxiliary.automatic.refresh', 'Refresh')}
+                ? t('auxiliary.automatic.loading', 'Loading…')
+                : t('auxiliary.automatic.refresh', 'Refresh')}
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            {translate(
+            {t(
               'auxiliary.automatic.historyDescription',
               'Recent decisions for the active workspace. Worker progress and results remain in Orca orchestration.'
             )}
@@ -118,14 +116,14 @@ export function AutomaticRoutingHistory(): React.JSX.Element {
             return (
               <div key={record.id} className="space-y-1 border-t pt-3">
                 <p className="text-sm">
-                  {agent?.label ?? translate('auxiliary.automatic.primary', 'Primary agent')}
+                  {agent?.label ?? t('auxiliary.automatic.primary', 'Primary agent')}
                   {record.modelId ? ` · ${record.modelId}` : ''}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {task && record.decision
-                    ? `${translate(`auxiliary.tasks.${task.id}.title`, task.title)} · ${difficulties[record.decision.difficulty]} · `
+                    ? `${t(`auxiliary.tasks.${task.id}.title`, task.title)} · ${difficulties[record.decision.difficulty]} · `
                     : ''}
-                  {new Date(record.createdAt).toLocaleString()}
+                  {new Date(record.createdAt).toLocaleString(intlLocale)}
                 </p>
                 <p className="text-sm">{record.reason}</p>
                 {record.error ? <p className="text-sm text-destructive">{record.error}</p> : null}

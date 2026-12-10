@@ -49,9 +49,8 @@ describe('deployDfHisWorkspaceSkillConfigs', () => {
     )
 
     expect(messages).toHaveLength(5)
-    const qcConfig = JSON.parse(
-      await readFile(path.join(qcAiDir, '.agents', 'skills.json'), 'utf8')
-    ) as { managedBy: string; entries: { path: string; include_only?: string[] }[] }
+    const qcConfig: { managedBy: string; entries: { path: string; include_only?: string[] }[] } =
+      JSON.parse(await readFile(path.join(qcAiDir, '.agents', 'skills.json'), 'utf8'))
     expect(qcConfig.managedBy).toBe('orca-dfhis-setup')
     expect(qcConfig.entries[0]?.path).toBe(packDir)
     expect(qcConfig.entries[0]?.include_only).toContain('qc-.*')

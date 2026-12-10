@@ -454,8 +454,7 @@
 2 src/renderer/src/components/task-page/creation/use-task-creation-draft-retention.ts
 1 src/renderer/src/components/task-page/github/cache/use-task-page-github-cache-reconciliation.ts
 4 src/renderer/src/components/task-page/github/cache/use-task-page-work-items-cache-selection.ts
-2 src/renderer/src/components/task-page/github/issue-creation/use-task-page-github-issue-creation.ts
-21 src/renderer/src/components/task-page/github/issue-creation/use-task-page-github-issue-draft.ts
+1 src/renderer/src/components/task-page/github/issue-creation/use-task-page-github-issue-creation.ts
 1 src/renderer/src/components/task-page/github/issue-status/StatusCell.tsx
 1 src/renderer/src/components/task-page/github/listing/AssigneesCell.tsx
 3 src/renderer/src/components/task-page/github/listing/use-task-page-github-list-state.ts
@@ -499,12 +498,10 @@
 3 src/renderer/src/components/task-page/linear/use-task-page-linear-context-actions.ts
 1 src/renderer/src/components/task-page/linear/use-task-page-linear-context-state.ts
 1 src/renderer/src/components/task-page/linear/use-task-page-linear-view-state.ts
-10 src/renderer/src/components/task-page/use-task-page-composer-actions.ts
 3 src/renderer/src/components/task-page/use-task-page-detail-routing.ts
 1 src/renderer/src/components/task-page/use-task-page-global-effects.ts
 8 src/renderer/src/components/task-page/use-task-page-provider-metadata.ts
 38 src/renderer/src/components/task-page/use-task-page-provider-state.ts
-31 src/renderer/src/components/task-page/use-task-page-repo-selection.ts
 13 src/renderer/src/components/task-page/use-task-page-runtime-hosts.ts
 3 src/renderer/src/components/task-page/use-task-page-source-summary.ts
 1 src/renderer/src/components/task-page/use-task-page-store-bindings.ts

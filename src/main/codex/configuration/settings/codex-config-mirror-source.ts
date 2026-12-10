@@ -1,4 +1,3 @@
-import { parseWslUncPath } from '../../../../shared/file-access/wsl-paths'
 import { dirname, join } from 'node:path'
 import { applyCodexDaemonOverride } from '../shared-server/codex-daemon-socket-path-guard'
 import { normalizeDeprecatedCodexHookFeatureFlag } from '../toml/config-toml-deprecated-hook-flag'
@@ -56,16 +55,5 @@ export function guardSystemConfigForRuntimeMerge(
     systemConfig.replace(/^\uFEFF/, ''),
     runtimeHomePath,
     daemonGuarded
-  )
-}
-
-// Codex reads this config inside WSL, so relative path settings must anchor to the Linux-side home.
-export function prepareWslRuntimeSeedConfig(
-  configContents: string,
-  sourceHomePath: string
-): string {
-  return prepareSystemConfigForFreshRuntimeMirror(
-    configContents,
-    parseWslUncPath(sourceHomePath)?.linuxPath ?? sourceHomePath
   )
 }

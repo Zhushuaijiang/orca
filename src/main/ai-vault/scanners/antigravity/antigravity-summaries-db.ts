@@ -1,67 +1,24 @@
-import { fileURLToPath } from 'node:url'
 import { parseWslUncPath } from '../../../../shared/file-access/wsl-paths'
 import { wasWslDistroLastSeenRunningSettled } from '../../../wsl/discovery/wsl-background-distro-gate'
 import { WSL_TRANSCRIPT_RUNNING_LEASE_MS } from '../../../native-chat/transcript-filesystem/wsl-transcript-running-admission'
 import { wslGatedStat } from '../../../native-chat/transcript-filesystem/wsl-transcript-fs-access'
-import { columnExists, tableExists } from '../../../opencode-usage/schema-helpers'
-import { readOpenCodeDatabase } from '../opencode/sqlite/session-scanner-opencode-sqlite-open'
+import { getNativeOpenCodeSqliteClient } from '../opencode/reader-transport/session-scanner-opencode-sqlite-shared-client'
 import { throwIfAiVaultScanCancelled } from '../../scan-lifecycle/ai-vault-scan-cancellation'
-import { asRecord } from '../../parsing/session-record-fields'
-import { extractString } from '../../../../shared/text/trimmed-string'
+import {
+  parseAntigravityWorkspaceUris,
+  type AntigravityConversationSummaryRow
+} from './antigravity-summaries-uris'
 
-export type AntigravityConversationSummaryRow = {
-  workspace: string | null
-  title: string | null
-}
+export { parseAntigravityWorkspaceUris, type AntigravityConversationSummaryRow }
 
 export type AntigravitySummariesIndex = Map<string, AntigravityConversationSummaryRow>
 
-const SUMMARIES_TABLE = 'conversation_summaries'
-const MAX_SUMMARY_ROWS = 50_000
 const INDEX_CACHE_LIMIT = 8
 
 const summariesCache = new Map<string, { signature: string; index: AntigravitySummariesIndex }>()
 
 export function resetAntigravitySummariesCacheForTests(): void {
   summariesCache.clear()
-}
-
-export function parseAntigravityWorkspaceUris(raw: unknown): string | null {
-  if (typeof raw !== 'string' || !raw.trim() || raw.length > 32_768) {
-    return null
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) {
-      return null
-    }
-    for (const entry of parsed) {
-      const resolved = fileUriToWorkspacePath(entry)
-      if (resolved) {
-        return resolved
-      }
-    }
-    return null
-  } catch {
-    return null
-  }
-}
-
-function fileUriToWorkspacePath(uri: unknown): string | null {
-  if (typeof uri !== 'string' || !uri.startsWith('file://') || uri.length > 4096) {
-    return null
-  }
-  try {
-    const parsed = new URL(uri)
-    if (parsed.protocol !== 'file:') {
-      return null
-    }
-    const windows = /^\/[A-Za-z]:(?:\/|$)/.test(parsed.pathname) || parsed.hostname.length > 0
-    const resolved = fileURLToPath(parsed, { windows }).trim()
-    return resolved && resolved.length <= 4096 && !resolved.includes('\0') ? resolved : null
-  } catch {
-    return null
-  }
 }
 
 /** Read Antigravity 1.5+ conversation_summaries.db when present as a regular file. */
@@ -113,7 +70,9 @@ export async function readAntigravitySummariesIndex(
   }
 
   try {
-    const index = queryAntigravitySummaries(dbPath)
+    const client = await getNativeOpenCodeSqliteClient()
+    const entries = await client.readAntigravitySummaries(dbPath, signal)
+    const index: AntigravitySummariesIndex = new Map(entries)
     if (summariesCache.size >= INDEX_CACHE_LIMIT) {
       const oldest = summariesCache.keys().next().value
       if (oldest !== undefined) {
@@ -125,35 +84,4 @@ export async function readAntigravitySummariesIndex(
   } catch {
     return new Map()
   }
-}
-
-function queryAntigravitySummaries(dbPath: string): AntigravitySummariesIndex {
-  return readOpenCodeDatabase({
-    dbPath,
-    read: (db) => {
-      const index: AntigravitySummariesIndex = new Map()
-      if (
-        !tableExists(db, SUMMARIES_TABLE) ||
-        !columnExists(db, SUMMARIES_TABLE, 'conversation_id')
-      ) {
-        return index
-      }
-      const optional = (['workspace_uris', 'title'] as const).filter((column) =>
-        columnExists(db, SUMMARIES_TABLE, column)
-      )
-      const sql = `SELECT conversation_id${optional.map((column) => `, ${column}`).join('')} FROM ${SUMMARIES_TABLE} LIMIT ${MAX_SUMMARY_ROWS}`
-      for (const rawRow of db.prepare(sql).all()) {
-        const row = asRecord(rawRow)
-        const id = row ? extractString(row.conversation_id) : null
-        if (!row || !id || id.length > 512) {
-          continue
-        }
-        index.set(id, {
-          workspace: parseAntigravityWorkspaceUris(row.workspace_uris),
-          title: extractString(row.title)
-        })
-      }
-      return index
-    }
-  })
 }

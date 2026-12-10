@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process'
+import { spawnProcess } from '@orca/process-host'
+import { windowsSystem32Binary } from '@orca/process-host/windows-system-binary'
 import { getProcessTableSnapshot } from '../shared/process-table-snapshot-reader'
 import {
   matchAgentSessionLockHolders,
@@ -49,8 +50,9 @@ export async function killAgentSessionLockHolder(pid: number): Promise<boolean> 
 
   // Force kill — process tree on Windows, SIGKILL on POSIX.
   if (process.platform === 'win32') {
-    spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
-      windowsHide: true,
+    spawnProcess({
+      program: windowsSystem32Binary('taskkill.exe'),
+      args: ['/pid', String(pid), '/T', '/F'],
       stdio: 'ignore'
     })
   } else {

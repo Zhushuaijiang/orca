@@ -5,8 +5,11 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger
 } from '@/components/ui/dropdown-menu'
-import { translate } from '@/i18n/i18n'
-import { aiVaultAgentLabel, type AiVaultSession } from '../../../../shared/ai-vault/contracts/ai-vault-types'
+import { useTranslate } from '@/i18n/use-translate'
+import {
+  aiVaultAgentLabel,
+  type AiVaultSession
+} from '../../../../shared/ai-vault/contracts/ai-vault-types'
 
 export function WorktreeVaultSessionRestoreMenuItems({
   canRestoreSession,
@@ -21,15 +24,13 @@ export function WorktreeVaultSessionRestoreMenuItems({
   onRestoreSpecificSession: (session: AiVaultSession) => void
   sessions: AiVaultSession[]
 }): React.JSX.Element {
+  const t = useTranslate()
   if (sessions.length > 1) {
     return (
       <DropdownMenuSub>
         <DropdownMenuSubTrigger disabled={isDeleting || !canRestoreSession}>
           <RotateCcw className="size-3.5" />
-          {translate(
-            'auto.components.sidebar.WorktreeContextMenu.restoreSession',
-            'Restore Session'
-          )}
+          {t('auto.components.sidebar.WorktreeContextMenu.restoreSession', 'Restore Session')}
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent className="w-72">
           {sessions.map((session) => (
@@ -53,7 +54,7 @@ export function WorktreeVaultSessionRestoreMenuItems({
   return (
     <DropdownMenuItem onSelect={onRestoreSession} disabled={isDeleting || !canRestoreSession}>
       <RotateCcw className="size-3.5" />
-      {translate('auto.components.sidebar.WorktreeContextMenu.restoreSession', 'Restore Session')}
+      {t('auto.components.sidebar.WorktreeContextMenu.restoreSession', 'Restore Session')}
     </DropdownMenuItem>
   )
 }

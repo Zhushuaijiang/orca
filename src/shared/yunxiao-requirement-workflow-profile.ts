@@ -5,7 +5,7 @@ export type YunxiaoRequirementWorkflowProfileId = 'dfhis' | 'ygt'
 const YGT_WORKFLOW_GATE_MARKER = 'Orca YGT workflow harness gate'
 
 const YGT_STRONG_SIGNALS = [
-  /医共体/i,
+  /\u533b\u5171\u4f53/i,
   /\bYGT\b/i,
   /df-ygt/i,
   /df-web-ygt/i,
@@ -14,23 +14,23 @@ const YGT_STRONG_SIGNALS = [
 ] as const
 
 const YGT_PAGE_GOVERNANCE_SIGNALS = [
-  /前端页面体验/,
-  /页面体验.*优化/,
-  /公共布局/,
-  /规范基线/,
-  /公告管理/,
-  /系统管理基础页/,
-  /菜单管理/,
-  /主数据.*(职工|用户)/,
-  /(职工|用户)管理.*体验/,
-  /主索引/,
-  /患者\s*360/i,
-  /映射配置/,
-  /合并规则/,
-  /统一验收/,
-  /查询栏/,
-  /表格.*操作列/,
-  /弹窗.*体验/
+  /\u524d\u7aef\u9875\u9762\u4f53\u9a8c/,
+  /\u9875\u9762\u4f53\u9a8c.*\u4f18\u5316/,
+  /\u516c\u5171\u5e03\u5c40/,
+  /\u89c4\u8303\u57fa\u7ebf/,
+  /\u516c\u544a\u7ba1\u7406/,
+  /\u7cfb\u7edf\u7ba1\u7406\u57fa\u7840\u9875/,
+  /\u83dc\u5355\u7ba1\u7406/,
+  /\u4e3b\u6570\u636e.*(\u804c\u5de5|\u7528\u6237)/,
+  /(\u804c\u5de5|\u7528\u6237)\u7ba1\u7406.*\u4f53\u9a8c/,
+  /\u4e3b\u7d22\u5f15/,
+  /\u60a3\u8005\s*360/i,
+  /\u6620\u5c04\u914d\u7f6e/,
+  /\u5408\u5e76\u89c4\u5219/,
+  /\u7edf\u4e00\u9a8c\u6536/,
+  /\u67e5\u8be2\u680f/,
+  /\u8868\u683c.*\u64cd\u4f5c\u5217/,
+  /\u5f39\u7a97.*\u4f53\u9a8c/
 ] as const
 
 type WorkflowProfileItem = Pick<

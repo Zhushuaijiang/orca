@@ -4,7 +4,7 @@ import type { FocusEvent, JSX, KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import type { YunxiaoTodoPoolItem } from '../../../shared/types'
 
 type TaskPageYunxiaoTodoPoolOrderControlProps = {
@@ -16,6 +16,7 @@ export function TaskPageYunxiaoTodoPoolOrderControl({
   item,
   onSetTodoPoolOrder
 }: TaskPageYunxiaoTodoPoolOrderControlProps): JSX.Element {
+  const t = useTranslate()
   const commitPoolOrder = (
     event: FocusEvent<HTMLInputElement> | KeyboardEvent<HTMLInputElement>
   ): void => {
@@ -32,24 +33,21 @@ export function TaskPageYunxiaoTodoPoolOrderControl({
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
-            variant="ghost"
+            variant="ghost-muted"
             size="icon-xs"
-            className="cursor-grab text-muted-foreground active:cursor-grabbing"
+            className="cursor-grab active:cursor-grabbing"
             draggable
             onDragStart={(event) => {
               event.dataTransfer.effectAllowed = 'move'
               event.dataTransfer.setData('text/plain', item.id)
             }}
-            aria-label={translate(
-              'auto.components.TaskPage.yunxiaoDragTodoPoolItem',
-              'Drag to reorder'
-            )}
+            aria-label={t('auto.components.TaskPage.yunxiaoDragTodoPoolItem', 'Drag to reorder')}
           >
             <GripVertical className="size-3.5" />
           </Button>
         </TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={6}>
-          {translate('auto.components.TaskPage.yunxiaoDragTodoPoolItem', 'Drag to reorder')}
+          {t('auto.components.TaskPage.yunxiaoDragTodoPoolItem', 'Drag to reorder')}
         </TooltipContent>
       </Tooltip>
       <Input
@@ -57,7 +55,7 @@ export function TaskPageYunxiaoTodoPoolOrderControl({
         type="number"
         min={1}
         defaultValue={item.poolOrder}
-        className="h-6 w-10 px-1 text-center text-xs"
+        className="h-6 w-10 text-center"
         onBlur={commitPoolOrder}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
@@ -65,10 +63,7 @@ export function TaskPageYunxiaoTodoPoolOrderControl({
             event.currentTarget.blur()
           }
         }}
-        aria-label={translate(
-          'auto.components.TaskPage.yunxiaoTodoPoolOrderInput',
-          'Todo pool order'
-        )}
+        aria-label={t('auto.components.TaskPage.yunxiaoTodoPoolOrderInput', 'Todo pool order')}
       />
     </div>
   )

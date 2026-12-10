@@ -37,10 +37,20 @@ export type RequirementDeepeningInput = {
   context?: string
 }
 
+const REQUIREMENT_DEEPENING_SECTION_KEYS = [
+  'delta',
+  'sources',
+  'method',
+  'oracle',
+  'rewritten',
+  'dropped',
+  'gaps'
+] as const satisfies readonly RequirementDeepeningSection[]
+
 const SECTION_BY_TITLE = new Map<string, RequirementDeepeningSection>(
-  Object.entries(REQUIREMENT_DEEPENING_SECTIONS).map(([section, title]) => [
-    title.toLowerCase(),
-    section as RequirementDeepeningSection
+  REQUIREMENT_DEEPENING_SECTION_KEYS.map((section) => [
+    REQUIREMENT_DEEPENING_SECTIONS[section].toLowerCase(),
+    section
   ])
 )
 
@@ -114,7 +124,7 @@ function matchSectionHeading(
     const inlineContent = stripped
       .slice(title.length)
       .replace(/^\*\*/, '')
-      .replace(/^[：:]\s*/, '')
+      .replace(/^[\uff1a:]\s*/, '')
       .trim()
     return { section, inlineContent }
   }
@@ -150,9 +160,7 @@ export function parseRequirementDeepeningOutput(rawText: string): RequirementDee
 
   return {
     brief,
-    missingSections: (
-      Object.keys(REQUIREMENT_DEEPENING_SECTIONS) as RequirementDeepeningSection[]
-    ).filter((section) => !found.has(section))
+    missingSections: REQUIREMENT_DEEPENING_SECTION_KEYS.filter((section) => !found.has(section))
   }
 }
 

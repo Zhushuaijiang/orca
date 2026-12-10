@@ -173,66 +173,37 @@ export function useTaskPageGitHubIssueDraft(model: TaskPageGitHubCacheReconcilia
     setNewIssueDraft,
     clearNewIssueDraft
   ])
-  const nextModel = model as typeof model & {
-    newIssueOpen: typeof newIssueOpen
-    setNewIssueOpen: typeof setNewIssueOpen
-    newIssueTitle: typeof newIssueTitle
-    setNewIssueTitle: typeof setNewIssueTitle
-    newIssueBody: typeof newIssueBody
-    setNewIssueBody: typeof setNewIssueBody
-    newIssueLabels: typeof newIssueLabels
-    setNewIssueLabels: typeof setNewIssueLabels
-    newIssueAssignees: typeof newIssueAssignees
-    setNewIssueAssignees: typeof setNewIssueAssignees
-    newIssueSubmitting: typeof newIssueSubmitting
-    setNewIssueSubmitting: typeof setNewIssueSubmitting
-    newIssueRepoId: typeof newIssueRepoId
-    setNewIssueRepoId: typeof setNewIssueRepoId
-    newIssueProvider: typeof newIssueProvider
-    setNewIssueProvider: typeof setNewIssueProvider
-    newIssueLinkYunxiao: typeof newIssueLinkYunxiao
-    setNewIssueLinkYunxiao: typeof setNewIssueLinkYunxiao
-    newIssueArchiveYunxiao: typeof newIssueArchiveYunxiao
-    setNewIssueArchiveYunxiao: typeof setNewIssueArchiveYunxiao
-    setNewIssueDraft: typeof setNewIssueDraft
-    clearNewIssueDraft: typeof clearNewIssueDraft
-    newIssueTargetRepo: typeof newIssueTargetRepo
-    newIssueSourceContext: typeof newIssueSourceContext
-    newIssueWorkspaceRepo: typeof newIssueWorkspaceRepo
-    newIssueGitLabBody: typeof newIssueGitLabBody
-    newIssueRuntimeTarget: typeof newIssueRuntimeTarget
-    newIssueRepoLabels: typeof newIssueRepoLabels
-    newIssueRepoAssignees: typeof newIssueRepoAssignees
+  return {
+    ...model,
+    newIssueOpen,
+    setNewIssueOpen,
+    newIssueTitle,
+    setNewIssueTitle,
+    newIssueBody,
+    setNewIssueBody,
+    newIssueLabels,
+    setNewIssueLabels,
+    newIssueAssignees,
+    setNewIssueAssignees,
+    newIssueSubmitting,
+    setNewIssueSubmitting,
+    newIssueRepoId,
+    setNewIssueRepoId,
+    newIssueProvider,
+    setNewIssueProvider,
+    newIssueLinkYunxiao,
+    setNewIssueLinkYunxiao,
+    newIssueArchiveYunxiao,
+    setNewIssueArchiveYunxiao,
+    setNewIssueDraft,
+    clearNewIssueDraft,
+    newIssueTargetRepo,
+    newIssueSourceContext,
+    newIssueWorkspaceRepo,
+    newIssueGitLabBody,
+    newIssueRuntimeTarget,
+    newIssueRepoLabels,
+    newIssueRepoAssignees
   }
-  nextModel.newIssueOpen = newIssueOpen
-  nextModel.setNewIssueOpen = setNewIssueOpen
-  nextModel.newIssueTitle = newIssueTitle
-  nextModel.setNewIssueTitle = setNewIssueTitle
-  nextModel.newIssueBody = newIssueBody
-  nextModel.setNewIssueBody = setNewIssueBody
-  nextModel.newIssueLabels = newIssueLabels
-  nextModel.setNewIssueLabels = setNewIssueLabels
-  nextModel.newIssueAssignees = newIssueAssignees
-  nextModel.setNewIssueAssignees = setNewIssueAssignees
-  nextModel.newIssueSubmitting = newIssueSubmitting
-  nextModel.setNewIssueSubmitting = setNewIssueSubmitting
-  nextModel.newIssueRepoId = newIssueRepoId
-  nextModel.setNewIssueRepoId = setNewIssueRepoId
-  nextModel.newIssueProvider = newIssueProvider
-  nextModel.setNewIssueProvider = setNewIssueProvider
-  nextModel.newIssueLinkYunxiao = newIssueLinkYunxiao
-  nextModel.setNewIssueLinkYunxiao = setNewIssueLinkYunxiao
-  nextModel.newIssueArchiveYunxiao = newIssueArchiveYunxiao
-  nextModel.setNewIssueArchiveYunxiao = setNewIssueArchiveYunxiao
-  nextModel.setNewIssueDraft = setNewIssueDraft
-  nextModel.clearNewIssueDraft = clearNewIssueDraft
-  nextModel.newIssueTargetRepo = newIssueTargetRepo
-  nextModel.newIssueSourceContext = newIssueSourceContext
-  nextModel.newIssueWorkspaceRepo = newIssueWorkspaceRepo
-  nextModel.newIssueGitLabBody = newIssueGitLabBody
-  nextModel.newIssueRuntimeTarget = newIssueRuntimeTarget
-  nextModel.newIssueRepoLabels = newIssueRepoLabels
-  nextModel.newIssueRepoAssignees = newIssueRepoAssignees
-  return nextModel
 }
 export type TaskPageGitHubIssueDraftModel = ReturnType<typeof useTaskPageGitHubIssueDraft>

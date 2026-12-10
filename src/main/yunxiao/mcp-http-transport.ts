@@ -4,10 +4,14 @@ export type McpJson = Record<string, unknown>
 export type McpConnection = { url: string; bearerToken: string | null; hasQueryToken: boolean }
 export type McpToolCallResult = { text: string }
 
+function isMcpJson(value: unknown): value is McpJson {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
 function extractMcpJson(body: string): McpJson {
   try {
-    const parsed = JSON.parse(body)
-    return parsed && typeof parsed === 'object' ? (parsed as McpJson) : {}
+    const parsed: unknown = JSON.parse(body)
+    return isMcpJson(parsed) ? parsed : {}
   } catch {
     // Streamable HTTP endpoints may return text/event-stream frames.
   }
@@ -22,8 +26,8 @@ function extractMcpJson(body: string): McpJson {
       continue
     }
     try {
-      const parsed = JSON.parse(data)
-      return parsed && typeof parsed === 'object' ? (parsed as McpJson) : {}
+      const parsed: unknown = JSON.parse(data)
+      return isMcpJson(parsed) ? parsed : {}
     } catch {
       continue
     }
@@ -36,7 +40,7 @@ function getResponseError(response: McpJson): string | null {
   if (!error || typeof error !== 'object') {
     return null
   }
-  const message = (error as { message?: unknown }).message
+  const message = 'message' in error ? error.message : undefined
   return typeof message === 'string' ? message : JSON.stringify(error)
 }
 
@@ -44,9 +48,9 @@ function extractToolText(response: McpJson): string {
   const result = response.result && typeof response.result === 'object' ? response.result : {}
   const content = 'content' in result && Array.isArray(result.content) ? result.content : []
   const parts = content
-    .map((item) =>
-      item && typeof item === 'object' && typeof (item as { text?: unknown }).text === 'string'
-        ? (item as { text: string }).text
+    .map((item: unknown) =>
+      item && typeof item === 'object' && 'text' in item && typeof item.text === 'string'
+        ? item.text
         : ''
     )
     .filter(Boolean)
@@ -57,9 +61,9 @@ function extractToolText(response: McpJson): string {
     'structuredContent' in result &&
     result.structuredContent &&
     typeof result.structuredContent === 'object'
-      ? (result.structuredContent as { result?: unknown })
+      ? result.structuredContent
       : null
-  if (structured?.result !== undefined) {
+  if (structured && 'result' in structured && structured.result !== undefined) {
     return String(structured.result)
   }
   return JSON.stringify(response)
@@ -181,9 +185,9 @@ export async function listTools(
   const result = response.result && typeof response.result === 'object' ? response.result : {}
   const tools = 'tools' in result && Array.isArray(result.tools) ? result.tools : []
   return tools
-    .map((tool) =>
-      tool && typeof tool === 'object' && typeof (tool as { name?: unknown }).name === 'string'
-        ? (tool as { name: string }).name
+    .map((tool: unknown) =>
+      tool && typeof tool === 'object' && 'name' in tool && typeof tool.name === 'string'
+        ? tool.name
         : ''
     )
     .filter(Boolean)
