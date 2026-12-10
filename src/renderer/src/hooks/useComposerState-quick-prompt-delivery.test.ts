@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest'
 
 // Why: the upstream merge split useComposerState.ts; the fork prompt-seed logic now lives in these modules.
 const QUICK_CREATION_SOURCE = readFileSync(
-  join(__dirname, 'composer-state/quick-creation-execution.ts'),
+  join(__dirname, 'composer-state/submission/quick-creation-execution.ts'),
   'utf8'
 )
 const FOLDER_SUBMIT_SOURCE = readFileSync(
-  join(__dirname, 'composer-state/folder-submit-orchestration.ts'),
+  join(__dirname, 'composer-state/submission/folder-submit-orchestration.ts'),
   'utf8'
 )
 

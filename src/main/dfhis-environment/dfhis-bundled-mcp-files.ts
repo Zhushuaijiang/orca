@@ -1,5 +1,6 @@
 import { constants } from 'node:fs'
-import { access, cp, lstat, mkdir, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { access, lstat, mkdir, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { copyPath } from '../../shared/copy-path'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { UNIVERSAL_AGENT_SKILL_HOME_DIRECTORY } from '../../shared/agent-skill-home-directories'
@@ -56,7 +57,7 @@ async function copyCleanSkillDirectory(sourceDir: string, targetDir: string): Pr
   const stagingDir = `${targetDir}.staging-${process.pid}-${Date.now()}`
   await rm(stagingDir, { recursive: true, force: true })
   await mkdir(path.dirname(targetDir), { recursive: true })
-  await cp(sourceDir, stagingDir, {
+  await copyPath(sourceDir, stagingDir, {
     recursive: true,
     filter: (src) => {
       const rel = path.relative(sourceDir, src)
@@ -64,7 +65,7 @@ async function copyCleanSkillDirectory(sourceDir: string, targetDir: string): Pr
     }
   })
   await rm(targetDir, { recursive: true, force: true })
-  await cp(stagingDir, targetDir, { recursive: true })
+  await copyPath(stagingDir, targetDir, { recursive: true })
   await rm(stagingDir, { recursive: true, force: true })
 }
 

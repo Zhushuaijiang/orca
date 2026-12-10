@@ -2,7 +2,14 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const MODAL_SOURCE = readFileSync(join(__dirname, 'NewWorkspaceComposerModal.tsx'), 'utf8')
+const MODAL_DATA_SOURCE = readFileSync(
+  join(__dirname, 'new-workspace/composer/composer-modal-data.ts'),
+  'utf8'
+)
+const MODAL_SOURCE = readFileSync(
+  join(__dirname, 'new-workspace/composer/NewWorkspaceComposerModal.tsx'),
+  'utf8'
+)
 
 function sourceBetween(source: string, startPattern: string, endPattern: string): string {
   const start = source.indexOf(startPattern)
@@ -14,7 +21,11 @@ function sourceBetween(source: string, startPattern: string, endPattern: string)
 
 describe('NewWorkspaceComposerModal initial prompt', () => {
   it('passes modal initialPrompt into quick composer state', () => {
-    const modalDataType = sourceBetween(MODAL_SOURCE, 'type ComposerModalData = {', '}')
+    const modalDataType = sourceBetween(
+      MODAL_DATA_SOURCE,
+      'export type ComposerModalData = {',
+      '\n}'
+    )
     const composerStateArgs = sourceBetween(MODAL_SOURCE, 'useComposerState({', 'persistDraft:')
 
     expect(modalDataType).toContain('initialPrompt?: string')

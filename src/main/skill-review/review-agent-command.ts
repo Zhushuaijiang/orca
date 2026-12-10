@@ -1,4 +1,5 @@
-import { access, copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyPath } from '../../shared/copy-path'
 import path from 'node:path'
 import type { TuiAgent } from '../../shared/types'
 import {
@@ -128,7 +129,7 @@ async function prepareKimiStagingHome(
   for (const directory of KIMI_STAGING_DIRECTORIES) {
     const source = path.join(realKimiHome, directory)
     if (await pathExists(source)) {
-      await cp(source, path.join(stagingHome, directory), { recursive: true })
+      await copyPath(source, path.join(stagingHome, directory), { recursive: true })
     }
   }
   const guardPath = path.join(stagingHome, 'skill-review-write-guard.mjs')

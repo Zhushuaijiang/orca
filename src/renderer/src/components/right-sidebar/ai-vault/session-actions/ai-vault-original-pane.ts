@@ -126,8 +126,12 @@ function layoutHasLeaf(node: TerminalPaneLayoutNode | null | undefined, leafId: 
 function hasAvailableLeaf(
   layout: TerminalLayoutSnapshot | undefined,
   tab: Pick<TerminalTab, 'ptyId'> | undefined,
-  leafId: string
+  leafId: string,
+  requireLivePty = true
 ): boolean {
+  if (!requireLivePty) {
+    return layoutHasLeaf(layout?.root, leafId) || Boolean(layout?.ptyIdsByLeafId?.[leafId])
+  }
   if (!layoutHasLeaf(layout?.root, leafId)) {
     return false
   }
@@ -164,8 +168,9 @@ export function resolveOriginalPaneTarget(args: {
   paneKey: string
   worktreeIdHint?: string
   tabIdHint?: string
+  requireLivePty?: boolean
 }): AiVaultOriginalPaneTarget | null {
-  const { state, paneKey, worktreeIdHint, tabIdHint } = args
+  const { state, paneKey, worktreeIdHint, tabIdHint, requireLivePty = true } = args
   const stable = parsePaneKey(paneKey)
   if (stable) {
     if (tabIdHint && tabIdHint !== stable.tabId) {
@@ -174,7 +179,12 @@ export function resolveOriginalPaneTarget(args: {
     const owner = getTabOwner(state, stable.tabId, worktreeIdHint)
     if (
       !owner ||
-      !hasAvailableLeaf(state.terminalLayoutsByTabId[stable.tabId], owner.tab, stable.leafId)
+      !hasAvailableLeaf(
+        state.terminalLayoutsByTabId[stable.tabId],
+        owner.tab,
+        stable.leafId,
+        requireLivePty
+      )
     ) {
       return null
     }
@@ -191,7 +201,7 @@ export function resolveOriginalPaneTarget(args: {
   }
   const layout = state.terminalLayoutsByTabId[legacy.tabId]
   const leafId = resolveRuntimePaneTitleLeafId(layout, legacy.numericPaneId)
-  if (!leafId || !hasAvailableLeaf(layout, owner.tab, leafId)) {
+  if (!leafId || !hasAvailableLeaf(layout, owner.tab, leafId, requireLivePty)) {
     return null
   }
   return { paneKey, worktreeId: owner.worktreeId, tabId: legacy.tabId, leafId }

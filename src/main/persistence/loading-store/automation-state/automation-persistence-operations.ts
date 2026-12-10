@@ -1,11 +1,39 @@
+import type { StoreRuntimeState } from '../store-runtime-state'
+import type { WriteFlushBarrierOperations } from '../profile-writing/write-flush-barriers'
+import type { ProfilePreferences } from '../profile-preferences/profile-preferences'
+import type { YunxiaoTodoPoolClaimOperations } from '../yunxiao-todo-pool-claims'
 import { getWorktreePathBasenameFromId } from '../../../../shared/worktree/id'
 import { normalizeAutomationRunWorkspaceDisplayName } from '../../scheduling-automations/automation-context-migration'
 import type { AutomationDefinitionOperations } from '../../scheduling-automations/automation-definition-operations'
 import type { AutomationRunOperations } from '../../scheduling-automations/automation-run-operations'
-import { automationPersistenceContext, type AutomationPersistence } from './automation-persistence'
+
+export type AutomationPersistenceRuntime = Pick<
+  StoreRuntimeState,
+  | 'automationListProjectionCache'
+  | 'automationRunsChanges'
+  | 'dirtyProfileStateDomains'
+  | 'state'
+  | 'storageAuthority'
+>
+
+export const automationPersistenceContext = Symbol('AutomationPersistence')
+
+export type AutomationPersistenceContext = {
+  runtime: AutomationPersistenceRuntime
+  flushBarriers: WriteFlushBarrierOperations
+  preferences: ProfilePreferences
+  yunxiaoTodoPool: Pick<
+    YunxiaoTodoPoolClaimOperations,
+    'applyYunxiaoRequirementGateOutcome' | 'updateYunxiaoTodoPoolClaimStatus'
+  >
+}
+
+export type AutomationPersistenceContextHolder = {
+  readonly [automationPersistenceContext]: AutomationPersistenceContext
+}
 
 export function getAutomationDefinitionOperations(
-  owner: AutomationPersistence
+  owner: AutomationPersistenceContextHolder
 ): AutomationDefinitionOperations {
   const { runtime, flushBarriers, preferences } = owner[automationPersistenceContext]
   return {
@@ -26,7 +54,9 @@ export function getAutomationDefinitionOperations(
   }
 }
 
-export function getAutomationRunOperations(owner: AutomationPersistence): AutomationRunOperations {
+export function getAutomationRunOperations(
+  owner: AutomationPersistenceContextHolder
+): AutomationRunOperations {
   const { runtime, flushBarriers, preferences } = owner[automationPersistenceContext]
   return {
     state: runtime.state,
@@ -47,7 +77,7 @@ export function getAutomationRunOperations(owner: AutomationPersistence): Automa
 }
 
 export function getAutomationRunWorkspaceDisplayName(
-  owner: AutomationPersistence,
+  owner: AutomationPersistenceContextHolder,
   workspaceId: string | null | undefined
 ): string | null {
   if (!workspaceId) {
@@ -59,7 +89,7 @@ export function getAutomationRunWorkspaceDisplayName(
   )
 }
 
-export function markAutomationDomains(owner: AutomationPersistence): void {
+export function markAutomationDomains(owner: AutomationPersistenceContextHolder): void {
   const dirtyDomains = owner[automationPersistenceContext].runtime.dirtyProfileStateDomains
   if (dirtyDomains !== null) {
     dirtyDomains.add('automations')
@@ -68,6 +98,6 @@ export function markAutomationDomains(owner: AutomationPersistence): void {
   }
 }
 
-export function markAutomationDefinitionDomain(owner: AutomationPersistence): void {
+export function markAutomationDefinitionDomain(owner: AutomationPersistenceContextHolder): void {
   owner[automationPersistenceContext].runtime.dirtyProfileStateDomains?.add('automations')
 }

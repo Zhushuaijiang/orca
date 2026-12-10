@@ -72,7 +72,7 @@ test('discusses, dispatches task models, settles workers and returns review to t
       `id:${worktreeId}`,
       '--json'
     ],
-    env: { ...process.env, ORCA_USER_DATA_PATH: profile },
+    env: { ...process.env, ORCA_USER_DATA_PATH: profile, ORCA_DEV_CLI_INVOCATION: '1' },
     timeoutMs: 60_000
   })
   expect(blocked.code).toBe(1)

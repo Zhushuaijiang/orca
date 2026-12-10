@@ -62,40 +62,22 @@ import {
   listAutomationsForScope as listAutomationsForScopeOperation
 } from '../../scheduling-automations/automation-owner-projection'
 
-import type { StoreRuntimeState } from '../store-runtime-state'
 import type { WriteFlushBarrierOperations } from '../profile-writing/write-flush-barriers'
 import type { ProfilePreferences } from '../profile-preferences/profile-preferences'
-import type { YunxiaoTodoPoolClaimOperations } from '../yunxiao-todo-pool-claims'
 import {
+  automationPersistenceContext,
   getAutomationDefinitionOperations,
   getAutomationRunOperations,
   getAutomationRunWorkspaceDisplayName,
-  markAutomationDefinitionDomain
+  markAutomationDefinitionDomain,
+  type AutomationPersistenceContext,
+  type AutomationPersistenceRuntime
 } from './automation-persistence-operations'
 export {
+  automationPersistenceContext,
   getAutomationDefinitionOperations,
   getAutomationRunOperations,
   getAutomationRunWorkspaceDisplayName
-}
-
-type AutomationPersistenceRuntime = Pick<
-  StoreRuntimeState,
-  | 'automationListProjectionCache'
-  | 'automationRunsChanges'
-  | 'dirtyProfileStateDomains'
-  | 'state'
-  | 'storageAuthority'
->
-
-export const automationPersistenceContext = Symbol('AutomationPersistence')
-type AutomationPersistenceContext = {
-  runtime: AutomationPersistenceRuntime
-  flushBarriers: WriteFlushBarrierOperations
-  preferences: ProfilePreferences
-  yunxiaoTodoPool: Pick<
-    YunxiaoTodoPoolClaimOperations,
-    'applyYunxiaoRequirementGateOutcome' | 'updateYunxiaoTodoPoolClaimStatus'
-  >
 }
 
 /** An operation's arguments after the operations it acts through. */

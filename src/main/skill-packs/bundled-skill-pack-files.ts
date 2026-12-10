@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, cp, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { access, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { copyPath } from '../../shared/copy-path'
 import path from 'node:path'
 import { getAppEnvironment } from '../../shared/app-environment'
 import type {
@@ -189,7 +190,7 @@ export async function copyBundledSkillPack(
       } catch {
         // Destination does not exist yet.
       }
-      await cp(skillSourceDirectory, destinationDirectory, {
+      await copyPath(skillSourceDirectory, destinationDirectory, {
         recursive: true,
         force: true,
         errorOnExist: false,

@@ -22,24 +22,24 @@ vi.mock('@/store', () => ({ useAppStore: { getState: mocks.getState } }))
 vi.mock('@/lib/workspace/tabs/activate-tab-and-focus-pane', () => ({
   activateTabAndFocusPane: mocks.activateTabAndFocusPane
 }))
-vi.mock('@/lib/worktree-activation', () => ({
+vi.mock('@/lib/workspace/activation/worktree-activation', () => ({
   activateAndRevealFolderWorkspace: vi.fn(),
   activateAndRevealWorktree: mocks.activateWorktree
 }))
 vi.mock('@/lib/sleeping-agent-session-launch', () => ({
   launchSleepingAgentSession: mocks.launchSleepingSession
 }))
-vi.mock('@/lib/ai-vault-resume-command', () => ({
+vi.mock('@/lib/agent-session/resume/history/ai-vault-resume-command', () => ({
   buildAiVaultResumeCopyCommandForWorktree: mocks.buildCopyCommand,
   buildAiVaultResumeStartupForWorktree: mocks.buildStartup
 }))
-vi.mock('@/lib/ai-vault-session-resume-preparation', () => ({
+vi.mock('@/lib/agent-session/resume/history/ai-vault-session-resume-preparation', () => ({
   prepareAiVaultSessionForResume: mocks.prepareSession
 }))
 vi.mock('@/lib/agent-session/resume/history/launch-ai-vault-session', () => ({
   launchAiVaultSessionInNewTab: mocks.launchSession
 }))
-vi.mock('@/lib/activate-ai-vault-structured-session', () => ({
+vi.mock('@/lib/agent-session/open/activate-ai-vault-structured-session', () => ({
   activateAiVaultStructuredSession: vi.fn()
 }))
 vi.mock('sonner', () => ({
