@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 东昉医疗 HIS 双 MCP（desktop-cua + his-remote-ops）无 Orca 跨平台一键安装脚本（macOS / Linux / Windows Git Bash 自动委派）
+# 东昉医疗 HIS 三 MCP（desktop-cua + his-remote-ops + his-plugin-dev）无 Orca 跨平台一键安装脚本（macOS / Linux / Windows Git Bash 自动委派）
 # 支持管道执行：curl -fsSL <url>/install-his-mcp.sh | bash
 # 合规红线：严禁安装或启用 cua-perception（AGPL-3.0-only）
 
@@ -163,6 +163,8 @@ delegate_windows_powershell() {
   local cua_offline_dir="${16}"
   local cua_install_url="${17}"
   local force_cua="${18:-0}"
+  local require_node="${19:-0}"
+  local node_cmd="${20:-}"
 
   printf '[INFO] 检测到当前处于 Windows Bash 环境（%s），正在自动切换至 Windows PowerShell 执行同源 install-his-mcp.ps1...\n' "$os_name"
 
@@ -248,6 +250,12 @@ delegate_windows_powershell() {
     export HIS_MCP_SKIP_CUA_INSTALL="$skip_cua"
     export HIS_MCP_FORCE_CUA_INSTALL="$force_cua"
     export HIS_MCP_NONINTERACTIVE="$non_interactive"
+    export HIS_MCP_REQUIRE_NODE="$require_node"
+    if [ -n "$node_cmd" ]; then
+      export HIS_MCP_NODE_BIN="$(to_windows_path "$node_cmd")"
+    else
+      unset HIS_MCP_NODE_BIN || true
+    fi
     export HIS_MCP_CUA_MIRROR_BASE_URL="$cua_mirror_base_url"
     export HIS_MCP_CUA_LAN_BASE_URL="$cua_lan_base_url"
     export HIS_MCP_CUA_EXTERNAL_BASE_URL="$cua_ext_base_url"
@@ -349,13 +357,15 @@ print_usage() {
   --base-url <url>             显式指定技能包源地址（Fail-Closed，失败不漂移，对应 HIS_MCP_BASE_URL）
   --zip-path <file>            离线 dfhis-skill-pack.zip 路径（对应 HIS_MCP_ZIP_PATH）
   --manifest-path <file>       离线 dfhis-skill-pack.json 路径（对应 HIS_MCP_MANIFEST_PATH）
-  --mode <core|full>           安装范围：core（默认，仅双 MCP 技能）或 full（对应 HIS_MCP_MODE）
+  --mode <core|full>           安装范围：core（默认，仅三 MCP 核心技能）或 full（对应 HIS_MCP_MODE）
   --home <dir>                 目标用户目录（默认 $HOME，对应 HIS_MCP_HOME）
   --targets <csv>              仅同步并注册指定客户端子集（对应 HIS_MCP_TARGETS）
   --cua-mirror-base-url <url>  显式锁定 cua-driver 镜像地址（Fail-Closed，对应 HIS_MCP_CUA_MIRROR_BASE_URL）
   --cua-offline-dir <dir>      离线 cua-driver 镜像目录（Fail-Closed，对应 HIS_MCP_CUA_OFFLINE_DIR）
   --force-cua-install          即使本机已存在 cua-driver 也强制从镜像校验重装/升级（对应 HIS_MCP_FORCE_CUA_INSTALL=1）
   --skip-cua-install           跳过自动安装 cua-driver（对应 HIS_MCP_SKIP_CUA_INSTALL=1）
+  --require-node               强制要求本机具备 Node.js >= 18（否则 Fail-Closed 返回非零，对应 HIS_MCP_REQUIRE_NODE=1）
+  --node-cmd <path>            显式指定 Node.js >= 18 可执行文件路径（对应 HIS_MCP_NODE_BIN）
   --non-interactive            禁止交互式触发 macOS 权限弹窗（对应 HIS_MCP_NONINTERACTIVE=1）
   -h, --help                   显示此帮助
 EOF
@@ -378,6 +388,8 @@ main() {
   local skip_cua="${HIS_MCP_SKIP_CUA_INSTALL:-0}"
   local force_cua="${HIS_MCP_FORCE_CUA_INSTALL:-0}"
   local non_interactive="${HIS_MCP_NONINTERACTIVE:-0}"
+  local require_node="${HIS_MCP_REQUIRE_NODE:-0}"
+  local node_cmd="${HIS_MCP_NODE_BIN:-}"
   local cua_mirror_base_url="${HIS_MCP_CUA_MIRROR_BASE_URL:-}"
   local cua_lan_base_url="${HIS_MCP_CUA_LAN_BASE_URL:-http://192.168.1.10:18800/static/downloads/dfhis/cua-driver}"
   local cua_ext_base_url="${HIS_MCP_CUA_EXTERNAL_BASE_URL:-https://bot-direct.dfounder.cn/static/downloads/dfhis/cua-driver}"
@@ -396,6 +408,8 @@ main() {
       --cua-offline-dir) cua_offline_dir="${2:-}"; shift 2 ;;
       --force-cua-install) force_cua="1"; shift ;;
       --skip-cua-install) skip_cua="1"; shift ;;
+      --require-node) require_node="1"; shift ;;
+      --node-cmd) node_cmd="${2:-}"; shift 2 ;;
       --non-interactive) non_interactive="1"; shift ;;
       -h|--help) print_usage; return 0 ;;
       *)
@@ -430,7 +444,9 @@ main() {
       "$cua_ext_base_url" \
       "$cua_offline_dir" \
       "$cua_install_url" \
-      "$force_cua"
+      "$force_cua" \
+      "$require_node" \
+      "$node_cmd"
     return $?
   fi
 
@@ -475,13 +491,17 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-CORE_SKILLS = ('desktop-computer-use', 'todesk-remote-terminal')
+CORE_SKILLS = ('desktop-computer-use', 'todesk-remote-terminal', 'his-plugin-dev')
 REQUIRED_CORE_ENTRIES = (
     'desktop-computer-use/scripts/cua_mcp_guard.py',
     'desktop-computer-use/scripts/register_mcp.py',
     'todesk-remote-terminal/scripts/mcp_server.py',
     'todesk-remote-terminal/scripts/register_mcp.py',
+    'his-plugin-dev/scripts/mcp_server.mjs',
+    'his-plugin-dev/scripts/register_mcp.py',
 )
+MIN_NODE_MAJOR = 18
+EXPECTED_PLUGIN_DEV_TOOL_COUNT = 14
 SKIP_NAMES = frozenset({'__pycache__', '.DS_Store', '.bundle-manifest.json', '.keepers.local.md'})
 VALID_TARGETS = (
     'antigravity',
@@ -1720,6 +1740,232 @@ def run_registrar(py_cmd, script_path, home_dir, targets_csv=None):
     return data
 
 
+def _is_windows_store_stub(path):
+    if not path:
+        return False
+    norm = str(path).replace('/', '\\').lower()
+    return '\\microsoft\\windowsapps\\' in norm
+
+
+def _probe_node_ge18(node_bin):
+    if not node_bin:
+        return None
+    raw = str(node_bin).strip()
+    if os.name == 'nt' and _is_windows_store_stub(raw):
+        return None
+    snippet = (
+        'const v=process.versions.node.split(".").map(Number);'
+        'if(!v[0]||v[0]<18)process.exit(2);'
+        'console.log(process.versions.node+"|"+process.execPath);'
+    )
+    try:
+        proc = subprocess.run(
+            [raw, '-e', snippet],
+            capture_output=True,
+            encoding='utf-8',
+            errors='replace',
+            timeout=5,
+        )
+        if proc.returncode != 0:
+            return None
+        lines = [ln.strip() for ln in (proc.stdout or '').splitlines() if ln.strip()]
+        if not lines or '|' not in lines[-1]:
+            return None
+        ver_s, exe = lines[-1].split('|', 1)
+        m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)', ver_s.strip())
+        if not m:
+            return None
+        ver = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        exe = exe.strip()
+        if ver[0] < MIN_NODE_MAJOR or not exe or not os.path.isfile(exe):
+            return None
+        if os.name == 'nt' and _is_windows_store_stub(exe):
+            return None
+        return {'path': exe, 'version': ver, 'versionStr': ver_s.strip()}
+    except Exception:
+        return None
+
+
+def detect_node_ge18(home_dir, explicit_node=''):
+    if explicit_node:
+        return _probe_node_ge18(explicit_node)
+
+    cands = []
+    seen = set()
+
+    def _add(p):
+        if not p:
+            return
+        key = p.replace('/', '\\').lower() if os.name == 'nt' else p
+        if key in seen:
+            return
+        if os.name == 'nt' and _is_windows_store_stub(p):
+            return
+        if os.path.isfile(p):
+            seen.add(key)
+            cands.append(p)
+
+    exe_name = 'node.exe' if os.name == 'nt' else 'node'
+    raw_path = os.environ.get('PATH') or os.environ.get('Path') or ''
+    for entry in raw_path.split(os.pathsep):
+        d = entry.strip().strip('"')
+        if d:
+            _add(os.path.join(d, exe_name))
+
+    if os.name == 'nt':
+        pf = os.environ.get('ProgramFiles') or ''
+        pf86 = os.environ.get('ProgramFiles(x86)') or ''
+        lapp = os.environ.get('LOCALAPPDATA') or ''
+        for p in (
+            os.path.join(pf, 'nodejs', 'node.exe') if pf else '',
+            os.path.join(pf86, 'nodejs', 'node.exe') if pf86 else '',
+            os.path.join(lapp, 'Programs', 'nodejs', 'node.exe') if lapp else '',
+            os.path.join(home_dir, '.volta', 'bin', 'node.exe'),
+            'C:\\nodejs\\node.exe',
+        ):
+            _add(p)
+        for dotdir in ('.workbuddy', '.workbuddy-ai', '.codebuddy', '.qoder'):
+            vroot = os.path.join(home_dir, dotdir, 'binaries', 'node', 'versions')
+            if os.path.isdir(vroot):
+                try:
+                    for vname in sorted(os.listdir(vroot), reverse=True):
+                        _add(os.path.join(vroot, vname, 'node.exe'))
+                        _add(os.path.join(vroot, vname, 'bin', 'node.exe'))
+                except OSError:
+                    pass
+    else:
+        for p in ('/opt/homebrew/bin/node', '/usr/local/bin/node', '/usr/bin/node'):
+            _add(p)
+        nvm_root = os.path.join(home_dir, '.nvm', 'versions', 'node')
+        if os.path.isdir(nvm_root):
+            try:
+                for vname in sorted(os.listdir(nvm_root), reverse=True):
+                    _add(os.path.join(nvm_root, vname, 'bin', 'node'))
+            except OSError:
+                pass
+        _add(os.path.join(home_dir, '.volta', 'bin', 'node'))
+        for dotdir in ('.workbuddy', '.workbuddy-ai', '.codebuddy', '.qoder'):
+            vroot = os.path.join(home_dir, dotdir, 'binaries', 'node', 'versions')
+            if os.path.isdir(vroot):
+                try:
+                    for vname in sorted(os.listdir(vroot), reverse=True):
+                        _add(os.path.join(vroot, vname, 'bin', 'node'))
+                except OSError:
+                    pass
+
+    best = None
+    for cand in cands:
+        info = _probe_node_ge18(cand)
+        if not info:
+            continue
+        if best is None or info['version'] > best['version']:
+            best = info
+    return best
+
+
+def run_node_registrar(py_cmd, script_path, home_dir, node_cmd, targets_csv=None):
+    cmd = [py_cmd, '-I', '-X', 'utf8', script_path, '--home', home_dir, '--node-cmd', node_cmd, '--json']
+    if targets_csv:
+        cmd.extend(['--targets', targets_csv])
+    proc = subprocess.run(cmd, capture_output=True, encoding='utf-8', errors='replace', timeout=30)
+    data = None
+    if proc.stdout.strip():
+        try:
+            data = json.loads(proc.stdout)
+        except Exception:
+            data = None
+    if not isinstance(data, dict):
+        return {
+            'ok': False,
+            'error': (proc.stderr or proc.stdout or f'exit code {proc.returncode}').strip(),
+            'targets': [],
+        }
+    if proc.returncode != 0:
+        data['ok'] = False
+    return data
+
+
+def probe_node_mcp_stdio(node_cmd, server_script, expected_tool_count=EXPECTED_PLUGIN_DEV_TOOL_COUNT, tool_name='his_plugin_diagnose_env', home_dir=None):
+    reqs = [
+        {
+            'jsonrpc': '2.0',
+            'id': 1,
+            'method': 'initialize',
+            'params': {
+                'protocolVersion': '2024-11-05',
+                'capabilities': {},
+                'clientInfo': {'name': 'his-mcp-installer', 'version': '1.0'},
+            },
+        },
+        {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+        {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': tool_name, 'arguments': {}}},
+    ]
+    payload = ('\n'.join(json.dumps(r, ensure_ascii=False) for r in reqs) + '\n').encode('utf-8')
+    env = os.environ.copy()
+    if home_dir:
+        env['HOME'] = home_dir
+        env['USERPROFILE'] = home_dir
+    try:
+        proc = subprocess.run(
+            [node_cmd, server_script],
+            input=payload,
+            capture_output=True,
+            env=env,
+            timeout=HANDSHAKE_TIMEOUT_SEC,
+        )
+    except subprocess.TimeoutExpired:
+        return {'ok': False, 'error': f'stdio 握手超时（>{HANDSHAKE_TIMEOUT_SEC}s）'}
+    except Exception as exc:
+        return {'ok': False, 'error': str(exc)}
+
+    responses = {}
+    for ln in proc.stdout.decode('utf-8', errors='replace').splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        try:
+            obj = json.loads(ln)
+            if isinstance(obj, dict) and 'id' in obj:
+                responses[obj['id']] = obj
+        except Exception:
+            continue
+
+    init_resp = responses.get(1)
+    list_resp = responses.get(2)
+    call_resp = responses.get(3)
+    if not init_resp or 'result' not in init_resp:
+        err = proc.stderr.decode('utf-8', errors='replace').strip()
+        return {'ok': False, 'error': f'initialize 握手失败 (rc={proc.returncode}): {err}'}
+    if not list_resp or 'result' not in list_resp:
+        err = proc.stderr.decode('utf-8', errors='replace').strip()
+        return {'ok': False, 'error': f'tools/list 失败 (rc={proc.returncode}): {err}'}
+    tools = list_resp['result'].get('tools') or []
+    if len(tools) != expected_tool_count:
+        return {'ok': False, 'error': f'tools/list 工具数不符: 预期 {expected_tool_count}，实际 {len(tools)}'}
+    if not call_resp or 'result' not in call_resp:
+        err = proc.stderr.decode('utf-8', errors='replace').strip()
+        return {'ok': False, 'error': f'{tool_name} 调用失败 (rc={proc.returncode}): {err}'}
+
+    result_obj = call_resp['result']
+    is_err = bool(result_obj.get('isError'))
+    content = result_obj.get('content') or []
+    body_text = content[0].get('text', '') if content and isinstance(content[0], dict) else ''
+    try:
+        parsed_body = json.loads(body_text)
+    except Exception:
+        parsed_body = {'raw': body_text[:400]}
+
+    diag_ok = (not is_err) and isinstance(parsed_body, dict) and bool(parsed_body.get('ok')) and bool(parsed_body.get('sandbox_ready'))
+    return {
+        'ok': diag_ok,
+        'toolCount': len(tools),
+        'serverInfo': init_resp['result'].get('serverInfo', {}),
+        'body': parsed_body,
+        'error': None if diag_ok else f'{tool_name} 自检返回未就绪',
+    }
+
+
 def probe_mcp_stdio(py_cmd, server_script, tool_name, home_dir=None, cua_driver_bin=''):
     reqs = [
         {
@@ -1813,6 +2059,8 @@ def main():
     p.add_argument('--targets', default='')
     p.add_argument('--cua-driver-bin', default='')
     p.add_argument('--cua-driver-note', default='')
+    p.add_argument('--require-node', action='store_true')
+    p.add_argument('--node-cmd', default='')
     args = p.parse_args()
 
     if args.cua_mirror_install:
@@ -1884,34 +2132,70 @@ def main():
     print('[Step 3/5] 同步技能副本至本机已安装客户端 skills/ 目录...')
     skill_sync_results = sync_client_skills(home_dir, deployed_skills, selected_targets=selected_targets)
 
-    print('[Step 4/5] 幂等注册双 MCP（desktop-cua + his-remote-ops）并清理直连绕过项...')
+    print('[Step 4/5] 幂等注册三 MCP（desktop-cua + his-remote-ops + his-plugin-dev）并清理直连绕过项...')
     cua_reg_script = os.path.join(home_dir, '.agents', 'skills', 'desktop-computer-use', 'scripts', 'register_mcp.py')
     td_reg_script = os.path.join(home_dir, '.agents', 'skills', 'todesk-remote-terminal', 'scripts', 'register_mcp.py')
+    plugin_reg_script = os.path.join(home_dir, '.agents', 'skills', 'his-plugin-dev', 'scripts', 'register_mcp.py')
     reg_cua = run_registrar(args.python_cmd, cua_reg_script, home_dir, targets_csv=targets_csv)
     reg_td = run_registrar(args.python_cmd, td_reg_script, home_dir, targets_csv=targets_csv)
 
-    print('[Step 5/5] 执行双 MCP 真实 stdio JSON-RPC 握手自检...')
+    node_info = detect_node_ge18(home_dir, explicit_node=args.node_cmd.strip())
+    if node_info:
+        reg_plugin = run_node_registrar(args.python_cmd, plugin_reg_script, home_dir, node_info['path'], targets_csv=targets_csv)
+    else:
+        reg_plugin = {
+            'ok': not args.require_node,
+            'status': 'skipped-no-node18',
+            'error': '未检测到 Node.js >= 18（已设 HIS_MCP_REQUIRE_NODE=1，Fail-Closed 阻断）' if args.require_node else None,
+            'targets': [],
+        }
+
+    print('[Step 5/5] 执行三 MCP 真实 stdio JSON-RPC 握手自检...')
     cua_srv_script = os.path.join(home_dir, '.agents', 'skills', 'desktop-computer-use', 'scripts', 'cua_mcp_guard.py')
     td_srv_script = os.path.join(home_dir, '.agents', 'skills', 'todesk-remote-terminal', 'scripts', 'mcp_server.py')
+    plugin_srv_script = os.path.join(home_dir, '.agents', 'skills', 'his-plugin-dev', 'scripts', 'mcp_server.mjs')
     hs_cua = probe_mcp_stdio(
         args.python_cmd, cua_srv_script, 'desktop_doctor', home_dir=home_dir, cua_driver_bin=args.cua_driver_bin
     )
     hs_td = probe_mcp_stdio(
         args.python_cmd, td_srv_script, 'todesk_status', home_dir=home_dir, cua_driver_bin=args.cua_driver_bin
     )
+    if node_info:
+        hs_plugin = probe_node_mcp_stdio(
+            node_info['path'],
+            plugin_srv_script,
+            expected_tool_count=EXPECTED_PLUGIN_DEV_TOOL_COUNT,
+            tool_name='his_plugin_diagnose_env',
+            home_dir=home_dir,
+        )
+    else:
+        hs_plugin = {
+            'ok': not args.require_node,
+            'status': 'skipped-no-node18',
+            'error': '未检测到 Node.js >= 18' if args.require_node else None,
+        }
 
     print('')
     print('============================================================')
-    print('  东昉医疗 HIS 双 MCP 独立部署体检报告')
+    print('  东昉医疗 HIS 三 MCP 独立部署体检报告')
     print('============================================================')
     print(f'用户目录   : {home_dir}')
     print(f'技能来源   : {source_desc}' + (f' [version={manifest_version}]' if manifest_version else ''))
     print(f'安装模式   : {mode}（已落盘 {len(deployed_skills)} 个技能，校验 {verified_count} 个文件' + ('；纯离线无 manifest 降级' if offline_no_manifest else '；SHA-256 100% 匹配') + '）')
     print(f'Python 路径: {args.python_cmd}')
+    if node_info:
+        print(f'Node 路径  : {node_info["path"]} (v{node_info["versionStr"]})')
+    else:
+        print('Node 路径  : 未检测到 Node.js >= 18（his-plugin-dev: skipped-no-node18）')
     print(f'cua-driver : {args.cua_driver_bin or "未安装（降级模式可用 desktop_doctor）"} ({args.cua_driver_note or "unknown"})')
     print('')
     print('[1] 客户端 MCP 配置注册明细')
-    for label, reg in (('desktop-cua', reg_cua), ('his-remote-ops', reg_td)):
+    for label, reg in (('desktop-cua', reg_cua), ('his-remote-ops', reg_td), ('his-plugin-dev', reg_plugin)):
+        if reg.get('status') == 'skipped-no-node18':
+            print(f'  - {label}: skipped-no-node18（技能已落盘，安装 Node.js 18+ 后重跑即可自动注册）')
+            if reg.get('error'):
+                print(f'    ERROR: {reg["error"]}')
+            continue
         print(f'  - {label}: ok={reg.get("ok")}')
         if reg.get('error'):
             print(f'    ERROR: {reg["error"]}')
@@ -1933,7 +2217,7 @@ def main():
         print(f'  * {s["client"]:13s} {s["status"]:24s} {s["skillsDir"]}{extra}')
 
     print('')
-    print('[3] 双 MCP 真实 stdio JSON-RPC 握手结果')
+    print('[3] 三 MCP 真实 stdio JSON-RPC 握手结果')
     if hs_cua.get('ok'):
         b = hs_cua.get('body') or {}
         cd = b.get('cuaDriver') or {}
@@ -1950,15 +2234,32 @@ def main():
     else:
         print(f'  * his-remote-ops: 握手失败 | {hs_td.get("error")}')
 
+    if hs_plugin.get('status') == 'skipped-no-node18':
+        print('  * his-plugin-dev: skipped-no-node18 | 请安装 Node.js 18+（macOS: brew install node@20；Windows: winget install -e --id OpenJS.NodeJS.LTS 或 https://nodejs.org/）后重跑')
+    elif hs_plugin.get('ok'):
+        b = hs_plugin.get('body') or {}
+        print(f'  * his-plugin-dev: 握手成功 | tools={hs_plugin.get("toolCount")} | sandbox_ready={b.get("sandbox_ready")} | node={b.get("nodeVersion")}')
+    else:
+        print(f'  * his-plugin-dev: 握手失败 | {hs_plugin.get("error")}')
+
     print('')
     print('[4] 后续使用指引')
-    print('  - WorkBuddy / WorkBuddy AI：重启客户端后，首次在「连接器（MCP）」中点击信任/启用 desktop-cua 与 his-remote-ops。')
+    print('  - WorkBuddy / WorkBuddy AI：重启客户端后，首次在「连接器（MCP）」中点击信任/启用 desktop-cua、his-remote-ops 与 his-plugin-dev。')
+    if not node_info:
+        print('  - 启用插件开发 MCP（his-plugin-dev）：本机未检测到 Node.js >= 18，请安装 Node.js 18+ 后重跑本脚本即可自动完成注册与 14 工具握手体检。')
     if sys.platform == 'darwin':
         print('  - macOS 权限：请在「系统设置 → 隐私与安全性」为宿主客户端授予「辅助功能」与「屏幕录制」权限，或运行 cua-driver permissions grant。')
     print('  - 合规红线：严禁安装或启用 cua-perception（AGPL-3.0-only）。')
     print('============================================================')
 
-    overall_ok = bool(reg_cua.get('ok') and reg_td.get('ok') and hs_cua.get('ok') and hs_td.get('ok'))
+    overall_ok = bool(
+        reg_cua.get('ok')
+        and reg_td.get('ok')
+        and reg_plugin.get('ok')
+        and hs_cua.get('ok')
+        and hs_td.get('ok')
+        and hs_plugin.get('ok')
+    )
     return 0 if overall_ok else 1
 
 
@@ -2075,6 +2376,8 @@ HIS_MCP_ENGINE_EOF
   [ -n "$zip_path" ] && engine_args+=(--zip-path "$zip_path")
   [ -n "$manifest_path" ] && engine_args+=(--manifest-path "$manifest_path")
   [ -n "$targets" ] && engine_args+=(--targets "$targets")
+  [ "$require_node" = "1" ] && engine_args+=(--require-node)
+  [ -n "$node_cmd" ] && engine_args+=(--node-cmd "$node_cmd")
 
   "$py_cmd" -I -X utf8 "$engine_py" "${engine_args[@]}" </dev/null
 }

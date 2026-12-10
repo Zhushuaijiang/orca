@@ -34,13 +34,13 @@ SKIP_NAMES = {'__pycache__', '.DS_Store', '.bundle-manifest.json', '.keepers.loc
 
 
 def _build_real_pack(out_dir, tamper_sha=False, drop_manifest_file_from_zip=None, extra_zip_entries=None, add_symlink_entry=False):
-    """Package real `desktop-computer-use` & `todesk-remote-terminal` skills into zip + manifest."""
+    """Package real `desktop-computer-use`, `todesk-remote-terminal` & `his-plugin-dev` skills into zip + manifest."""
     zip_path = os.path.join(out_dir, 'dfhis-skill-pack.zip')
     manifest_path = os.path.join(out_dir, 'dfhis-skill-pack.json')
     manifest_files = []
 
     with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
-        for skill_name in ('desktop-computer-use', 'todesk-remote-terminal'):
+        for skill_name in ('desktop-computer-use', 'todesk-remote-terminal', 'his-plugin-dev'):
             skill_root = os.path.join(DFHIS_ROOT, skill_name)
             for root, dirs, files in os.walk(skill_root):
                 dirs[:] = sorted(d for d in dirs if d not in SKIP_NAMES)
@@ -300,15 +300,15 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
         for host in ('172.1.0.1', '172.15.255.255', '172.32.0.1', '8.8.8.8', 'bot-direct.dfounder.cn', '192.168.1.999'):
             self.assertFalse(is_priv(host), f'Expected private/loopback False for {host}')
 
-        # 4) Static hygiene guards across BOTH bundled skills: zero __pycache__/*.pyc, 100% 东昉 (zero wrong brand), zero cua-perception install/enable
+        # 4) Static hygiene guards across ALL THREE bundled skills: zero __pycache__/*.pyc, 100% 东昉 (zero wrong brand), zero cua-perception install/enable
         wrong_brand = '\u4e1c\u65b9'
-        for skill_name in ('desktop-computer-use', 'todesk-remote-terminal'):
+        for skill_name in ('desktop-computer-use', 'todesk-remote-terminal', 'his-plugin-dev'):
             skill_root = os.path.join(DFHIS_ROOT, skill_name)
             for root, dirs, files in os.walk(skill_root):
                 self.assertNotIn('__pycache__', dirs, f'Found __pycache__ inside {root}')
                 for fname in files:
                     self.assertFalse(fname.endswith('.pyc'), f'Found .pyc inside {root}/{fname}')
-                    if not fname.endswith(('.md', '.py', '.sh', '.ps1')):
+                    if not fname.endswith(('.md', '.py', '.sh', '.ps1', '.mjs')):
                         continue
                     fpath = os.path.join(root, fname)
                     with open(fpath, 'r', encoding='utf-8') as fh:
@@ -389,11 +389,12 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
             err = res.stderr.decode('utf-8', 'replace')
             self.assertEqual(res.returncode, 0, f'STDOUT:\n{out}\nSTDERR:\n{err}')
 
-            # Verify fallback to external + Range 206 probe + both MCP stdio handshakes succeeded
+            # Verify fallback to external + Range 206 probe + ALL THREE MCP stdio handshakes succeeded
             self.assertIn('probe HTTP 206', out)
             self.assertIn('desktop-cua   : 握手成功', out)
             self.assertIn('his-remote-ops: 握手成功', out)
-            self.assertIn('东昉医疗 HIS 双 MCP 独立部署体检报告', out)
+            self.assertIn('his-plugin-dev: 握手成功 | tools=14 | sandbox_ready=True', out)
+            self.assertIn('东昉医疗 HIS 三 MCP 独立部署体检报告', out)
 
             # Verify `~/.claude/skills` stayed a symlink and canonical skills remained intact
             self.assertTrue(os.path.islink(os.path.join(home, '.claude', 'skills')))
@@ -417,6 +418,7 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
             self.assertIn('his', wb_mcps)
             self.assertIn('desktop-cua', wb_mcps)
             self.assertIn('his-remote-ops', wb_mcps)
+            self.assertIn('his-plugin-dev', wb_mcps)
             self.assertTrue(os.path.isdir(os.path.join(home, '.cache', 'his-mcp-backups')))
 
             # Second upgrade run over non-empty targets is idempotent & leaves ZERO .staging/.old remnants
@@ -532,6 +534,7 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
             cb_mcps = json.load(f)['mcpServers']
         self.assertIn('desktop-cua', cb_mcps)
         self.assertIn('his-remote-ops', cb_mcps)
+        self.assertIn('his-plugin-dev', cb_mcps)
 
     def test_06_piped_right_side_targets_isolation_preserves_orca_clients(self):
         home = os.path.join(self.tmp, 'home_pipe_iso')
@@ -581,6 +584,7 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
                 mcps = json.load(f)['mcpServers']
             self.assertIn('desktop-cua', mcps)
             self.assertIn('his-remote-ops', mcps)
+            self.assertIn('his-plugin-dev', mcps)
 
         # Verify Orca-managed files stayed byte-for-byte identical
         for p, old_sha in before_hashes.items():
@@ -1021,6 +1025,7 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
                 '--manifest-path', '/c/tmp/pack.json',
                 '--cua-offline-dir', '/c/tmp/cua',
                 '--skip-cua-install',
+                '--require-node',
             ],
             stdin=subprocess.DEVNULL, capture_output=True, env=env_base, timeout=20,
         )
@@ -1035,6 +1040,7 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
         self.assertEqual(cap_a['env']['HIS_MCP_MANIFEST_PATH'], 'WIN:/c/tmp/pack.json')
         self.assertEqual(cap_a['env']['HIS_MCP_CUA_OFFLINE_DIR'], 'WIN:/c/tmp/cua')
         self.assertEqual(cap_a['env']['HIS_MCP_SKIP_CUA_INSTALL'], '1')
+        self.assertEqual(cap_a['env']['HIS_MCP_REQUIRE_NODE'], '1')
         self.assertIn('-File', cap_a['argv'])
         file_idx = cap_a['argv'].index('-File')
         self.assertTrue(cap_a['argv'][file_idx + 1].startswith('WIN:'))
@@ -1102,6 +1108,50 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
         self.assertNotEqual(p_fail.returncode, 0)
         leaked_fail = [n for n in os.listdir(isolated_tmp) if n.startswith('his-mcp-install')]
         self.assertEqual(leaked_fail, [], f'Temp dir leaked on failure run: {leaked_fail}')
+
+    def test_12_his_plugin_dev_node_missing_degradation_and_require_node_fail_closed(self):
+        # Simulate machine without Node 18+ by pointing --node-cmd to a fake old/missing binary
+        fake_old_node = os.path.join(self.tmp, 'fake_node_16')
+        with open(fake_old_node, 'w', encoding='utf-8') as f:
+            f.write('#!/bin/sh\nexit 2\n')
+        os.chmod(fake_old_node, 0o755)
+
+        # A) Default mode (HIS_MCP_REQUIRE_NODE=0): deploys his-plugin-dev skill files, prints skipped-no-node18,
+        #    keeps desktop-cua & his-remote-ops passing (rc=0)
+        home_deg = os.path.join(self.tmp, 'home_no_node_deg')
+        os.makedirs(os.path.join(home_deg, '.workbuddy'), exist_ok=True)
+        r_deg = self._run_sh(
+            home_deg,
+            extra_env={'HIS_MCP_NODE_BIN': fake_old_node},
+            cli_args=['--zip-path', self.zip_path, '--manifest-path', self.manifest_path, '--targets', 'workbuddy'],
+        )
+        out_deg = r_deg.stdout.decode('utf-8', 'replace')
+        err_deg = r_deg.stderr.decode('utf-8', 'replace')
+        self.assertEqual(r_deg.returncode, 0, f'STDOUT:\n{out_deg}\nSTDERR:\n{err_deg}')
+        self.assertIn('his-plugin-dev: skipped-no-node18', out_deg)
+        self.assertIn('desktop-cua   : 握手成功', out_deg)
+        self.assertIn('his-remote-ops: 握手成功', out_deg)
+        # Skill files MUST still be deployed to canonical & client skills dir even when Node 18+ is absent
+        self.assertTrue(os.path.isfile(os.path.join(home_deg, '.agents', 'skills', 'his-plugin-dev', 'SKILL.md')))
+        self.assertTrue(os.path.isfile(os.path.join(home_deg, '.workbuddy', 'skills', 'his-plugin-dev', 'SKILL.md')))
+        with open(os.path.join(home_deg, '.workbuddy', 'mcp.json'), encoding='utf-8') as f:
+            mcps_deg = json.load(f)['mcpServers']
+        self.assertIn('desktop-cua', mcps_deg)
+        self.assertIn('his-remote-ops', mcps_deg)
+        self.assertNotIn('his-plugin-dev', mcps_deg)
+
+        # B) Strict mode (HIS_MCP_REQUIRE_NODE=1 / --require-node): MUST Fail-Closed with non-zero exit code
+        home_req = os.path.join(self.tmp, 'home_no_node_req')
+        os.makedirs(os.path.join(home_req, '.workbuddy'), exist_ok=True)
+        r_req = self._run_sh(
+            home_req,
+            extra_env={'HIS_MCP_NODE_BIN': fake_old_node, 'HIS_MCP_REQUIRE_NODE': '1'},
+            cli_args=['--zip-path', self.zip_path, '--manifest-path', self.manifest_path, '--targets', 'workbuddy'],
+        )
+        out_req = r_req.stdout.decode('utf-8', 'replace')
+        self.assertNotEqual(r_req.returncode, 0, f'Expected non-zero rc when HIS_MCP_REQUIRE_NODE=1:\n{out_req}')
+        self.assertIn('his-plugin-dev: skipped-no-node18', out_req)
+        self.assertIn('HIS_MCP_REQUIRE_NODE=1', out_req)
 
 
 if __name__ == '__main__':

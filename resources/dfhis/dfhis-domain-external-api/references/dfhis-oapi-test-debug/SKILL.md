@@ -5,6 +5,8 @@ description: 测试与调试 DF OAPI（MagicAPI 二开）接口脚本。用于�
 
 # OAPI 测试与调试
 
+> **插件双端全流程入口**：如系前端锚点插件配套 9059 MagicAPI 沙箱穿透联调与安全冒烟，优先使用 [`his-plugin-dev`](../../../his-plugin-dev/SKILL.md)（本机 stdio MCP `his-plugin-dev`）。
+
 适用：验证、复现、定位 df-oapi 动态接口（MagicScript）问题。
 不适用：写脚本（`dfhis-oapi-magicapi-write`）；发布/回读/离线包（`dfhis-oapi-publish`）。
 

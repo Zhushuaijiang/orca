@@ -5,6 +5,8 @@ description: 东昉 HIS OAPI MagicAPI（编写/调试/发布）、SAPI 住院计
 
 # DFHIS 外部接口（OAPI/SAPI）、主数据与现场运维领域知识库
 
+> **插件 + MagicAPI 双端全流程入口**：涉及 HIS 前端锚点插件联合 9059 MagicAPI（`jd-api`/`df-oapi`）开发、沙箱联调、增量发布回读与回滚时，优先使用 [`his-plugin-dev`](../his-plugin-dev/SKILL.md)（配套本机 stdio MCP `his-plugin-dev`）。
+
 本技能为 P2 领域母技能，按渐进式披露原则收编了原 **10** 个 `external-api` 相关专项技能（原全文与脚本均无损保留在 `references/` 下）。
 
 ## 使用方式

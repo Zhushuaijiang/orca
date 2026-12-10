@@ -5,6 +5,8 @@ description: DF OAPI（MagicAPI）动态接口增量发布与更新；主动询�
 
 # OAPI 自动发布
 
+> **插件双端全流程入口**：如系前端锚点插件配套 9059 MagicAPI 增量发布、回读防假成功与回滚，优先使用 [`his-plugin-dev`](../../../his-plugin-dev/SKILL.md)（本机 stdio MCP `his-plugin-dev`）。
+
 来源：西安儿童医院发药机四个接口在 DF MagicAPI 管理端的发布实践。适用已确认采用此协议的 DF MagicAPI 分支（实践版本 magic-api 2.2.2、magic-script 1.9.0）；其他版本先读代码或观察管理端请求，不能假定协议相同。
 
 ## 先判定用户要什么

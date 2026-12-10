@@ -1,7 +1,7 @@
-# 东昉医疗 HIS 双 MCP（`desktop-cua` + `his-remote-ops`）无 Orca 跨平台独立部署指南
+# 东昉医疗 HIS 三 MCP（`desktop-cua` + `his-remote-ops` + `his-plugin-dev`）无 Orca 跨平台独立部署指南
 
 本文面向两类读者：
-1. **研发 / 运维同事**：在未安装 Orca 的 macOS / Windows 电脑上（或与 Orca 并行使用 WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder 时），通过一条命令完成零装 Python 探测、`cua-driver` 内外网镜像校验安装、双技能校验落盘、客户端技能同步、9 端幂等 MCP 注册与真实 stdio 握手体检。
+1. **研发 / 运维同事**：在未安装 Orca 的 macOS / Windows 电脑上（或与 Orca 并行使用 WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder 时），通过一条命令完成零装 Python 探测、Node.js 18+ 探测、`cua-driver` 内外网镜像校验安装、三技能校验落盘、客户端技能同步、9 端幂等 MCP 注册与真实 stdio 握手体检。
 2. **兵部 / 平台运维**：将本一键脚本及 `cua-driver` 官方 MIT 镜像产物零侵入托管至 `192.168.1.10:18800` 与 `https://bot-direct.dfounder.cn` 静态下载目录并做免登录 HTTP 200 验收。
 
 > **合规红线**：任何环境均**严禁**安装或启用 `cua-perception` 扩展（`AGPL-3.0-only` 协议，与商用发布冲突）。镜像托管的 `cua-driver`（v0.73.1）已实证为 **MIT** 许可证且不含任何 `cua-perception` 组件。
@@ -15,6 +15,7 @@
 > - **双源自动切换 + 代理异常自愈**：先 2s/3s 绕代理探测公司内网源（`http://192.168.1.10:18800/static/downloads/dfhis`），不可达自动回落外网正式源（`https://bot-direct.dfounder.cn/static/downloads/dfhis`）；Windows 遇到残余失效系统代理自动直连重试，并兜底 `System32\curl.exe --ssl-no-revoke`。
 > - **`cua-driver` 镜像先审后解**：优先走公司内网/外网镜像（`.../dfhis/cua-driver/manifest.json`），强制核验 MIT/Apache-2.0 许可证、`agplFreeConfirmed=true`、精确字节 `size`、SHA-256 及全成员先审后解；Windows 默认原子落盘至 `%LOCALAPPDATA%\cua-driver\bin\cua-driver.exe` 并自动追加用户 `PATH`，同时 `cua_mcp_guard.py` 与 `todesk_exec.py` 已内置该探测路径，**重启 WorkBuddy 无需刷新系统 PATH 即可暴露全部 13 个 `desktop-cua` 工具**。双镜像不可达时自动回退官方 `cua.ai`，全离线优雅降级不阻断步骤 2~5。
 > - **Windows Git Bash 兼容**：在 Windows Git Bash / MSYS2 / Cygwin（含 WorkBuddy Bash 沙箱）中执行 `install-his-mcp.sh` 会自动检测并转交 `powershell.exe -NoProfile -ExecutionPolicy Bypass` 执行同源 `install-his-mcp.ps1`；临时目录清理优先使用 Python `shutil.rmtree` 绕开 `safe-delete` 盘符拦截且保真退出码。
+> - **Node.js 18+ 按需注册 `his-plugin-dev`**：检测到本机 Node.js `>= 18.0.0` 时自动完成 9 端注册并执行真实 stdio JSON-RPC 握手（校验 `initialize` + `tools/list` 14 工具完整 + `his_plugin_diagnose_env` 绿灯）；未装 Node 18+ 时仍落盘 `his-plugin-dev/` 技能文件，仅跳过 MCP 注册并打印 `his-plugin-dev: skipped-no-node18` 及安装指引，不阻断 `desktop-cua` / `his-remote-ops`（若设 `HIS_MCP_REQUIRE_NODE=1` 或传 `--require-node`/`-RequireNode` 则 Fail-Closed 返回非零）。
 > - **安全留痕**：改动任何既有客户端配置前，原文自动原子备份至 `~/.cache/his-mcp-backups/`（目录 `0700`、备份文件 `0600`）。
 
 ### 1.1 公司内网高速源（办公室 / VPN 内网推荐）
@@ -90,7 +91,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-his-mcp.ps1 `
   -CuaOfflineDir "D:\offline\cua-driver"
 ```
 
-> 若仅提供 `--zip-path` 而未提供 `--manifest-path`，脚本会显式打印降级告警（跳过逐文件 SHA-256），但仍强制校验零路径穿越、零软链条目及 4 个核心脚本入口齐全。
+> 若仅提供 `--zip-path` 而未提供 `--manifest-path`，脚本会显式打印降级告警（跳过逐文件 SHA-256），但仍强制校验零路径穿越、零软链条目及 6 个核心脚本入口齐全。
 
 ### 2.3 常用环境变量速查
 
@@ -100,8 +101,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-his-mcp.ps1 `
 | `HIS_MCP_CUA_MIRROR_BASE_URL` | 显式锁定 `cua-driver` 镜像基地址（Fail-Closed，不可达/404/校验失败均非零中止，绝不漂移） | 空（默认内网→外网镜像→官方回退） |
 | `HIS_MCP_CUA_OFFLINE_DIR` | 离线 `cua-driver` 镜像目录（须含 `manifest.json` 及目标平台归档，Fail-Closed 强校验） | 空 |
 | `HIS_MCP_FORCE_CUA_INSTALL` | 设为 `1` 时即便本机已有 `cua-driver` 也强制从镜像校验重装/升级 | `0` |
-| `HIS_MCP_MODE` | `core`（仅部署 `desktop-computer-use` + `todesk-remote-terminal`）或 `full`（全量 DFHIS 技能包） | `core` |
+| `HIS_MCP_MODE` | `core`（仅部署 `desktop-computer-use` + `todesk-remote-terminal` + `his-plugin-dev`）或 `full`（全量 DFHIS 技能包） | `core` |
 | `HIS_MCP_TARGETS` | 逗号分隔的目标客户端子集（9 端白名单，见下表） | 空（探测全部已装客户端） |
+| `HIS_MCP_REQUIRE_NODE` | 设为 `1`（或传 `--require-node`/`-RequireNode`）时要求本机必须具备 Node.js >= 18，缺失则 Fail-Closed 返回非零 | `0`（缺失时仅跳过 `his-plugin-dev` 注册并打印 `skipped-no-node18`） |
+| `HIS_MCP_NODE_BIN` | 显式指定 Node.js >= 18 可执行文件路径（对应 `--node-cmd`/`-NodeCmd`） | 空（自动跨平台探测） |
 | `HIS_MCP_SKIP_CUA_INSTALL` | 设为 `1` 跳过自动安装 `cua-driver` | `0` |
 | `HIS_MCP_NONINTERACTIVE` | 设为 `1` 禁止触发 macOS 交互式权限引导弹窗 | `0` |
 
@@ -111,20 +114,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-his-mcp.ps1 `
 
 注册器仅对本机已存在目录或配置文件的客户端写入，**绝不为未安装客户端建假目录**，且对损坏 JSON / 非对象 `mcpServers` / 损坏 TOML 严格 Fail-Closed 不覆写；`desktop-cua` 注册器同时精准清理官方 `cua-driver` 直连绕过项（JSON + Codex 全文件主表及子表）。
 
-| Target 标识 | 配置文件路径 | `desktop-cua` / `his-remote-ops` Schema 特征 |
+| Target 标识 | 配置文件路径 | `desktop-cua` / `his-remote-ops` / `his-plugin-dev` Schema 特征 |
 | :--- | :--- | :--- |
-| `antigravity` | `~/.gemini/config/mcp_config.json` | `desktop-cua` 含 `timeoutSeconds: 300, eager: true`；`his-remote-ops` 含 `command, args` |
+| `antigravity` | `~/.gemini/config/mcp_config.json` | `desktop-cua` 与 `his-plugin-dev` 含 `timeoutSeconds: 300, eager: true`；`his-remote-ops` 含 `command, args` |
 | `gemini` | `~/.gemini/settings.json` | `command, args` |
 | `claude` | `~/.claude.json` | `type: "stdio", command, args` |
 | `codex` | `~/.codex/config.toml` | `[mcp_servers.<name>]`（`command` + `args`） |
-| `cursor` | `~/.cursor/mcp.json` | `command, args`（双 MCP 均已覆盖） |
+| `cursor` | `~/.cursor/mcp.json` | `command, args`（三 MCP 均已覆盖） |
 | `workbuddy` | `~/.workbuddy/mcp.json` | `type: "stdio", command, args, env: {}` |
 | `workbuddy-ai` | `~/.workbuddy-ai/mcp.json` | `type: "stdio", command, args, env: {}` |
 | `codebuddy` | `~/.codebuddy/.mcp.json`（注意 `.` 前缀） | `type: "stdio", command, args, env: {}` |
 | `qoder` | `~/.qoder/settings.json` | `command, args`（完整保留 `model`/`enabledPlugins`/`permissions`/`security`/`providers`/`hooks` 与其他 `mcpServers`） |
 
 ### 首次使用必看
-- **WorkBuddy / WorkBuddy AI**：安装完成后重启客户端，在「连接器（MCP）」页面找到 `desktop-cua` 与 `his-remote-ops`，**首次点击信任 / 启用**即可在对话中调用；Windows 上 `cua_mcp_guard.py` 会直接探测 `%LOCALAPPDATA%\cua-driver\bin\cua-driver.exe`，无需手动刷新系统 `PATH` 即可暴露完整 13 个工具。
+- **WorkBuddy / WorkBuddy AI**：安装完成后重启客户端，在「连接器（MCP）」页面找到 `desktop-cua`、`his-remote-ops` 与 `his-plugin-dev`，**首次点击信任 / 启用**即可在对话中调用；Windows 上 `cua_mcp_guard.py` 会直接探测 `%LOCALAPPDATA%\cua-driver\bin\cua-driver.exe`，无需手动刷新系统 `PATH` 即可暴露完整 13 个工具；二开使用 `his-plugin-dev` 后可发送「自检插件开发环境」确认 14 工具与 44 成员沙箱就绪。
 - **macOS TCC 权限**：打开「系统设置 → 隐私与安全性」，分别为实际运行的宿主客户端（WorkBuddy / Qoder / CodeBuddy / Terminal / Orca 等）勾选**「辅助功能」**与**「屏幕录制」**；也可在终端运行 `cua-driver permissions grant` 按引导完成授权。
 - **配置回滚**：每次修改既有配置前，原文均已原子备份至 `~/.cache/his-mcp-backups/`（格式 `<UTC时间>_<微秒>_<PID>_<序号>_<配置名>.bak`），按需复制还原即可。
 

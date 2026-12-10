@@ -5,6 +5,8 @@ description: 编写或改造 DF OAPI（MagicAPI 二开）动态接口脚本。�
 
 # OAPI / MagicAPI 脚本编写
 
+> **插件双端全流程入口**：如系前端锚点插件配套 9059 MagicAPI 开发与联调，优先使用 [`his-plugin-dev`](../../../his-plugin-dev/SKILL.md)（本机 stdio MCP `his-plugin-dev`）。
+
 适用：df-oapi 动态接口（MagicScript）新增与改造。
 不适用：发布/回读/离线包（`dfhis-oapi-publish`）；HIS Java 服务端改造（`dfhis-company-environment` / `his-workflow-harness`）。
 

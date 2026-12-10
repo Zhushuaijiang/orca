@@ -6,6 +6,8 @@ agent_created: true
 
 # HIS 前端插件开发（通用）
 
+> **一体化推荐入口**：锚点插件与 9059 MagicAPI 双端全流程开发、44 成员 `node:vm` 沙箱调试、增量发布回读与安全回滚优先使用 [`his-plugin-dev`](../his-plugin-dev/SKILL.md)（配套本机 stdio MCP `his-plugin-dev`）；本技能继续保留作存量前端脚手架向后兼容入口。
+
 ## 概述
 
 把"某个业务节点要做某件事"变成一个能在锚点插件平台注册上线的前端插件：`performAction(inputParams)` 入口 + `{result, errorMsg, status}` 返回契约 + 本地模拟器验证 + 平台注册清单 + 回滚预案。单文件交付（`main.js`），产物为**平台在线编辑器格式**（DfApp.plugin 解构 + conFig + 顶层 performAction，平台自动调用），可直接整段贴进编辑区。在线编辑器的详细用法见 `references/online-editor.md`。
