@@ -255,14 +255,20 @@ export async function runBrowserVerification({
   env = process.env,
 }) {
   if (!envCfg?.portalUrl) {
-    throw Object.assign(new Error(`环境 [${envCfg?.alias || 'unknown'}] 缺少 HIS_PORTAL_URL，无法执行浏览器验收。`), {
-      code: 'PORTAL_URL_MISSING',
-    });
+    throw Object.assign(
+      new Error(
+        `环境 [${envCfg?.alias || 'unknown'}] 缺少 HIS 门户地址（请先通过 his_plugin_load_env_doc 载入含门户地址的《医院环境信息.md》，或配置 HIS_PORTAL_URL），无法执行浏览器验收。`
+      ),
+      { code: 'PORTAL_URL_MISSING' }
+    );
   }
   if (!envCfg.hisAuth?.username || !envCfg.hisAuth?.password) {
-    throw Object.assign(new Error(`环境 [${envCfg.alias}] 缺少 HIS_USERNAME/HIS_PASSWORD 凭据。`), {
-      code: 'HIS_CREDENTIALS_MISSING',
-    });
+    throw Object.assign(
+      new Error(
+        `环境 [${envCfg.alias}] 缺少 HIS 认证凭据（请先通过 his_plugin_load_env_doc 载入含 HIS 账号密码的《医院环境信息.md》，或在进程环境中提供 HIS_USERNAME/HIS_PASSWORD，零落盘）。`
+      ),
+      { code: 'HIS_CREDENTIALS_MISSING' }
+    );
   }
 
   const { playwright, info: pwInfo } = await loadPlaywright(env);

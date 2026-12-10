@@ -1,4 +1,4 @@
-import { redactSecrets, sha256Hex } from './env_config.mjs';
+import { redactSecrets, registerRuntimeSecret, sha256Hex } from './env_config.mjs';
 
 /**
  * Exact `conCatjs` tail matching df-web-zhushujugl/src/utils/index.js:70-75.
@@ -165,7 +165,7 @@ export class HisClient {
   _requireGatewayUrl() {
     if (!this.envCfg?.gatewayUrl) {
       throw new HisApiError(
-        `环境 [${this.envCfg?.alias || 'unknown'}] 缺少 HIS_GATEWAY_URL（请通过环境变量或 ~/.config/his-plugin-dev/environments.json 配置）。`,
+        `环境 [${this.envCfg?.alias || 'unknown'}] 缺少 HIS 网关地址（请先调用 his_plugin_load_env_doc 载入《医院环境信息.md》，或通过环境变量 / environments.json 配置）。`,
         { code: 'HIS_GATEWAY_URL_MISSING' }
       );
     }
@@ -197,7 +197,7 @@ export class HisClient {
     const password = this.envCfg.hisAuth?.password || '';
     if (!username || !password) {
       throw new HisApiError(
-        `环境 [${this.envCfg.alias}] 缺少 HIS 认证凭据（需在进程环境中提供 HIS_USERNAME/HIS_PASSWORD 或 HIS_BEARER_TOKEN，零落盘）。`,
+        `环境 [${this.envCfg.alias}] 缺少 HIS 认证凭据（请先通过 his_plugin_load_env_doc 载入含 HIS 账号密码的《医院环境信息.md》，或在进程环境中提供 HIS_USERNAME/HIS_PASSWORD，零落盘）。`,
         { code: 'HIS_CREDENTIALS_MISSING' }
       );
     }
@@ -254,6 +254,7 @@ export class HisClient {
     if (Array.isArray(this.envCfg._secrets)) {
       this.envCfg._secrets.push(accessToken);
     }
+    registerRuntimeSecret(accessToken);
     return bearer;
   }
 

@@ -501,7 +501,7 @@ REQUIRED_CORE_ENTRIES = (
     'his-plugin-dev/scripts/register_mcp.py',
 )
 MIN_NODE_MAJOR = 18
-EXPECTED_PLUGIN_DEV_TOOL_COUNT = 14
+EXPECTED_PLUGIN_DEV_TOOL_COUNT = 15
 SKIP_NAMES = frozenset({'__pycache__', '.DS_Store', '.bundle-manifest.json', '.keepers.local.md'})
 VALID_TARGETS = (
     'antigravity',
@@ -2246,7 +2246,7 @@ def main():
     print('[4] 后续使用指引')
     print('  - WorkBuddy / WorkBuddy AI：重启客户端后，首次在「连接器（MCP）」中点击信任/启用 desktop-cua、his-remote-ops 与 his-plugin-dev。')
     if not node_info:
-        print('  - 启用插件开发 MCP（his-plugin-dev）：本机未检测到 Node.js >= 18，请安装 Node.js 18+ 后重跑本脚本即可自动完成注册与 14 工具握手体检。')
+        print('  - 启用插件开发 MCP（his-plugin-dev）：本机未检测到 Node.js >= 18，请安装 Node.js 18+ 后重跑本脚本即可自动完成注册与 15 工具握手体检。')
     if sys.platform == 'darwin':
         print('  - macOS 权限：请在「系统设置 → 隐私与安全性」为宿主客户端授予「辅助功能」与「屏幕录制」权限，或运行 cua-driver permissions grant。')
     print('  - 合规红线：严禁安装或启用 cua-perception（AGPL-3.0-only）。')

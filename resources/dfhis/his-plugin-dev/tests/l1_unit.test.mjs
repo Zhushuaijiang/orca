@@ -56,7 +56,7 @@ function makeTestEnvCfg(overrides = {}) {
   );
 }
 
-test('01. MCP stdio JSON-RPC handshake exposes exact 14 tools and local diagnose green', () => {
+test('01. MCP stdio JSON-RPC handshake exposes exact 15 tools and local diagnose green', () => {
   const reqs = [
     {
       jsonrpc: '2.0',
@@ -78,10 +78,12 @@ test('01. MCP stdio JSON-RPC handshake exposes exact 14 tools and local diagnose
   assert.equal(lines.length, 3);
   assert.equal(lines[0].result.protocolVersion, '2024-11-05');
   assert.equal(lines[0].result.serverInfo.name, 'his-plugin-dev');
-  assert.equal(lines[1].result.tools.length, 14);
-  assert.equal(TOOL_DEFINITIONS.length, 14);
+  assert.equal(lines[0].result.serverInfo.version, '1.1.0');
+  assert.equal(lines[1].result.tools.length, 15);
+  assert.equal(TOOL_DEFINITIONS.length, 15);
 
   const expectedToolNames = [
+    'his_plugin_load_env_doc',
     'his_plugin_list_anchors',
     'his_plugin_list',
     'his_plugin_get_detail',
@@ -102,8 +104,9 @@ test('01. MCP stdio JSON-RPC handshake exposes exact 14 tools and local diagnose
   const diag = JSON.parse(lines[2].result.content[0].text);
   assert.equal(diag.ok, true);
   assert.equal(diag.sandbox_ready, true);
-  assert.equal(diag.toolCount, 14);
+  assert.equal(diag.toolCount, 15);
   assert.equal(diag.dfAppPluginMemberCount, 44);
+  assert.deepEqual(diag.loadedSessionAliases, []);
 });
 
 test('02. MCP stdio also supports LSP Content-Length framing', () => {
@@ -119,7 +122,7 @@ test('02. MCP stdio also supports LSP Content-Length framing', () => {
   const bodyStr = proc.stdout.split('\r\n\r\n')[1];
   const parsed = JSON.parse(bodyStr);
   assert.equal(parsed.id, 10);
-  assert.equal(parsed.result.tools.length, 14);
+  assert.equal(parsed.result.tools.length, 15);
 });
 
 test('03. Constraint 1: forbids /winbff-jichufw read side effect & distinguishes lazy_backfilled_with_wrapper vs split_brain', async () => {

@@ -393,7 +393,7 @@ class TestStandaloneInstallerE2E(unittest.TestCase):
             self.assertIn('probe HTTP 206', out)
             self.assertIn('desktop-cua   : 握手成功', out)
             self.assertIn('his-remote-ops: 握手成功', out)
-            self.assertIn('his-plugin-dev: 握手成功 | tools=14 | sandbox_ready=True', out)
+            self.assertIn('his-plugin-dev: 握手成功 | tools=15 | sandbox_ready=True', out)
             self.assertIn('东昉医疗 HIS 三 MCP 独立部署体检报告', out)
 
             # Verify `~/.claude/skills` stayed a symlink and canonical skills remained intact

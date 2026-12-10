@@ -15,7 +15,7 @@
 > - **双源自动切换 + 代理异常自愈**：先 2s/3s 绕代理探测公司内网源（`http://192.168.1.10:18800/static/downloads/dfhis`），不可达自动回落外网正式源（`https://bot-direct.dfounder.cn/static/downloads/dfhis`）；Windows 遇到残余失效系统代理自动直连重试，并兜底 `System32\curl.exe --ssl-no-revoke`。
 > - **`cua-driver` 镜像先审后解**：优先走公司内网/外网镜像（`.../dfhis/cua-driver/manifest.json`），强制核验 MIT/Apache-2.0 许可证、`agplFreeConfirmed=true`、精确字节 `size`、SHA-256 及全成员先审后解；Windows 默认原子落盘至 `%LOCALAPPDATA%\cua-driver\bin\cua-driver.exe` 并自动追加用户 `PATH`，同时 `cua_mcp_guard.py` 与 `todesk_exec.py` 已内置该探测路径，**重启 WorkBuddy 无需刷新系统 PATH 即可暴露全部 13 个 `desktop-cua` 工具**。双镜像不可达时自动回退官方 `cua.ai`，全离线优雅降级不阻断步骤 2~5。
 > - **Windows Git Bash 兼容**：在 Windows Git Bash / MSYS2 / Cygwin（含 WorkBuddy Bash 沙箱）中执行 `install-his-mcp.sh` 会自动检测并转交 `powershell.exe -NoProfile -ExecutionPolicy Bypass` 执行同源 `install-his-mcp.ps1`；临时目录清理优先使用 Python `shutil.rmtree` 绕开 `safe-delete` 盘符拦截且保真退出码。
-> - **Node.js 18+ 按需注册 `his-plugin-dev`**：检测到本机 Node.js `>= 18.0.0` 时自动完成 9 端注册并执行真实 stdio JSON-RPC 握手（校验 `initialize` + `tools/list` 14 工具完整 + `his_plugin_diagnose_env` 绿灯）；未装 Node 18+ 时仍落盘 `his-plugin-dev/` 技能文件，仅跳过 MCP 注册并打印 `his-plugin-dev: skipped-no-node18` 及安装指引，不阻断 `desktop-cua` / `his-remote-ops`（若设 `HIS_MCP_REQUIRE_NODE=1` 或传 `--require-node`/`-RequireNode` 则 Fail-Closed 返回非零）。
+> - **Node.js 18+ 按需注册 `his-plugin-dev`**：检测到本机 Node.js `>= 18.0.0` 时自动完成 9 端注册并执行真实 stdio JSON-RPC 握手（校验 `initialize` + `tools/list` 15 工具完整 + `his_plugin_diagnose_env` 绿灯）；未装 Node 18+ 时仍落盘 `his-plugin-dev/` 技能文件，仅跳过 MCP 注册并打印 `his-plugin-dev: skipped-no-node18` 及安装指引，不阻断 `desktop-cua` / `his-remote-ops`（若设 `HIS_MCP_REQUIRE_NODE=1` 或传 `--require-node`/`-RequireNode` 则 Fail-Closed 返回非零）。
 > - **安全留痕**：改动任何既有客户端配置前，原文自动原子备份至 `~/.cache/his-mcp-backups/`（目录 `0700`、备份文件 `0600`）。
 
 ### 1.1 公司内网高速源（办公室 / VPN 内网推荐）
@@ -127,7 +127,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-his-mcp.ps1 `
 | `qoder` | `~/.qoder/settings.json` | `command, args`（完整保留 `model`/`enabledPlugins`/`permissions`/`security`/`providers`/`hooks` 与其他 `mcpServers`） |
 
 ### 首次使用必看
-- **WorkBuddy / WorkBuddy AI**：安装完成后重启客户端，在「连接器（MCP）」页面找到 `desktop-cua`、`his-remote-ops` 与 `his-plugin-dev`，**首次点击信任 / 启用**即可在对话中调用；Windows 上 `cua_mcp_guard.py` 会直接探测 `%LOCALAPPDATA%\cua-driver\bin\cua-driver.exe`，无需手动刷新系统 `PATH` 即可暴露完整 13 个工具；二开使用 `his-plugin-dev` 后可发送「自检插件开发环境」确认 14 工具与 44 成员沙箱就绪。
+- **WorkBuddy / WorkBuddy AI**：安装完成后重启客户端，在「连接器（MCP）」页面找到 `desktop-cua`、`his-remote-ops` 与 `his-plugin-dev`，**首次点击信任 / 启用**即可在对话中调用；Windows 上 `cua_mcp_guard.py` 会直接探测 `%LOCALAPPDATA%\cua-driver\bin\cua-driver.exe`，无需手动刷新系统 `PATH` 即可暴露完整 13 个工具；二开使用 `his-plugin-dev` 后可发送「自检插件开发环境」确认 15 工具与 44 成员沙箱就绪。
 - **macOS TCC 权限**：打开「系统设置 → 隐私与安全性」，分别为实际运行的宿主客户端（WorkBuddy / Qoder / CodeBuddy / Terminal / Orca 等）勾选**「辅助功能」**与**「屏幕录制」**；也可在终端运行 `cua-driver permissions grant` 按引导完成授权。
 - **配置回滚**：每次修改既有配置前，原文均已原子备份至 `~/.cache/his-mcp-backups/`（格式 `<UTC时间>_<微秒>_<PID>_<序号>_<配置名>.bak`），按需复制还原即可。
 

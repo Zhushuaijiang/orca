@@ -2,6 +2,119 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { loadHospitalEnvDoc } from './env_doc_loader.mjs';
+
+// Process-local in-memory session registry (strictly volatile; destroyed on process exit, NEVER persisted)
+const sessionEnvRegistry = new Map();
+const sessionSecretsByAlias = new Map();
+const runtimeDynamicSecrets = new Set();
+
+function sessionLookupKey(alias) {
+  return String(alias || '').trim().toLowerCase();
+}
+
+function collectAllSessionSecrets() {
+  const out = [];
+  for (const list of sessionSecretsByAlias.values()) {
+    for (const s of list) {
+      if (s) out.push(s);
+    }
+  }
+  for (const s of runtimeDynamicSecrets) {
+    if (s) out.push(s);
+  }
+  return out;
+}
+
+export function registerRuntimeSecret(secret) {
+  if (typeof secret === 'string' && secret.trim()) {
+    runtimeDynamicSecrets.add(secret.trim());
+  }
+}
+
+export function getSessionEnvEntry(alias) {
+  const key = sessionLookupKey(alias);
+  if (!key) return null;
+  return sessionEnvRegistry.get(key) || null;
+}
+
+export function listSessionEnvAliases() {
+  return [...sessionEnvRegistry.values()].map((e) => e.alias);
+}
+
+export function clearSessionEnvRegistry() {
+  sessionEnvRegistry.clear();
+  sessionSecretsByAlias.clear();
+  runtimeDynamicSecrets.clear();
+}
+
+/**
+ * Load a local hospital environment doc (.md / .txt / .env) strictly into process memory.
+ * - Atomically overwrites existing entry & refreshes secret redaction set for the same alias.
+ * - NEVER writes to environments.json or any disk file.
+ * - Returns pure redacted summary with ZERO plaintext passwords, tokens, or raw document content.
+ */
+export function loadEnvDocIntoSession({ filePath, alias, homedir } = {}) {
+  const parsed = loadHospitalEnvDoc(filePath, { alias, homedir });
+  const key = sessionLookupKey(parsed.alias);
+  const secrets = [...new Set(parsed._secrets || [])];
+
+  const entry = {
+    alias: parsed.alias,
+    gatewayUrl: parsed.gatewayUrl,
+    portalUrl: parsed.portalUrl,
+    magicBaseUrl: parsed.magicBaseUrl,
+    magicRuntimeBaseUrl: parsed.magicRuntimeBaseUrl,
+    yuanQuId: parsed.yuanQuId,
+    yingYongId: parsed.yingYongId,
+    xiTongId: parsed.xiTongId,
+    tenantId: parsed.tenantId,
+    loginPath: parsed.loginPath,
+    systemName: parsed.systemName,
+    hisAuth: { ...parsed.hisAuth },
+    hisNormalAuth: { ...parsed.hisNormalAuth },
+    magicAuth: { ...parsed.magicAuth },
+    parsedFields: [...parsed.parsedFields],
+    sources: { ...parsed.sources },
+    ignoredFields: [...parsed.ignoredFields],
+    warnings: [...parsed.warnings],
+    sourceFileName: parsed.sourceFileName,
+    loadedAt: new Date().toISOString(),
+    _secrets: secrets,
+  };
+
+  // Atomic overwrite of session entry + synchronized refresh of redaction secret set
+  sessionEnvRegistry.set(key, entry);
+  sessionSecretsByAlias.set(key, secrets);
+
+  const summary = redactSecrets(
+    {
+      ok: true,
+      alias: entry.alias,
+      gatewayUrl: entry.gatewayUrl || null,
+      portalUrl: entry.portalUrl || null,
+      magicBaseUrl: entry.magicBaseUrl || null,
+      magicRuntimeBaseUrl: entry.magicRuntimeBaseUrl || null,
+      yuanQuId: entry.yuanQuId,
+      yingYongId: entry.yingYongId,
+      xiTongId: entry.xiTongId,
+      tenantId: entry.tenantId,
+      hasHisCredentials: entry.hisAuth.hasCredentials,
+      hasNormalUserCredentials: entry.hisNormalAuth.hasCredentials,
+      hasMagicCredentials: entry.magicAuth.hasCredentials,
+      parsedFields: entry.parsedFields,
+      sources: entry.sources,
+      ignoredFields: entry.ignoredFields,
+      warnings: entry.warnings,
+      sourceFileName: entry.sourceFileName,
+      inMemoryOnly: true,
+      nextStep: `已将医院配置载入当前 MCP 会话内存（不落盘、退出即销毁）。后续直接传 env: "${entry.alias}" 调用任意工具即可。`,
+    },
+    secrets
+  );
+
+  return { entry, summary };
+}
 
 const SENSITIVE_KEY_RX = /(passw(?:or)?d|passphrase|pwd|secret|token|authorization|magic[-_]?token|cookie|api[-_]?key|private[-_]?key|credential)/i;
 const SAFE_NON_SECRET_KEYS = new Set([
@@ -65,7 +178,8 @@ export function redactSecrets(input, extraSecrets = []) {
   // P1-5: NEVER run unanchored global substring replacement for short (<8 chars) or pure-numeric passwords,
   // which corrupt business/technical values such as `"timeout":"20000"` or snowflake IDs.
   // Only high-entropy long secrets (length >= 8 and non-numeric) are globally scrubbed from free text.
-  const highEntropySecrets = (extraSecrets || [])
+  const combinedSecrets = [...collectAllSessionSecrets(), ...(extraSecrets || [])];
+  const highEntropySecrets = [...new Set(combinedSecrets)]
     .filter((s) => typeof s === 'string' && s.length >= 8 && !/^\d+$/.test(s))
     .sort((a, b) => b.length - a.length);
 
@@ -212,14 +326,118 @@ function validateHttpUrl(rawUrl, fieldName) {
 
 /**
  * Resolve hospital environment connection config + in-memory credentials.
+ * Priority:
+ *   1. Explicit `envDocPath` (loaded into in-memory session registry)
+ *   2. In-memory session registry (previously loaded via `his_plugin_load_env_doc`)
+ *   3. Legacy `environments.json` + process env (`HIS_*`/`MAGIC_*`) / `HIS_PLUGIN_DEV_ENV_FILE`
  * NEVER persists credentials; NEVER reads deprecated UNIVERSAL_PWD.
  */
 export function resolveEnvConfig(envInput, options = {}) {
   const procEnv = options.env || process.env;
   const inlineObj = envInput && typeof envInput === 'object' && !Array.isArray(envInput) ? envInput : null;
-  const alias = typeof envInput === 'string'
+  const explicitDocPath = String(
+    options.envDocPath || inlineObj?.envDocPath || inlineObj?.env_doc_path || ''
+  ).trim();
+  const requestedAlias = typeof envInput === 'string'
     ? envInput.trim()
-    : (inlineObj?.alias || inlineObj?.env || '').trim();
+    : String(inlineObj?.alias || inlineObj?.env || '').trim();
+
+  // Priority 1: Explicit envDocPath (loads/updates in-memory session registry)
+  let sessionEntry = null;
+  let configSource = 'env_and_config';
+  if (explicitDocPath) {
+    const loaded = loadEnvDocIntoSession({
+      filePath: explicitDocPath,
+      alias: requestedAlias || undefined,
+      homedir: options.homedir,
+    });
+    sessionEntry = loaded.entry;
+    configSource = 'env_doc_path';
+  } else if (requestedAlias) {
+    // Priority 2: In-memory session registry loaded via `his_plugin_load_env_doc`
+    const hit = getSessionEnvEntry(requestedAlias);
+    if (hit) {
+      sessionEntry = hit;
+      configSource = 'session_memory';
+    }
+  }
+
+  if (sessionEntry) {
+    const alias = sessionEntry.alias;
+    const gatewayUrl = validateHttpUrl(
+      inlineObj?.gatewayUrl || inlineObj?.gateway_url || sessionEntry.gatewayUrl || '',
+      'gatewayUrl'
+    );
+    const portalUrl = validateHttpUrl(
+      inlineObj?.portalUrl || inlineObj?.portal_url || sessionEntry.portalUrl || '',
+      'portalUrl'
+    );
+    const magicBaseUrl = validateHttpUrl(
+      inlineObj?.magicBaseUrl ||
+        inlineObj?.magic_base_url ||
+        inlineObj?.oapiBaseUrl ||
+        inlineObj?.oapi_base_url ||
+        sessionEntry.magicBaseUrl ||
+        '',
+      'magicBaseUrl'
+    );
+    const magicRuntimeBaseUrl = validateHttpUrl(
+      inlineObj?.magicRuntimeBaseUrl ||
+        inlineObj?.magic_runtime_base_url ||
+        sessionEntry.magicRuntimeBaseUrl ||
+        (magicBaseUrl ? magicBaseUrl.replace(/\/magic\/web$/i, '') : ''),
+      'magicRuntimeBaseUrl'
+    );
+
+    const yuanQuId = inlineObj?.yuanQuId || sessionEntry.yuanQuId || '1';
+    const yingYongId = inlineObj?.yingYongId || sessionEntry.yingYongId || '00';
+    const xiTongId = inlineObj?.xiTongId || sessionEntry.xiTongId || '00';
+    const tenantId = inlineObj?.tenantId || sessionEntry.tenantId || yuanQuId;
+    const loginPath = inlineObj?.loginPath || sessionEntry.loginPath || '/df-authorization/userLogin';
+    const systemName = inlineObj?.systemName || sessionEntry.systemName || '';
+    const secrets = [...(sessionEntry._secrets || [])];
+
+    return {
+      alias,
+      configSource,
+      gatewayUrl,
+      portalUrl,
+      magicBaseUrl,
+      magicRuntimeBaseUrl,
+      yuanQuId,
+      yingYongId,
+      xiTongId,
+      tenantId,
+      loginPath,
+      systemName,
+      hisAuth: { ...sessionEntry.hisAuth },
+      hisNormalAuth: { ...sessionEntry.hisNormalAuth },
+      magicAuth: { ...sessionEntry.magicAuth },
+      warnings: [...(sessionEntry.warnings || [])],
+      _secrets: secrets,
+      toSafeSummary() {
+        return {
+          alias: this.alias,
+          configSource: this.configSource,
+          gatewayUrl: this.gatewayUrl || null,
+          portalUrl: this.portalUrl || null,
+          magicBaseUrl: this.magicBaseUrl || null,
+          magicRuntimeBaseUrl: this.magicRuntimeBaseUrl || null,
+          yuanQuId: this.yuanQuId,
+          yingYongId: this.yingYongId,
+          xiTongId: this.xiTongId,
+          tenantId: this.tenantId,
+          hasHisCredentials: this.hisAuth.hasCredentials,
+          hasNormalUserCredentials: this.hisNormalAuth.hasCredentials,
+          hasMagicCredentials: this.magicAuth.hasCredentials,
+          warnings: this.warnings,
+        };
+      },
+    };
+  }
+
+  // Priority 3: Legacy environments.json + process env + HIS_PLUGIN_DEV_ENV_FILE (100% backward compatible)
+  const alias = requestedAlias;
   const aliasKey = normalizeAliasKey(alias);
 
   const { aliases, warnings } = loadNonSecretAliasesConfig(options.configPath);

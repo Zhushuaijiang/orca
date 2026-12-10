@@ -5,6 +5,8 @@ import { defaultTokenStore } from './confirm_tokens.mjs';
 import {
   canonicalJson,
   ensureBackupDir,
+  listSessionEnvAliases,
+  loadEnvDocIntoSession,
   redactSecrets,
   resolveEnvConfig,
   sha256Hex,
@@ -113,20 +115,42 @@ function diffPluginScopesOnUpdate(existingScopes, incomingScopes, effectiveId) {
   return result;
 }
 
+const ENV_PROP_SCHEMA = {
+  type: 'string',
+  description: '医院环境别名（由 his_plugin_load_env_doc 载入的会话别名，或既有 environments.json 别名，如 "152"/"199"）；若直接传 envDocPath 可省略',
+};
+
+const ENV_DOC_PATH_PROP_SCHEMA = {
+  type: 'string',
+  description: '可选：本机《XX医院环境信息.md》文件路径（仅读入内存不落盘，支持免环境变量直连）',
+};
+
 export const TOOL_DEFINITIONS = [
-  // Group 1: Dual-end environment discovery (read)
+  // Group 1: Dual-end environment discovery & zero-env doc loader (read)
+  {
+    name: 'his_plugin_load_env_doc',
+    description: '[read] 零环境变量直连医院：安全读取本机《XX医院环境信息.md》（或 .txt/.env），仅提取 HIS 与 9059 MagicAPI 配置存入当前 MCP 进程内存会话注册表（绝不落盘、退出销毁、严格隔离 PG/Nacos/ToDesk/SSH 区块、忽略旧万能密码），同步注册全局脱敏集并返回纯脱敏摘要。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filePath: { type: 'string', description: '本机《XX医院环境信息.md》文件路径（仅白名单 .md/.txt/.env，硬拒符号链接与系统/用户敏感目录）' },
+        alias: { type: 'string', description: '可选：医院别名（未传时自动从文件名/文档标题/主机名生成干净确定性别名）' },
+      },
+      required: ['filePath'],
+    },
+  },
   {
     name: 'his_plugin_list_anchors',
     description: '[read] 查询目标医院真实启用锚点清单（POST /gy-jichufw/sanFangCj/getMaoDianPage），自动标注已知枚举冲突码（38/65）与已绑定插件数。',
     inputSchema: {
       type: 'object',
       properties: {
-        env: { description: '医院环境别名（如 "152"/"199"）或非敏感连接对象' },
+        env: ENV_PROP_SCHEMA,
+        envDocPath: ENV_DOC_PATH_PROP_SCHEMA,
         keyword: { type: 'string', description: '按锚点名称/代码/描述模糊过滤' },
         xiTongId: { type: 'string', description: '按系统 ID 过滤（如 "04"/"10"/"00"）' },
         onlyEnabled: { type: 'boolean', description: '仅返回 qiYongBz===1 的启用锚点' },
       },
-      required: ['env'],
     },
   },
   {
@@ -135,11 +159,11 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
-        env: { description: '医院环境别名或非敏感连接对象' },
+        env: ENV_PROP_SCHEMA,
+        envDocPath: ENV_DOC_PATH_PROP_SCHEMA,
         keyword: { type: 'string', description: '按插件名称/ID 模糊过滤' },
         qiYongBz: { type: 'integer', enum: [0, 1, 2], description: '按启用状态过滤（0停用/1启用/2测试中）' },
       },
-      required: ['env'],
     },
   },
   {
@@ -148,11 +172,12 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
-        env: { description: '医院环境别名或非敏感连接对象' },
+        env: ENV_PROP_SCHEMA,
+        envDocPath: ENV_DOC_PATH_PROP_SCHEMA,
         chaJianId: { type: 'string', description: '插件 ID' },
         includeSource: { type: 'boolean', description: '是否返回源码全文（默认 false，仅返回哈希与摘要）' },
       },
-      required: ['env', 'chaJianId'],
+      required: ['chaJianId'],
     },
   },
   {
@@ -161,11 +186,11 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
-        env: { description: '医院环境别名或非敏感连接对象' },
+        env: ENV_PROP_SCHEMA,
+        envDocPath: ENV_DOC_PATH_PROP_SCHEMA,
         keyword: { type: 'string', description: '按路径或名称过滤接口/分组' },
         resourceId: { type: 'string', description: '可选：读取指定接口 ID 的完整基线与 SHA-256' },
       },
-      required: ['env'],
     },
   },
   // Group 2: Contract & dual-end scaffold (read)
@@ -221,7 +246,8 @@ export const TOOL_DEFINITIONS = [
         maoDianDm: { type: 'string', description: '目标锚点代码' },
         scenarios: { type: 'array', items: { type: 'string', enum: ['ok', 'block', 'down', 'timeout'] } },
         mode: { type: 'string', enum: ['mock', 'live_magic_readonly'], description: '默认 mock；live_magic_readonly 允许穿透调用只读/隔离 MagicAPI' },
-        env: { description: 'live_magic_readonly 模式下的目标测试环境别名' },
+        env: { type: 'string', description: 'live_magic_readonly 模式下的目标测试环境别名' },
+        envDocPath: ENV_DOC_PATH_PROP_SCHEMA,
         mockInput: { type: 'object', description: '可选：自定义脱敏入参对象' },
         mockResponses: { type: 'object', description: '可选：按场景覆盖模拟响应' },
         fuJiaScripts: { type: 'array', items: { type: 'string' }, description: '可选：预加载至 sandbox.parent 的附加脚本源码数组' },
@@ -235,13 +261,14 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
-        env: { description: '医院环境别名或非敏感连接对象' },
+        env: ENV_PROP_SCHEMA,
+        envDocPath: ENV_DOC_PATH_PROP_SCHEMA,
         path: { type: 'string', description: 'MagicAPI 完整运行路径（如 /_mcp_selftest/echo）' },
         method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'DELETE'], description: 'HTTP 方法（默认 POST）' },
         sampleInputs: { type: 'array', items: { type: 'object' }, description: '脱敏样例入参数组' },
         allowWrite: { type: 'boolean', description: '默认 false；即使为 true 仍硬禁收费/发药/退费等业务写接口' },
       },
-      required: ['env', 'path'],
+      required: ['path'],
     },
   },
   // Group 5: Controlled incremental publish, draft deploy, disable & rollback
@@ -251,7 +278,8 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
-        env: { description: '医院环境别名或非敏感连接对象' },
+        env: ENV_PROP_SCHEMA,
+        envDocPath: ENV_DOC_PATH_PROP_SCHEMA,
         operation: { type: 'string', enum: ['create', 'update'] },
         groupPath: { type: 'string', description: '目标目录路径（如 /_mcp_selftest）' },
         resourcePayload: { type: 'object', description: '接口定义（含 name/path/method/script/parameters，update 时含 id）' },
@@ -260,7 +288,7 @@ export const TOOL_DEFINITIONS = [
         offlineOutputDir: { type: 'string', description: '可选：地址不通时输出离线 ZIP 的目录' },
         nativeFormatVerified: { type: 'boolean', description: '仅当已实证目标版本原生导出格式时设为 true，否则诚实标为源码备份包' },
       },
-      required: ['env', 'operation', 'groupPath', 'resourcePayload'],
+      required: ['operation', 'groupPath', 'resourcePayload'],
     },
   },
   {
@@ -269,7 +297,8 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
-        env: { description: '医院环境别名或非敏感连接对象' },
+        env: ENV_PROP_SCHEMA,
+        envDocPath: ENV_DOC_PATH_PROP_SCHEMA,
         chaJianId: { type: 'string', description: '可选：编辑既有测试/停用插件 ID（若目标 qiYongBz=1 则硬拒绝原地覆写）' },
         pluginName: { type: 'string', description: '插件名称' },
         banBen: { type: 'string', description: '插件大版本号（默认 "1.0"）' },
@@ -283,7 +312,7 @@ export const TOOL_DEFINITIONS = [
         createIsolatedCopyOnProdConflict: { type: 'boolean', description: '目标为线上启用插件(qiYongBz=1)时，是否改为新建隔离测试副本（默认 false 硬拒绝）' },
         confirmToken: { type: 'string', description: '阶段一返回的一次性确认令牌' },
       },
-      required: ['env', 'pluginName', 'code', 'chaJianPzJson', 'anchors', 'verification_hash'],
+      required: ['pluginName', 'code', 'chaJianPzJson', 'anchors', 'verification_hash'],
     },
   },
   {
@@ -292,7 +321,8 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
-        env: { description: '医院环境别名或非敏感连接对象' },
+        env: ENV_PROP_SCHEMA,
+        envDocPath: ENV_DOC_PATH_PROP_SCHEMA,
         target: { type: 'string', enum: ['frontend_plugin', 'magic_api'] },
         action: { type: 'string', enum: ['disable', 'rollback'] },
         id: { type: 'string', description: '插件 ID（chaJianId）或 MagicAPI 资源 ID' },
@@ -300,17 +330,18 @@ export const TOOL_DEFINITIONS = [
         expectedCurrentSha256: { type: 'string', description: 'MagicAPI rollback 可选防并发覆盖当前远端 SHA-256' },
         confirmToken: { type: 'string', description: '阶段一返回的一次性确认令牌' },
       },
-      required: ['env', 'target', 'action', 'id'],
+      required: ['target', 'action', 'id'],
     },
   },
   // Group 6: Environment diagnosis & real browser verification
   {
     name: 'his_plugin_diagnose_env',
-    description: '[read] 纯只读零副作用诊断：无 env 时做本机自检（sandbox_ready/Node版本/Playwright探测）；传入 env 时全链路诊断 CDN monaco-editor/loader.js、空主键脏行与 DB/OSS 裂脑、锚点冲突与范围、:9059 与 Magic-Token 能力。',
+    description: '[read] 纯只读零副作用诊断：无 env/envDocPath 时做本机自检（sandbox_ready/Node版本/Playwright探测）；传入 env 或 envDocPath 时全链路诊断 CDN monaco-editor/loader.js、空主键脏行与 DB/OSS 裂脑、锚点冲突与范围、:9059 与 Magic-Token 能力。',
     inputSchema: {
       type: 'object',
       properties: {
-        env: { description: '可选：医院环境别名或非敏感连接对象；不传则执行本机体检' },
+        env: { type: 'string', description: '可选：医院环境别名；与 envDocPath 均不传则执行本机体检' },
+        envDocPath: ENV_DOC_PATH_PROP_SCHEMA,
         chaJianId: { type: 'string', description: '可选：核查指定插件 DB/OSS 裂脑与范围配置' },
         maoDianDm: { type: 'string', description: '可选：核查指定锚点定义与冲突' },
         magicPath: { type: 'string', description: '可选：核查指定 MagicAPI 路径是否存在于资源树' },
@@ -323,7 +354,8 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
-        env: { description: '医院环境别名或非敏感连接对象' },
+        env: ENV_PROP_SCHEMA,
+        envDocPath: ENV_DOC_PATH_PROP_SCHEMA,
         chaJianId: { type: 'string', description: '待验收测试态插件 ID' },
         maoDianDm: { type: 'string', description: '目标锚点代码' },
         xiTongId: { type: 'string', description: '可选：系统 ID' },
@@ -333,13 +365,45 @@ export const TOOL_DEFINITIONS = [
         evidenceDir: { type: 'string', description: '可选：截图证据输出目录（严禁指向 git 仓目录）' },
         systemName: { type: 'string', description: '可选：门户登录所选系统名' },
       },
-      required: ['env', 'chaJianId', 'maoDianDm'],
+      required: ['chaJianId', 'maoDianDm'],
     },
   },
 ];
 
-function createClients(envInput, deps = {}) {
-  const envCfg = deps.envCfg || resolveEnvConfig(envInput, { env: deps.env || process.env, configPath: deps.configPath });
+function createClients(argsOrEnv, deps = {}, { requireEnv = true } = {}) {
+  if (deps.envCfg) {
+    const hisClient = deps.hisClient || new HisClient(deps.envCfg, { fetcher: deps.fetcher });
+    const magicClient = deps.magicClient || new MagicApiClient(deps.envCfg, { fetcher: deps.fetcher });
+    return { envCfg: deps.envCfg, hisClient, magicClient };
+  }
+
+  let envInput = argsOrEnv;
+  let envDocPath = '';
+  if (argsOrEnv && typeof argsOrEnv === 'object' && !Array.isArray(argsOrEnv) && ('env' in argsOrEnv || 'envDocPath' in argsOrEnv || 'env_doc_path' in argsOrEnv)) {
+    envInput = argsOrEnv.env;
+    envDocPath = String(argsOrEnv.envDocPath || argsOrEnv.env_doc_path || '').trim();
+  }
+
+  const hasEnvObjDoc = Boolean(envInput && typeof envInput === 'object' && (envInput.envDocPath || envInput.env_doc_path));
+  const hasEnvValue = Boolean(
+    envDocPath ||
+    hasEnvObjDoc ||
+    (typeof envInput === 'string' && envInput.trim()) ||
+    (envInput && typeof envInput === 'object' && Object.keys(envInput).length > 0)
+  );
+  if (requireEnv && !hasEnvValue) {
+    throw Object.assign(
+      new Error('缺少目标医院环境参数：请先调用 his_plugin_load_env_doc 载入《医院环境信息.md》并传入 env 别名，或直接传入 envDocPath。'),
+      { code: 'ENV_REQUIRED' }
+    );
+  }
+
+  const envCfg = resolveEnvConfig(envInput, {
+    env: deps.env || process.env,
+    configPath: deps.configPath,
+    envDocPath: envDocPath || undefined,
+    homedir: deps.homedir,
+  });
   const hisClient = deps.hisClient || new HisClient(envCfg, { fetcher: deps.fetcher });
   const magicClient = deps.magicClient || new MagicApiClient(envCfg, { fetcher: deps.fetcher });
   return { envCfg, hisClient, magicClient };
@@ -350,6 +414,8 @@ export async function dispatchToolCall(toolName, args = {}, deps = {}) {
   const input = args && typeof args === 'object' ? args : {};
 
   switch (toolName) {
+    case 'his_plugin_load_env_doc':
+      return handleLoadEnvDoc(input, deps);
     case 'his_plugin_list_anchors':
       return handleListAnchors(input, deps);
     case 'his_plugin_list':
@@ -383,8 +449,17 @@ export async function dispatchToolCall(toolName, args = {}, deps = {}) {
   }
 }
 
+async function handleLoadEnvDoc(args, deps) {
+  const { summary } = loadEnvDocIntoSession({
+    filePath: args.filePath,
+    alias: args.alias,
+    homedir: deps.homedir,
+  });
+  return summary;
+}
+
 async function handleListAnchors(args, deps) {
-  const { envCfg, hisClient } = createClients(args.env, deps);
+  const { envCfg, hisClient } = createClients({ env: args.env, envDocPath: args.envDocPath }, deps);
   const [anchorPage, pluginPage] = await Promise.all([
     hisClient.getMaoDianPage({ pageIndex: 1, pageSize: 999, queryString: args.keyword || '' }),
     hisClient.getChaJianPage({ pageIndex: 1, pageSize: 999, queryString: '' }).catch(() => ({ list: [] })),
@@ -454,7 +529,7 @@ async function handleListAnchors(args, deps) {
 }
 
 async function handleListPlugins(args, deps) {
-  const { envCfg, hisClient } = createClients(args.env, deps);
+  const { envCfg, hisClient } = createClients({ env: args.env, envDocPath: args.envDocPath }, deps);
   const page = await hisClient.getChaJianPage({
     pageIndex: 1,
     pageSize: 999,
@@ -507,7 +582,7 @@ async function handleListPlugins(args, deps) {
 }
 
 async function handleGetPluginDetail(args, deps) {
-  const { envCfg, hisClient } = createClients(args.env, deps);
+  const { envCfg, hisClient } = createClients({ env: args.env, envDocPath: args.envDocPath }, deps);
   const chaJianId = String(args.chaJianId || '').trim();
   if (!chaJianId) throw new Error('chaJianId 不能为空');
 
@@ -621,7 +696,7 @@ async function handleGetPluginDetail(args, deps) {
 }
 
 async function handleMagicInspectEnv(args, deps) {
-  const { envCfg, magicClient } = createClients(args.env, deps);
+  const { envCfg, magicClient } = createClients({ env: args.env, envDocPath: args.envDocPath }, deps);
   const loginInfo = await magicClient.login();
   const tree = await magicClient.getResourceTree();
   const kw = String(args.keyword || '').trim().toLowerCase();
@@ -676,8 +751,12 @@ async function handleMagicInspectEnv(args, deps) {
 async function handleSimulate(args, deps, tokenStore) {
   let envCfg = null;
   let magicClient = null;
-  if (args.mode === 'live_magic_readonly' || args.env) {
-    const created = createClients(args.env || 'default', deps);
+  if (args.mode === 'live_magic_readonly' || args.env || args.envDocPath) {
+    const created = createClients(
+      { env: args.env || (args.envDocPath ? undefined : 'default'), envDocPath: args.envDocPath },
+      deps,
+      { requireEnv: false }
+    );
     envCfg = created.envCfg;
     magicClient = created.magicClient;
   }
@@ -699,7 +778,7 @@ async function handleSimulate(args, deps, tokenStore) {
 }
 
 async function handleMagicSmokeTest(args, deps) {
-  const { envCfg, magicClient } = createClients(args.env, deps);
+  const { envCfg, magicClient } = createClients({ env: args.env, envDocPath: args.envDocPath }, deps);
   const { cleanPath: apiPath, embeddedQuery } = parseAndValidateSafeMagicPath(args.path, {
     stripApiPrefix: true,
     errorCode: 'SMOKE_TEST_PATH_TRAVERSAL_BLOCKED',
@@ -823,7 +902,7 @@ async function handleMagicSmokeTest(args, deps) {
 }
 
 async function handleMagicDeployIncremental(args, deps, tokenStore) {
-  const { envCfg, magicClient } = createClients(args.env, deps);
+  const { envCfg, magicClient } = createClients({ env: args.env, envDocPath: args.envDocPath }, deps);
   const operation = String(args.operation || '').trim();
   if (!['create', 'update'].includes(operation)) {
     throw new Error('operation 仅支持 create 或 update');
@@ -846,6 +925,7 @@ async function handleMagicDeployIncremental(args, deps, tokenStore) {
   const targetFullPath = joinApiPath(groupPath, payload.path || '');
   const canonicalArgsForConfirm = {
     env: envCfg.alias,
+    magicBaseUrl: envCfg.magicBaseUrl || '',
     operation,
     groupPath,
     targetFullPath,
@@ -1142,7 +1222,7 @@ async function ensureMagicGroupPath(magicClient, initialTree, groupPath) {
 }
 
 async function handlePluginDeployDraft(args, deps, tokenStore) {
-  const { envCfg, hisClient } = createClients(args.env, deps);
+  const { envCfg, hisClient } = createClients({ env: args.env, envDocPath: args.envDocPath }, deps);
 
   // Hard Guard 1: NEVER allow direct production enable qiYongBz=1
   const requestedStatus = args.qiYongBz === undefined || args.qiYongBz === null ? 2 : Number(args.qiYongBz);
@@ -1279,6 +1359,8 @@ async function handlePluginDeployDraft(args, deps, tokenStore) {
 
   const canonicalConfirmPayload = {
     env: envCfg.alias,
+    gatewayUrl: envCfg.gatewayUrl || '',
+    yuanQuId: envCfg.yuanQuId || '',
     effectiveMode,
     effectiveId,
     effectiveName,
@@ -1434,7 +1516,7 @@ async function handlePluginDeployDraft(args, deps, tokenStore) {
 }
 
 async function handleDisableOrRollback(args, deps, tokenStore) {
-  const { envCfg, hisClient, magicClient } = createClients(args.env, deps);
+  const { envCfg, hisClient, magicClient } = createClients({ env: args.env, envDocPath: args.envDocPath }, deps);
   const { target, action, id, backupRef, expectedCurrentSha256 } = args;
 
   if (!['frontend_plugin', 'magic_api'].includes(target)) {
@@ -1447,6 +1529,9 @@ async function handleDisableOrRollback(args, deps, tokenStore) {
 
   const confirmPayload = {
     env: envCfg.alias,
+    gatewayUrl: envCfg.gatewayUrl || '',
+    magicBaseUrl: envCfg.magicBaseUrl || '',
+    yuanQuId: envCfg.yuanQuId || '',
     target,
     action,
     id: String(id),
@@ -1751,10 +1836,11 @@ async function handleDiagnoseEnv(args, deps) {
     nodeOk: nodeMajor >= 18,
     toolCount: TOOL_DEFINITIONS.length,
     dfAppPluginMemberCount: DFAPP_PLUGIN_44_MEMBERS.length,
+    loadedSessionAliases: listSessionEnvAliases(),
     playwright: detectPlaywrightPath(deps.env || process.env),
   };
 
-  if (!args.env) {
+  if (!args.env && !args.envDocPath && !deps.envCfg) {
     return {
       ok: localReport.sandbox_ready && localReport.nodeOk,
       mode: 'local_selfcheck',
@@ -1762,7 +1848,8 @@ async function handleDiagnoseEnv(args, deps) {
     };
   }
 
-  const { envCfg, hisClient, magicClient } = createClients(args.env, deps);
+  const { envCfg, hisClient, magicClient } = createClients({ env: args.env, envDocPath: args.envDocPath }, deps);
+  localReport.loadedSessionAliases = listSessionEnvAliases();
   const fetcher = deps.fetcher || fetch;
   const checks = {
     his_gateway: { ok: false },
@@ -1903,7 +1990,7 @@ async function handleDiagnoseEnv(args, deps) {
 }
 
 async function handleVerifyBrowser(args, deps) {
-  const { envCfg } = createClients(args.env, deps);
+  const { envCfg } = createClients({ env: args.env, envDocPath: args.envDocPath }, deps);
   if (deps.runBrowserVerificationFn) {
     return deps.runBrowserVerificationFn({ ...args, envCfg });
   }

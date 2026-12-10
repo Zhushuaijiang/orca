@@ -1,5 +1,11 @@
 import path from 'node:path';
-import { canonicalJson, redactSecrets, sha256Hex, writeControlledBackupFile } from './env_config.mjs';
+import {
+  canonicalJson,
+  redactSecrets,
+  registerRuntimeSecret,
+  sha256Hex,
+  writeControlledBackupFile,
+} from './env_config.mjs';
 import { writeAndVerifyZip } from './zip_builder.mjs';
 
 export function rot13(text) {
@@ -72,11 +78,13 @@ const DANGEROUS_SQL_OR_DB_WRITE_PATTERNS = [
 ];
 
 /**
- * Single authoritative MagicAPI path validator & normalizer (P1-1 + P2):
+ * Single authoritative MagicAPI path validator & normalizer (P1-1 + P2 + R3 P2):
  * - Strips `#hash`, splits `?query` into `embeddedQuery`, optionally strips `/api/(df-oapi|jd-api)` prefix.
- * - Rejects control chars, backslashes, encoded slashes `%2f`/`%5c` (any decode round), invalid `%` encoding,
+ * - Rejects control chars, backslashes, `;` matrix parameters (raw or percent-encoded `%3b`),
+ *   encoded slashes `%2f`/`%5c` (any decode round), invalid `%` encoding,
  *   `.`/`..` traversal segments (across raw + up to 3 decodeURIComponent rounds + over-encoding guard),
  *   protocol-relative `//host`, and URL schemes (`http://`, `javascript:`, etc.).
+ * - Constructs `cleanPath` from decoded `cur` to eliminate raw-vs-decoded path divergence.
  * - Returns `{ cleanPath, embeddedQuery }`.
  */
 export function parseAndValidateSafeMagicPath(
@@ -109,11 +117,19 @@ export function parseAndValidateSafeMagicPath(
   if (pathPart.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(pathPart) || pathPart.includes('://')) {
     fail('禁止协议相对路径或外部 URL scheme');
   }
+  if (pathPart.includes(';') || /%3b/i.test(pathPart)) {
+    fail('禁止路径矩阵参数 ";"（防止 Tomcat/Spring 路径解析分歧绕过）');
+  }
 
+  let prefixStripped = false;
   if (stripApiPrefix) {
-    pathPart = pathPart
+    const stripped = pathPart
       .replace(/^\/api\/(?:df-oapi|jd-api)(?=\/|$)/i, '')
       .replace(/^\/(?:df-oapi|jd-api)(?=\/|$)/i, '');
+    if (stripped !== pathPart) {
+      pathPart = stripped;
+      prefixStripped = true;
+    }
   }
 
   if (!pathPart) {
@@ -142,8 +158,11 @@ export function parseAndValidateSafeMagicPath(
     if (cur.includes('?') || cur.includes('#')) {
       fail('路径段内存在编码查询串或锚点注入');
     }
-    if (/%(?:2f|5c)/i.test(cur)) {
-      fail('包含编码斜杠 %2f 或 %5c');
+    if (cur.includes(';')) {
+      fail('禁止路径矩阵参数 ";"（防止 Tomcat/Spring 路径解析分歧绕过）');
+    }
+    if (/%(?:2f|5c|3b)/i.test(cur)) {
+      fail('包含编码斜杠或分号 %2f / %5c / %3b');
     }
     if (cur.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cur) || cur.includes('://')) {
       fail('解码后命中协议相对路径或外部 URL scheme');
@@ -169,7 +188,16 @@ export function parseAndValidateSafeMagicPath(
     }
   }
 
-  const normalizedSegs = pathPart.split('/').filter(Boolean);
+  if (stripApiPrefix && !prefixStripped) {
+    cur = cur
+      .replace(/^\/api\/(?:df-oapi|jd-api)(?=\/|$)/i, '')
+      .replace(/^\/(?:df-oapi|jd-api)(?=\/|$)/i, '');
+  }
+  if (cur.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cur) || cur.includes('://')) {
+    fail('剥离前缀后命中协议相对路径或外部 URL scheme');
+  }
+
+  const normalizedSegs = cur.split('/').filter(Boolean);
   const cleanPath = normalizedSegs.length > 0 ? `/${normalizedSegs.join('/')}` : '/';
   return { cleanPath, embeddedQuery };
 }
@@ -177,7 +205,7 @@ export function parseAndValidateSafeMagicPath(
 export function isIsolatedSelfTestPath(apiPath) {
   const raw = String(apiPath ?? '').trim();
   if (!raw) return false;
-  if (/[?#\\]/.test(raw) || /%(?:2e|2f|5c)/i.test(raw)) {
+  if (/[?#\\;]/.test(raw) || /%(?:2e|2f|5c|3b)/i.test(raw)) {
     return false;
   }
   try {
@@ -425,7 +453,7 @@ export class MagicApiClient {
   _requireBaseUrl() {
     if (!this.envCfg?.magicBaseUrl) {
       throw new MagicApiError(
-        `环境 [${this.envCfg?.alias || 'unknown'}] 缺少 MAGIC_BASE_URL（应指向 .../magic/web 管理根路径）。`,
+        `环境 [${this.envCfg?.alias || 'unknown'}] 缺少 MagicAPI 地址（请先调用 his_plugin_load_env_doc 载入含 9059 地址的《医院环境信息.md》，或通过环境变量配置 MAGIC_BASE_URL）。`,
         { code: 'MAGIC_BASE_URL_MISSING' }
       );
     }
@@ -462,7 +490,7 @@ export class MagicApiClient {
     const password = this.envCfg.magicAuth?.password || '';
     if (!username || !password) {
       throw new MagicApiError(
-        `环境 [${this.envCfg.alias}] 缺少 MagicAPI 凭据（需通过环境变量提供 MAGIC_USERNAME / MAGIC_PASSWORD，零落盘）。`,
+        `环境 [${this.envCfg.alias}] 缺少 MagicAPI 凭据（请先通过 his_plugin_load_env_doc 载入含 9059 账号密码的《医院环境信息.md》，或在进程环境中提供 MAGIC_USERNAME / MAGIC_PASSWORD，零落盘）。`,
         { code: 'MAGIC_CREDENTIALS_MISSING' }
       );
     }
@@ -487,8 +515,11 @@ export class MagicApiClient {
     const rawToken = resp.headers.get('magic-token') || resp.headers.get('Magic-Token') || '';
     const token = rawToken.trim() || null;
     this._token = token;
-    if (token && Array.isArray(this.envCfg._secrets)) {
-      this.envCfg._secrets.push(token);
+    if (token) {
+      if (Array.isArray(this.envCfg._secrets)) {
+        this.envCfg._secrets.push(token);
+      }
+      registerRuntimeSecret(token);
     }
 
     const serverHeader = resp.headers.get('server') || '';

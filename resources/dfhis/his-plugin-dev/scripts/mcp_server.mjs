@@ -4,7 +4,7 @@
  *
  * - 零第三方 npm 依赖（Node 18+ 原生模块）
  * - MCP JSON-RPC 2.0 over stdio（协议版本 2024-11-05，兼容换行分隔与 Content-Length 帧）
- * - 暴露 6 组 14 个工具，严禁向 stdout 打印非 JSON-RPC 日志
+ * - 暴露 6 组 15 个工具，严禁向 stdout 打印非 JSON-RPC 日志
  */
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,7 +13,7 @@ import { dispatchToolCall, TOOL_DEFINITIONS } from './lib/tools.mjs';
 
 export const SERVER_INFO = {
   name: 'his-plugin-dev',
-  version: '1.0.0',
+  version: '1.1.0',
 };
 export const PROTOCOL_VERSION = '2024-11-05';
 
