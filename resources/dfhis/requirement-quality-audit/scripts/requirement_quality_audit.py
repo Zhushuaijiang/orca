@@ -40,12 +40,14 @@ import stat
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 # ── 配置 ────────────────────────────────────────────────
 
 ORG_ID = "64cc7343a0c93ee7446892d5"
 SPACE_ID = "861cf73fff19343cb479aca872"  # HIS客户需求反馈
 PAGE_SIZE = 50
+MAX_SEARCH_DEPTH = 10000  # 云效 search_workitems 限制：page * perPage <= 10000
 PASS_THRESHOLD = 60
 
 DEFAULT_MCP_URL = "https://openapi-rdc.aliyuncs.com/ai/mcp?toolsets=organization-management,project-management"
@@ -549,21 +551,51 @@ def save_audit_analysis(serial_number: str, item_db_id: int, analysis: dict):
     pg_exec_silent(sql)
 
 
+def _parse_business_score(raw_score: object) -> int:
+    """安全解析 AI 业务评分，空值或异常值降级为 0。"""
+    if isinstance(raw_score, bool) or raw_score is None:
+        return 0
+    if isinstance(raw_score, int):
+        return raw_score
+    text = str(raw_score).strip()
+    if not text:
+        return 0
+    try:
+        return int(text)
+    except ValueError:
+        return 0
+
+
 def get_analysis_from_pg(serial_number: str) -> dict | None:
-    """从 PG 查询已有的 AI 分析结果（避免重复调 API）。"""
-    rows = pg_query_rows(
+    """从 PG 查询已有的 AI 分析结果（避免重复调 API；走 JSON 防止 | 或换行破坏切分）。"""
+    data = pg_query_json(
+        "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text FROM ("
         "SELECT module_ownership, business_risks, improvement_suggestions, "
         "business_score FROM audit_analysis WHERE serial_number = %s "
-        "ORDER BY id DESC LIMIT 1;" % pg_quote(serial_number)
+        "ORDER BY id DESC LIMIT 1"
+        ") t;" % pg_quote(serial_number)
     )
-    if not rows:
+    if isinstance(data, dict):
+        row = data
+    elif isinstance(data, list) and data and isinstance(data[0], dict):
+        row = data[0]
+    else:
         return None
-    r = rows[0]
+    if not any(
+        k in row
+        for k in (
+            "module_ownership",
+            "business_risks",
+            "improvement_suggestions",
+            "business_score",
+        )
+    ):
+        return None
     return {
-        "module": r[0] if len(r) > 0 else "",
-        "business_risks": r[1] if len(r) > 1 else "",
-        "improvement": r[2] if len(r) > 2 else "",
-        "business_score": int(r[3]) if len(r) > 3 and r[3] else 0,
+        "module": str(row.get("module_ownership") or ""),
+        "business_risks": str(row.get("business_risks") or ""),
+        "improvement": str(row.get("improvement_suggestions") or ""),
+        "business_score": _parse_business_score(row.get("business_score")),
     }
 
 
@@ -999,11 +1031,29 @@ def get_his_agent_client() -> "YunxiaoMcp":
     return _his_agent_client
 
 
-def analyze_with_dfhis_agent(subject: str, description_text: str,
-                             system: str) -> dict | None:
+def build_agent_session_id(serial_number: str = "") -> str:
+    """为单条待分析诉求生成独立、不可跨单复用的 session_id（不含凭据或个人隐私）。"""
+    safe_sn = re.sub(r"[^A-Za-z0-9_-]+", "-", str(serial_number or "").strip()).strip("-")
+    if not safe_sn:
+        safe_sn = "item"
+    return "req-audit-%s-%s-%s" % (
+        safe_sn[:48],
+        time.strftime("%Y%m%d%H%M%S"),
+        uuid.uuid4().hex[:8],
+    )
+
+
+def analyze_with_dfhis_agent(
+    subject: str,
+    description_text: str,
+    system: str,
+    serial_number: str = "",
+    session_id: str | None = None,
+) -> dict | None:
     """调用 HIS MCP 的 dfhis_agent_chat 工具，让东昉 HIS Agent 做需求业务分析。
 
     从本地 Mac 直接调用 192.168.1.10 的 HIS MCP，不再走 DeepSeek。
+    每条诉求显式传入独立 session_id，避免命中 MCP 30 分钟默认共享会话导致上下文滚雪球与跨单串味。
     """
     prompt = (
         "你是HIS（医院信息系统）需求分析专家。请分析以下云效客户诉求：\n\n"
@@ -1020,10 +1070,12 @@ def analyze_with_dfhis_agent(subject: str, description_text: str,
     )
 
     mcp_token = require_secret_env(HIS_MCP_TOKEN_ENV)
+    effective_session_id = (session_id or "").strip() or build_agent_session_id(serial_number)
     try:
         client = get_his_agent_client()
         result = client.call("dfhis_agent_chat", {
             "message": prompt,
+            "session_id": effective_session_id,
             "timeout_seconds": HIS_AGENT_TIMEOUT,
             "mcp_token": mcp_token,
         })
@@ -1261,20 +1313,27 @@ def send_emails(fail_results: list) -> tuple:
 def fetch_all_origins(client: YunxiaoMcp, days: int = 7) -> list:
     """拉取最近 N 天创建的未关闭 ORIGIN-* 客户诉求。
 
-    days=0 表示不限制时间（拉全部）。
+    days=0 表示不限制时间（拉全部，受 search_workitems 深度上限 page * perPage <= 10000 约束）。
     """
     import datetime as dt
-    cutoff = (dt.datetime.now() - dt.timedelta(days=days)).strftime("%Y-%m-%dT00:00:00Z") if days > 0 else None
+    cutoff = (
+        (dt.datetime.now() - dt.timedelta(days=days)).strftime("%Y-%m-%dT00:00:00Z")
+        if days > 0
+        else None
+    )
 
     all_items = []
+    seen_ids: set[str] = set()
     page = 1
     while True:
         result = client.call("search_workitems", {
             "organizationId": ORG_ID,
             "spaceId": SPACE_ID,
             "category": "Request",
+            "orderBy": "gmtCreate",
+            "sort": "desc",
             "page": page,
-            "pageSize": PAGE_SIZE,
+            "perPage": PAGE_SIZE,
         })
         items = []
         if isinstance(result, dict):
@@ -1283,35 +1342,68 @@ def fetch_all_origins(client: YunxiaoMcp, days: int = 7) -> list:
             items = result
         if not items:
             break
+
+        reached_cutoff = False
+        new_in_page = 0
+        page_has_ident = False
         for item in items:
-            sn = item.get("serialNumber", "")
-            if not sn.startswith("ORIGIN-"):
+            if not isinstance(item, dict):
                 continue
-            status_name = item.get("status", {}).get("name", "")
-            if status_name in ("已关闭", "已拒绝", "已撤销", "已作废"):
-                continue
-            # 按创建时间过滤
+            item_key = str(item.get("id") or item.get("serialNumber") or "")
+            if item_key:
+                page_has_ident = True
+                if item_key in seen_ids:
+                    continue
+                seen_ids.add(item_key)
+                new_in_page += 1
+
+            # 按创建时间过滤（在状态/前缀过滤之前判断，避免整页为旧已关闭项时无法触发截止停页）
             if cutoff:
                 created_ts = item.get("gmtCreate", 0)
                 if isinstance(created_ts, (int, float)) and created_ts > 0:
-                    created_str = dt.datetime.fromtimestamp(created_ts / 1000).strftime("%Y-%m-%dT%H:%M:%SZ")
-                    # 对比 ISO 格式字符串即可
+                    created_str = dt.datetime.fromtimestamp(
+                        created_ts / 1000
+                    ).strftime("%Y-%m-%dT%H:%M:%SZ")
                     if created_str < cutoff:
-                        # search_workitems 默认按创建时间倒序，遇到更早的直接停止翻页
-                        page = 999  # 强制退出外层循环
+                        # search_workitems 按 gmtCreate 倒序，遇到更早的直接停止翻页
+                        reached_cutoff = True
                         break
+
+            sn = str(item.get("serialNumber") or "")
+            if not sn.startswith("ORIGIN-"):
+                continue
+            status_name = (item.get("status") or {}).get("name", "")
+            if status_name in ("已关闭", "已拒绝", "已撤销", "已作废"):
+                continue
             all_items.append(item)
-        if page >= 999:
-            break
+
         print(
             "  第 %d 页：获取 %d 条，累计近 %d 天 ORIGIN-* 未关闭 %d 条"
             % (page, len(items), days, len(all_items))
         )
+        if reached_cutoff:
+            break
+        if page_has_ident and new_in_page == 0:
+            print("  第 %d 页未返回新工作项，提前终止翻页以防死循环" % page)
+            break
         if len(items) < PAGE_SIZE:
+            break
+        if (page + 1) * PAGE_SIZE > MAX_SEARCH_DEPTH:
+            print("  已达云效 search_workitems 深度分页上限（%d），停止翻页" % MAX_SEARCH_DEPTH)
             break
         page += 1
         time.sleep(0.5)
     return all_items
+
+
+_WORK_ITEM_CORE_FIELDS = ("id", "serialNumber", "subject", "description")
+
+
+def _is_valid_work_item_detail(full: object) -> bool:
+    """校验 get_work_item 返回体是否为有效工单详情，拦截错误 JSON/空对象。"""
+    if not isinstance(full, dict) or not full:
+        return False
+    return any(field in full for field in _WORK_ITEM_CORE_FIELDS)
 
 
 def get_full_work_item(client: YunxiaoMcp, item_id: str) -> dict:
@@ -1707,75 +1799,113 @@ def main():
     print("正在评分%s..." % ("（含AI分析）" if not args.no_analysis else ""))
     results = []
     analyses = {}  # serialNumber -> analysis dict
+    fetch_failed = []
+    item_errors = []
 
     for i, item in enumerate(items):
-        sn = item.get("serialNumber", "")
-        item_id = item.get("id", "")
-        creator = item.get("creator", {})
+        sn = str(item.get("serialNumber") or "")
+        item_id = str(item.get("id") or "")
+        creator = item.get("creator") or {}
         creator_name = creator.get("name", "未知")
 
         try:
             full = get_full_work_item(client, item_id)
-            raw_desc = full.get("description", "")
+            if not _is_valid_work_item_detail(full):
+                raise RuntimeError("返回详情为空或缺少核心工单字段")
+            raw_desc = full.get("description") or ""
         except Exception as e:
-            print("  [%d/%d] %s 获取详情失败: %s" % (i + 1, len(items), sn, redact_secrets(str(e))))
-            raw_desc = ""
+            print(
+                "  [%d/%d] %s [SKIP] 获取详情失败，跳过评分与通知: %s"
+                % (i + 1, len(items), sn, redact_secrets(str(e)))
+            )
+            fetch_failed.append(sn)
+            continue
 
         try:
-            att_count = get_attachment_count(client, item_id)
-        except Exception:
-            att_count = 0
+            try:
+                att_count = get_attachment_count(client, item_id)
+            except Exception:
+                att_count = 0
 
-        sections = extract_description_sections(raw_desc)
-        score_result = score_requirement(item, sections, att_count)
+            sections = extract_description_sections(raw_desc)
+            score_result = score_requirement(item, sections, att_count)
 
-        result = {
-            "serialNumber": sn,
-            "itemId": item_id,
-            "subject": item.get("subject", ""),
-            "creator": creator_name,
-            "creatorId": creator.get("id", ""),
-            "status": item.get("status", {}).get("name", ""),
-            "system": score_result["system"],
-            "total": score_result["total"],
-            "passed": score_result["passed"],
-            "scores": score_result["scores"],
-            "issues": score_result["issues"],
-            "attachmentCount": att_count,
-            "sections": {k: v for k, v in sections.items()},
-        }
-        results.append(result)
+            result = {
+                "serialNumber": sn,
+                "itemId": item_id,
+                "subject": item.get("subject", ""),
+                "creator": creator_name,
+                "creatorId": creator.get("id", ""),
+                "status": (item.get("status") or {}).get("name", ""),
+                "system": score_result["system"],
+                "total": score_result["total"],
+                "passed": score_result["passed"],
+                "scores": score_result["scores"],
+                "issues": score_result["issues"],
+                "attachmentCount": att_count,
+                "sections": {k: v for k, v in sections.items()},
+            }
+            results.append(result)
 
-        # PG 持久化
-        item_db_id = save_audit_item(run_id, result)
-        if not item_db_id:
-            print("  [PG WARN] %s 保存 audit_item 失败" % sn)
-
-        # AI 分析（仅对分数>=60的需求，太低分连描述都没有，分析无意义）
-        AI_MIN_SCORE = 60
-        if result["total"] >= AI_MIN_SCORE and not args.no_analysis:
-            # 先查 PG 是否已有分析（避免重复调 API）
-            existing = get_analysis_from_pg(sn)
-            if existing:
-                analyses[sn] = existing
-            else:
-                desc_text = build_description_text(sections)
-                analysis = analyze_with_dfhis_agent(
-                    result["subject"], desc_text, result["system"] or ""
+            # PG 持久化
+            try:
+                item_db_id = save_audit_item(run_id, result)
+            except Exception as e:
+                item_db_id = 0
+                print(
+                    "  [PG WARN] %s 保存 audit_item 异常: %s"
+                    % (sn, redact_secrets(str(e)))
                 )
-                if analysis:
-                    analyses[sn] = analysis
-                    save_audit_analysis(sn, item_db_id or 0, analysis)
+            if not item_db_id:
+                print("  [PG WARN] %s 保存 audit_item 失败" % sn)
 
-        icon = "OK" if result["passed"] else "FAIL"
-        ai_tag = ""
-        if not result["passed"] and sn in analyses:
-            ai_tag = " [AI: %s]" % analyses[sn].get("module", "")[:20]
-        print(
-            "  [%d/%d] %s [%s] %d/100  %s  %s%s"
-            % (i + 1, len(items), sn, icon, result["total"],
-               creator_name, result["subject"][:30], ai_tag)
-        )
+            # AI 分析（仅对分数>=60的需求，太低分连描述都没有，分析无意义）
+            AI_MIN_SCORE = 60
+            if result["total"] >= AI_MIN_SCORE and not args.no_analysis:
+                # 先查 PG 是否已有分析（避免重复调 API）；异常时降级按无历史分析处理，绝不中断整批
+                try:
+                    existing = get_analysis_from_pg(sn)
+                except Exception as e:
+                    print(
+                        "  [PG WARN] %s 读取历史AI分析异常，降级为重新分析: %s"
+                        % (sn, redact_secrets(str(e)))
+                    )
+                    existing = None
+                if existing:
+                    analyses[sn] = existing
+                else:
+                    desc_text = build_description_text(sections)
+                    analysis = analyze_with_dfhis_agent(
+                        result["subject"],
+                        desc_text,
+                        result["system"] or "",
+                        serial_number=sn,
+                    )
+                    if analysis:
+                        analyses[sn] = analysis
+                        try:
+                            save_audit_analysis(sn, item_db_id or 0, analysis)
+                        except Exception as e:
+                            print(
+                                "  [PG WARN] %s 保存AI分析异常: %s"
+                                % (sn, redact_secrets(str(e)))
+                            )
+
+            icon = "OK" if result["passed"] else "FAIL"
+            ai_tag = ""
+            if not result["passed"] and sn in analyses:
+                ai_tag = " [AI: %s]" % analyses[sn].get("module", "")[:20]
+            print(
+                "  [%d/%d] %s [%s] %d/100  %s  %s%s"
+                % (i + 1, len(items), sn, icon, result["total"],
+                   creator_name, result["subject"][:30], ai_tag)
+            )
+        except Exception as e:
+            print(
+                "  [%d/%d] %s [ITEM ERROR] 单条处理异常，已隔离跳过: %s"
+                % (i + 1, len(items), sn, redact_secrets(str(e)))
+            )
+            item_errors.append(sn)
 
         time.sleep(0.3)
 
@@ -1802,17 +1932,20 @@ def main():
     print("  平均分：%.1f/100" % avg_score)
     if analyses:
         print("  AI分析：%d 条" % len(analyses))
+    if fetch_failed:
+        print("  获取详情失败（已跳过评分与通知）：%d 条（%s）" % (len(fetch_failed), ", ".join(fetch_failed)))
+    if item_errors:
+        print("  单条处理异常（已隔离跳过）：%d 条（%s）" % (len(item_errors), ", ".join(item_errors)))
 
     # 更新 PG 审核批次统计（先更新基本数据，通知统计稍后更新）
     commented_count = 0
     emailed_count = 0
+    to_comment = []
+    force = args.force
 
     # ── 5. 发评论 + 邮件（带 PG 去重）──
     if args.comment and fail_count > 0:
-        force = args.force
-
         # 第一遍：过滤出需要发评论的需求（基于 PG 去重）
-        to_comment = []
         skipped = 0
         for result in results:
             if result["passed"]:

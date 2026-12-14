@@ -379,5 +379,589 @@ class RequirementQualityAuditSecurityTest(unittest.TestCase):
         self.assertEqual(self.mod.EMAIL_MAP.get("竺帅江"), "zhushuaijiang@df-mic.com")
 
 
+class RequirementQualityAuditReliabilityTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.mod = load_audit_module()
+        reset_module_state(self.mod)
+
+    def test_get_analysis_from_pg_handles_pipes_quotes_newlines_and_nulls(self) -> None:
+        captured_sql: list[str] = []
+        tricky_row = {
+            "module_ownership": '门诊病历|质控评分 "v2"',
+            "business_risks": "风险A | 风险B\n第二行含\\反斜杠与\"引号\"",
+            "improvement_suggestions": (
+                "开发前需现场明确——①打回动作（zhiKongZt 22/23 | zhengGaiZt 3）\n"
+                "②解除时限白名单"
+            ),
+            "business_score": 4,
+        }
+
+        def fake_pg_exec(sql: str, timeout: int = 60):
+            captured_sql.append(sql)
+            return json.dumps([tricky_row], ensure_ascii=False) + "\n", "", 0
+
+        with mock.patch.object(self.mod, "pg_exec", side_effect=fake_pg_exec):
+            got = self.mod.get_analysis_from_pg("ORIGIN-11886")
+
+        self.assertIsNotNone(got)
+        assert got is not None
+        self.assertEqual(got["module"], tricky_row["module_ownership"])
+        self.assertEqual(got["business_risks"], tricky_row["business_risks"])
+        self.assertEqual(got["improvement"], tricky_row["improvement_suggestions"])
+        self.assertEqual(got["business_score"], 4)
+        self.assertIn("json_agg", captured_sql[0])
+        self.assertIn("row_to_json", captured_sql[0])
+
+        # NULL fields and non-numeric / empty business_score must not crash
+        null_row = {
+            "module_ownership": None,
+            "business_risks": None,
+            "improvement_suggestions": None,
+            "business_score": None,
+        }
+        with mock.patch.object(
+            self.mod,
+            "pg_exec",
+            return_value=(json.dumps([null_row]) + "\n", "", 0),
+        ):
+            got_null = self.mod.get_analysis_from_pg("ORIGIN-11887")
+        self.assertEqual(
+            got_null,
+            {"module": "", "business_risks": "", "improvement": "", "business_score": 0},
+        )
+
+        bad_score_row = {
+            "module_ownership": "病区护士站",
+            "business_risks": "中",
+            "improvement_suggestions": "补充截图",
+            "business_score": "非数字分值",
+        }
+        with mock.patch.object(
+            self.mod,
+            "pg_exec",
+            return_value=(json.dumps([bad_score_row], ensure_ascii=False) + "\n", "", 0),
+        ):
+            got_bad = self.mod.get_analysis_from_pg("ORIGIN-11888")
+        assert got_bad is not None
+        self.assertEqual(got_bad["business_score"], 0)
+
+        # Empty array / PG failure -> None
+        with mock.patch.object(self.mod, "pg_exec", return_value=("[]\n", "", 0)):
+            self.assertIsNone(self.mod.get_analysis_from_pg("ORIGIN-00000"))
+        with mock.patch.object(self.mod, "pg_exec", return_value=("", "connection failed", 1)):
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                self.assertIsNone(self.mod.get_analysis_from_pg("ORIGIN-00001"))
+
+    def test_fetch_all_origins_uses_per_page_and_paginates_multiple_pages(self) -> None:
+        import datetime as dt
+
+        now_ms = int(dt.datetime.now().timestamp() * 1000)
+        calls: list[dict] = []
+
+        def make_item(idx: int, *, status: str = "新", prefix: str = "ORIGIN-", age_days: int = 1) -> dict:
+            return {
+                "id": f"id-{idx}",
+                "serialNumber": f"{prefix}{12000 - idx}",
+                "status": {"name": status},
+                "gmtCreate": now_ms - age_days * 86400 * 1000,
+            }
+
+        page1 = [make_item(i, status="已关闭" if i % 10 == 0 else "新") for i in range(1, 51)]
+        page2 = [make_item(i, prefix="OTHER-" if i == 55 else "ORIGIN-") for i in range(51, 101)]
+        page3 = [make_item(i) for i in range(101, 113)]
+        pages = {1: page1, 2: page2, 3: page3}
+
+        class FakeClient:
+            def call(self, name: str, arguments: dict):
+                self.last_tool = name
+                calls.append(dict(arguments))
+                return {"items": pages.get(arguments["page"], [])}
+
+        client = FakeClient()
+        out_buf = io.StringIO()
+        with mock.patch.object(self.mod.time, "sleep", return_value=None):
+            with contextlib.redirect_stdout(out_buf):
+                items = self.mod.fetch_all_origins(client, days=7)
+
+        self.assertEqual(len(calls), 3)
+        for idx, arg in enumerate(calls, 1):
+            self.assertEqual(arg["page"], idx)
+            self.assertEqual(arg["perPage"], self.mod.PAGE_SIZE)
+            self.assertNotIn("pageSize", arg)
+            self.assertEqual(arg["orderBy"], "gmtCreate")
+            self.assertEqual(arg["sort"], "desc")
+        # 50 (minus 5 closed) + 50 (minus 1 OTHER-) + 12 = 106
+        self.assertEqual(len(items), 106)
+
+    def test_fetch_all_origins_stops_at_7day_cutoff_even_on_closed_item(self) -> None:
+        import datetime as dt
+
+        now_ms = int(dt.datetime.now().timestamp() * 1000)
+        calls: list[dict] = []
+
+        def make_item(idx: int, age_days: int, status: str = "新") -> dict:
+            return {
+                "id": f"id-{idx}",
+                "serialNumber": f"ORIGIN-{13000 - idx}",
+                "status": {"name": status},
+                "gmtCreate": now_ms - age_days * 86400 * 1000,
+            }
+
+        # Page 1: 50 recent items
+        page1 = [make_item(i, age_days=2) for i in range(1, 51)]
+        # Page 2: 5 recent items followed by an OLD CLOSED item (must still trigger cutoff!)
+        page2 = [make_item(i, age_days=5) for i in range(51, 56)] + [
+            make_item(i, age_days=10, status="已关闭") for i in range(56, 101)
+        ]
+
+        class FakeClient:
+            def call(self, name: str, arguments: dict):
+                calls.append(dict(arguments))
+                if arguments["page"] == 1:
+                    return {"items": page1}
+                if arguments["page"] == 2:
+                    return {"items": page2}
+                raise AssertionError("Should not request page 3 after 7-day cutoff")
+
+        out_buf = io.StringIO()
+        with mock.patch.object(self.mod.time, "sleep", return_value=None):
+            with contextlib.redirect_stdout(out_buf):
+                items = self.mod.fetch_all_origins(FakeClient(), days=7)
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(items), 55)
+
+    def test_fetch_all_origins_terminates_on_empty_duplicate_and_depth_cap(self) -> None:
+        import datetime as dt
+
+        now_ms = int(dt.datetime.now().timestamp() * 1000)
+
+        # 1) Empty page 1
+        class EmptyClient:
+            def __init__(self) -> None:
+                self.count = 0
+
+            def call(self, name: str, arguments: dict):
+                self.count += 1
+                return {"items": []}
+
+        empty_client = EmptyClient()
+        self.assertEqual(self.mod.fetch_all_origins(empty_client, days=7), [])
+        self.assertEqual(empty_client.count, 1)
+
+        # 2) Stuck server repeating same page IDs -> terminates cleanly without duplicates
+        same_page = [
+            {
+                "id": f"dup-{i}",
+                "serialNumber": f"ORIGIN-{14000 - i}",
+                "status": {"name": "新"},
+                "gmtCreate": now_ms - 3600 * 1000,
+            }
+            for i in range(50)
+        ]
+
+        class StuckClient:
+            def __init__(self) -> None:
+                self.pages: list[int] = []
+
+            def call(self, name: str, arguments: dict):
+                self.pages.append(arguments["page"])
+                return {"items": same_page}
+
+        stuck_client = StuckClient()
+        with mock.patch.object(self.mod.time, "sleep", return_value=None):
+            with contextlib.redirect_stdout(io.StringIO()):
+                dup_items = self.mod.fetch_all_origins(stuck_client, days=7)
+        self.assertEqual(stuck_client.pages, [1, 2])
+        self.assertEqual(len(dup_items), 50)
+
+        # 3) Deep paging cap (page * perPage <= MAX_SEARCH_DEPTH)
+        class InfiniteClient:
+            def __init__(self) -> None:
+                self.pages: list[int] = []
+
+            def call(self, name: str, arguments: dict):
+                p = arguments["page"]
+                self.pages.append(p)
+                return {
+                    "items": [
+                        {
+                            "id": f"p{p}-{i}",
+                            "serialNumber": f"ORIGIN-{p * 100 + i}",
+                            "status": {"name": "新"},
+                            "gmtCreate": now_ms - 3600 * 1000,
+                        }
+                        for i in range(self.mod_page_size)
+                    ]
+                }
+
+        inf_client = InfiniteClient()
+        inf_client.mod_page_size = 50
+        with mock.patch.object(self.mod, "MAX_SEARCH_DEPTH", 100):
+            with mock.patch.object(self.mod.time, "sleep", return_value=None):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    capped_items = self.mod.fetch_all_origins(inf_client, days=0)
+        self.assertEqual(inf_client.pages, [1, 2])
+        self.assertEqual(len(capped_items), 100)
+
+    def test_main_isolates_item_errors_and_skips_detail_fetch_failures(self) -> None:
+        good_html = json.dumps(
+            {
+                "htmlValue": (
+                    "<p>需求或问题描述</p>"
+                    "<p>在住院医生站医嘱开立页面点击保存按钮后，需要校验药品规格字段并在列表弹窗提示具体原因，"
+                    "方便医生快速核对执行科室与用法。</p>"
+                    "<p>目标</p>"
+                    "<p>保存前拦截异常医嘱并明确提示缺失字段，避免错误提交。</p>"
+                    "<p>提出科室/角色</p>"
+                    "<p>心内科住院医生</p>"
+                    "<p>相关材料</p>"
+                    "<p>见附件说明</p>"
+                )
+            },
+            ensure_ascii=False,
+        )
+
+        items = [
+            {
+                "id": "w1",
+                "serialNumber": "ORIGIN-99001",
+                "subject": "详情拉取失败应跳过",
+                "creator": {"id": "u1", "name": "测试甲"},
+                "status": {"name": "新"},
+                "customFieldValues": [{"fieldName": "系统", "values": [{"displayValue": "住院"}]}],
+            },
+            {
+                "id": "w2",
+                "serialNumber": "ORIGIN-99002",
+                "subject": "历史分析读库异常应降级重算",
+                "creator": {"id": "u2", "name": "测试乙"},
+                "status": {"name": "新"},
+                "customFieldValues": [{"fieldName": "系统", "values": [{"displayValue": "住院"}]}],
+            },
+            {
+                "id": "w3",
+                "serialNumber": "ORIGIN-99003",
+                "subject": "正常复用历史分析完成收尾",
+                "creator": {"id": "u3", "name": "测试丙"},
+                "status": {"name": "新"},
+                "customFieldValues": [{"fieldName": "系统", "values": [{"displayValue": "门诊"}]}],
+            },
+        ]
+
+        saved_items: list[str] = []
+        saved_analyses: list[str] = []
+        updated_runs: list[tuple] = []
+
+        class FakeMcp:
+            def initialize(self):
+                pass
+
+            def call(self, name: str, arguments: dict):
+                raise AssertionError(f"Unexpected MCP call: {name}")
+
+        def fake_get_full(client, item_id: str):
+            if item_id == "w1":
+                raise RuntimeError("Connection refused")
+            return {"id": item_id, "description": good_html}
+
+        def fake_get_analysis(sn: str):
+            if sn == "ORIGIN-99002":
+                raise ValueError("simulated malformed analysis row")
+            if sn == "ORIGIN-99003":
+                return {
+                    "module": "门诊医生站",
+                    "business_risks": "低风险",
+                    "improvement": "无",
+                    "business_score": 4,
+                }
+            return None
+
+        def fake_save_item(run_id: int, result: dict) -> int:
+            saved_items.append(result["serialNumber"])
+            return len(saved_items)
+
+        def fake_save_analysis(sn: str, item_db_id: int, analysis: dict):
+            saved_analyses.append(sn)
+
+        def fake_update_run(*args, **kwargs):
+            updated_runs.append(args)
+
+        with tempfile.TemporaryDirectory() as td:
+            cache_dir = pathlib.Path(td)
+            out_buf = io.StringIO()
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "REQ_AUDIT_PG_PASS": FAKE_PG,
+                    "REQ_AUDIT_HIS_MCP_TOKEN": FAKE_MCP,
+                    "YUNXIAO_ACCESS_TOKEN": FAKE_YX,
+                },
+                clear=True,
+            ):
+                reset_module_state(self.mod)
+                with (
+                    mock.patch.object(sys, "argv", ["requirement_quality_audit.py", "--dry-run"]),
+                    mock.patch.object(self.mod, "CACHE_DIR", cache_dir),
+                    mock.patch.object(self.mod, "pg_check", return_value=True),
+                    mock.patch.object(self.mod, "create_audit_run", return_value=999),
+                    mock.patch.object(self.mod, "make_mcp_client", return_value=FakeMcp()),
+                    mock.patch.object(self.mod, "fetch_all_origins", return_value=items),
+                    mock.patch.object(self.mod, "get_full_work_item", side_effect=fake_get_full),
+                    mock.patch.object(self.mod, "get_attachment_count", return_value=1),
+                    mock.patch.object(self.mod, "save_audit_item", side_effect=fake_save_item),
+                    mock.patch.object(self.mod, "get_analysis_from_pg", side_effect=fake_get_analysis),
+                    mock.patch.object(
+                        self.mod,
+                        "analyze_with_dfhis_agent",
+                        return_value={
+                            "module": "住院医生站",
+                            "business_risks": "需核对校验顺序",
+                            "improvement": "明确提示文案",
+                            "business_score": 4,
+                        },
+                    ) as mock_ai,
+                    mock.patch.object(self.mod, "save_audit_analysis", side_effect=fake_save_analysis),
+                    mock.patch.object(self.mod, "update_audit_run", side_effect=fake_update_run),
+                    mock.patch.object(self.mod.time, "sleep", return_value=None),
+                    contextlib.redirect_stdout(out_buf),
+                ):
+                    self.mod.main()
+
+            stdout = out_buf.getvalue()
+            # Item 1 skipped (not scored, not saved to PG)
+            self.assertEqual(saved_items, ["ORIGIN-99002", "ORIGIN-99003"])
+            # Item 2 degraded from PG read exception to AI analysis; Item 3 reused PG analysis
+            self.assertEqual(mock_ai.call_count, 1)
+            self.assertEqual(saved_analyses, ["ORIGIN-99002"])
+            # Batch finished cleanly and generated report
+            self.assertEqual(len(updated_runs), 1)
+            self.assertEqual(updated_runs[0][1], 2)  # total_count == 2 (w1 skipped)
+            self.assertIn("[SKIP] 获取详情失败", stdout)
+            self.assertIn("[PG WARN] ORIGIN-99002 读取历史AI分析异常", stdout)
+            self.assertIn("完成！详细报告见", stdout)
+            self.assertTrue((cache_dir / "audit_report.md").exists())
+            self.assertTrue((cache_dir / "audit_results.json").exists())
+
+    def test_main_outer_item_exception_and_all_pass_comment_mode(self) -> None:
+        good_html = json.dumps(
+            {
+                "htmlValue": (
+                    "<p>需求或问题描述</p>"
+                    "<p>在门诊医生站处方开立页面点击保存按钮时需要校验医保编码并在弹窗提示详细信息，"
+                    "避免收费时报错导致患者二次排队。</p>"
+                    "<p>目标</p>"
+                    "<p>保存前完成医保编码校验并提示具体缺失项。</p>"
+                    "<p>提出科室/角色</p>"
+                    "<p>门诊医生</p>"
+                    "<p>相关材料</p>"
+                    "<p>截图已附</p>"
+                )
+            },
+            ensure_ascii=False,
+        )
+        items = [
+            {
+                "id": "w-bad",
+                "serialNumber": "ORIGIN-99101",
+                "subject": "触发未知单条异常",
+                "creator": {"id": "u1", "name": "测试甲"},
+                "status": {"name": "新"},
+                "customFieldValues": [{"fieldName": "系统", "values": [{"displayValue": "门诊"}]}],
+            },
+            {
+                "id": "w-ok",
+                "serialNumber": "ORIGIN-99102",
+                "subject": "全达标场景发AI分析评论不崩",
+                "creator": {"id": "u2", "name": "测试乙"},
+                "status": {"name": "新"},
+                "customFieldValues": [{"fieldName": "系统", "values": [{"displayValue": "门诊"}]}],
+            },
+        ]
+
+        comment_calls: list[dict] = []
+
+        class FakeMcp:
+            def initialize(self):
+                pass
+
+            def call(self, name: str, arguments: dict):
+                if name == "create_work_item_comment":
+                    comment_calls.append(arguments)
+                    return {"ok": True}
+                raise AssertionError(f"Unexpected MCP call: {name}")
+
+        real_score = self.mod.score_requirement
+
+        def flaky_score(item, sections, att_count):
+            if item.get("serialNumber") == "ORIGIN-99101":
+                raise RuntimeError("unexpected scoring failure")
+            return real_score(item, sections, att_count)
+
+        with tempfile.TemporaryDirectory() as td:
+            cache_dir = pathlib.Path(td)
+            out_buf = io.StringIO()
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "REQ_AUDIT_PG_PASS": FAKE_PG,
+                    "REQ_AUDIT_HIS_MCP_TOKEN": FAKE_MCP,
+                    "YUNXIAO_ACCESS_TOKEN": FAKE_YX,
+                },
+                clear=True,
+            ):
+                reset_module_state(self.mod)
+                with (
+                    mock.patch.object(sys, "argv", ["requirement_quality_audit.py", "--comment"]),
+                    mock.patch.object(self.mod, "CACHE_DIR", cache_dir),
+                    mock.patch.object(self.mod, "pg_check", return_value=True),
+                    mock.patch.object(self.mod, "create_audit_run", return_value=1000),
+                    mock.patch.object(self.mod, "make_mcp_client", return_value=FakeMcp()),
+                    mock.patch.object(self.mod, "fetch_all_origins", return_value=items),
+                    mock.patch.object(
+                        self.mod,
+                        "get_full_work_item",
+                        side_effect=lambda c, wid: {"id": wid, "description": good_html},
+                    ),
+                    mock.patch.object(self.mod, "get_attachment_count", return_value=1),
+                    mock.patch.object(self.mod, "score_requirement", side_effect=flaky_score),
+                    mock.patch.object(self.mod, "save_audit_item", return_value=1),
+                    mock.patch.object(
+                        self.mod,
+                        "get_analysis_from_pg",
+                        return_value={
+                            "module": "门诊医生站",
+                            "business_risks": "低",
+                            "improvement": "无",
+                            "business_score": 4,
+                        },
+                    ),
+                    mock.patch.object(self.mod, "was_notified", return_value=False),
+                    mock.patch.object(self.mod, "record_notification", return_value=None),
+                    mock.patch.object(self.mod, "update_audit_run", return_value=None),
+                    mock.patch.object(self.mod.time, "sleep", return_value=None),
+                    contextlib.redirect_stdout(out_buf),
+                ):
+                    self.mod.main()
+
+            stdout = out_buf.getvalue()
+            self.assertIn("[ITEM ERROR]", stdout)
+            self.assertIn("ORIGIN-99101", stdout)
+            self.assertEqual(len(comment_calls), 1)
+            self.assertEqual(comment_calls[0]["workItemId"], "w-ok")
+            self.assertIn("【HIS业务分析（AI）】", comment_calls[0]["content"])
+            self.assertIn("完成！详细报告见", stdout)
+
+    def test_analyze_with_dfhis_agent_sends_unique_session_id_per_item(self) -> None:
+        captured_args: list[dict] = []
+
+        class FakeAgentClient:
+            def call(self, name: str, arguments: dict):
+                self.tool = name
+                captured_args.append(dict(arguments))
+                return {
+                    "result": (
+                        "涉及模块：病区护士站\n"
+                        "业务风险：低风险\n"
+                        "补充建议：补充字段口径\n"
+                        "业务评分：4"
+                    )
+                }
+
+        with mock.patch.dict(os.environ, {"REQ_AUDIT_HIS_MCP_TOKEN": FAKE_MCP}, clear=True):
+            reset_module_state(self.mod)
+            with mock.patch.object(self.mod, "get_his_agent_client", return_value=FakeAgentClient()):
+                r1 = self.mod.analyze_with_dfhis_agent("标题1", "描述1", "住院", serial_number="ORIGIN-11906")
+                r2 = self.mod.analyze_with_dfhis_agent("标题2", "描述2", "住院", serial_number="ORIGIN-11888")
+                r3 = self.mod.analyze_with_dfhis_agent("标题3", "描述3", "住院", serial_number="ORIGIN-11906")
+
+        self.assertIsNotNone(r1)
+        self.assertIsNotNone(r2)
+        self.assertIsNotNone(r3)
+        self.assertEqual(len(captured_args), 3)
+        sids = [a.get("session_id", "") for a in captured_args]
+        self.assertTrue(all(s.startswith("req-audit-") for s in sids))
+        self.assertIn("ORIGIN-11906", sids[0])
+        self.assertIn("ORIGIN-11888", sids[1])
+        self.assertEqual(len(set(sids)), 3)  # Even same SN across calls gets distinct session_id
+        for sid in sids:
+            self.assertNotIn(FAKE_MCP, sid)
+            self.assertNotIn(FAKE_PG, sid)
+
+    def test_error_json_detail_objects_are_skipped_without_scoring_or_commenting(self) -> None:
+        bad_payloads = {
+            "w-err1": {"error": "rate_limit_exceeded", "code": 429},
+            "w-err2": {"code": 500, "message": "internal server error"},
+            "w-err3": {"raw_text": "<html>502 Bad Gateway</html>"},
+            "w-err4": {},
+        }
+        items = [
+            {
+                "id": wid,
+                "serialNumber": f"ORIGIN-9920{idx}",
+                "subject": f"错误详情样本{idx}",
+                "creator": {"id": f"u{idx}", "name": "测试员"},
+                "status": {"name": "新"},
+                "customFieldValues": [{"fieldName": "系统", "values": [{"displayValue": "住院"}]}],
+            }
+            for idx, wid in enumerate(bad_payloads.keys(), 1)
+        ]
+
+        saved_items: list[str] = []
+        comment_calls: list[dict] = []
+
+        class FakeMcp:
+            def initialize(self):
+                pass
+
+            def call(self, name: str, arguments: dict):
+                if name == "create_work_item_comment":
+                    comment_calls.append(arguments)
+                return {}
+
+        with tempfile.TemporaryDirectory() as td:
+            cache_dir = pathlib.Path(td)
+            out_buf = io.StringIO()
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "REQ_AUDIT_PG_PASS": FAKE_PG,
+                    "REQ_AUDIT_HIS_MCP_TOKEN": FAKE_MCP,
+                    "YUNXIAO_ACCESS_TOKEN": FAKE_YX,
+                },
+                clear=True,
+            ):
+                reset_module_state(self.mod)
+                with (
+                    mock.patch.object(sys, "argv", ["requirement_quality_audit.py", "--comment", "--no-analysis"]),
+                    mock.patch.object(self.mod, "CACHE_DIR", cache_dir),
+                    mock.patch.object(self.mod, "pg_check", return_value=True),
+                    mock.patch.object(self.mod, "create_audit_run", return_value=1001),
+                    mock.patch.object(self.mod, "make_mcp_client", return_value=FakeMcp()),
+                    mock.patch.object(self.mod, "fetch_all_origins", return_value=items),
+                    mock.patch.object(
+                        self.mod,
+                        "get_full_work_item",
+                        side_effect=lambda c, wid: bad_payloads[wid],
+                    ),
+                    mock.patch.object(
+                        self.mod,
+                        "save_audit_item",
+                        side_effect=lambda run_id, res: saved_items.append(res["serialNumber"]) or 1,
+                    ),
+                    mock.patch.object(self.mod, "update_audit_run", return_value=None),
+                    mock.patch.object(self.mod.time, "sleep", return_value=None),
+                    contextlib.redirect_stdout(out_buf),
+                ):
+                    self.mod.main()
+
+            stdout = out_buf.getvalue()
+            self.assertEqual(saved_items, [])
+            self.assertEqual(comment_calls, [])
+            self.assertEqual(stdout.count("[SKIP] 获取详情失败"), 4)
+            self.assertIn("获取详情失败（已跳过评分与通知）：4 条", stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
