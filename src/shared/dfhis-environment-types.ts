@@ -22,6 +22,7 @@ export type DfHisEnvironmentPrerequisiteId =
   | 'his-mcp-tools'
   | 'his-remote-ops-mcp'
   | 'desktop-cua-mcp'
+  | 'his-plugin-dev-mcp'
   | DfHisMagicApiSkillPackPrerequisiteId
   | DfHisWorkflowPackPrerequisiteId
   | 'his-code-root'

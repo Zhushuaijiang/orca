@@ -39,8 +39,8 @@ import { useTranslate } from '@/i18n/use-translate'
 
 type LoadState = 'idle' | 'checking' | 'installing'
 type DfHisEnvironmentApi = typeof window.api.dfhisEnvironment
-// Why: 11 non-pack checks plus the universal root and one row per agent home.
-const DFHIS_PREREQUISITE_COUNT = 12 + Object.keys(AGENT_SKILL_HOME_DIRECTORIES).length
+// Why: 12 non-pack checks plus the universal root and one row per agent home.
+const DFHIS_PREREQUISITE_COUNT = 13 + Object.keys(AGENT_SKILL_HOME_DIRECTORIES).length
 
 function getDfHisEnvironmentApi(): DfHisEnvironmentApi {
   const api: DfHisEnvironmentApi | undefined = window.api.dfhisEnvironment

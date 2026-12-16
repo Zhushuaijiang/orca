@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
+import path from 'node:path'
 import type { BotToolServer } from '../../shared/bot-tools'
 import type {
   DfHisEnvironmentPrerequisiteId,
@@ -12,20 +13,30 @@ import { runDfHisCommand } from './cli-prerequisites'
 import {
   ensureBundledSkillMcpFilesPresent,
   fileExists,
+  findMissingBundledMcpFiles,
   getBundledMcpRegisterScriptPath,
   getBundledMcpScriptPath,
   type LegacyGeminiMirrorPolicy
 } from './dfhis-bundled-mcp-files'
+import {
+  checkNode18ManagedMcpPrerequisite,
+  ensureNode18ManagedMcp
+} from './dfhis-node-mcp-lifecycle'
+import type { NodeProbeOptions } from './node-runtime-discovery'
 
 const PYTHON_PROBE = 'import sys; assert sys.version_info >= (3, 7); print(sys.executable)'
 
 export { getBundledMcpScriptPath, type LegacyGeminiMirrorPolicy }
+
+export type DfHisBundledMcpRuntime = 'python' | 'node18'
 
 export type DfHisBundledMcpOptions = {
   homeDirectory?: string
   hostListFolder?: string
   bundledSkillPackDirectory?: string
   pythonCommandOverride?: string | null
+  nodeCommandOverride?: string | null
+  nodeProbeOptions?: NodeProbeOptions
 }
 
 export type DfHisBundledMcpSpec = {
@@ -33,6 +44,8 @@ export type DfHisBundledMcpSpec = {
   readonly skillName: string
   readonly serverScriptName: string
   readonly registerScriptName?: string
+  readonly requiredRelativeFiles?: readonly string[]
+  readonly runtime?: DfHisBundledMcpRuntime
   readonly prerequisiteId: DfHisEnvironmentPrerequisiteId
   readonly label: string
   readonly displayName: string
@@ -149,11 +162,23 @@ export function ensureBundledMcpInstalled(
     if (!(await ensureBundledSkillMcpFilesPresent(spec, home, options.bundledSkillPackDirectory))) {
       return [`${spec.displayName} installation failed: ${spec.serverScriptName} is missing.`]
     }
+    const scriptPath = getBundledMcpScriptPath(spec, home)
+    if (spec.runtime === 'node18') {
+      return ensureNode18ManagedMcp(
+        spec,
+        {
+          homeDirectory: home,
+          scriptPath,
+          nodeCommandOverride: options.nodeCommandOverride,
+          nodeProbeOptions: options.nodeProbeOptions
+        },
+        (desired) => upsertOrcaHostMcpEntry(folder, spec.mcpName, desired)
+      )
+    }
     const pythonCommand = await resolvePythonExecutable(options.pythonCommandOverride)
     if (!pythonCommand) {
       return [`${spec.displayName} requires Python 3, which is not installed yet.`]
     }
-    const scriptPath = getBundledMcpScriptPath(spec, home)
     const desired: BotToolServer = {
       name: spec.mcpName,
       command: pythonCommand,
@@ -197,15 +222,41 @@ export async function checkBundledMcpPrerequisite(
   const home = options.homeDirectory ?? homedir()
   const folder = options.hostListFolder ?? mcpHostListFolder()
   const scriptPath = getBundledMcpScriptPath(spec, home)
-  if (!(await fileExists(scriptPath))) {
+  const missingFiles = await findMissingBundledMcpFiles(spec, home)
+  if (missingFiles.length > 0) {
+    const entryMissing = missingFiles.includes(path.join('scripts', spec.serverScriptName))
     return {
       id: spec.prerequisiteId,
       label: spec.label,
       status: 'missing',
-      summary: `${spec.serverScriptName} is not installed yet`,
-      detail: scriptPath,
+      summary: entryMissing
+        ? `${spec.serverScriptName} is not installed yet`
+        : `Required ${spec.skillName} files are missing (${missingFiles.length})`,
+      detail: entryMissing ? scriptPath : missingFiles.join(', '),
       fixable: true
     }
+  }
+  let hostEntry: HostEntry | undefined
+  try {
+    const { entries } = await readHostEntries(folder)
+    hostEntry = entries.find((entry) => entry.server.name === spec.mcpName)
+  } catch (error: unknown) {
+    return {
+      id: spec.prerequisiteId,
+      label: spec.label,
+      status: 'invalid',
+      summary: 'Orca MCP host list is unreadable or invalid',
+      detail: error instanceof Error ? error.message : String(error),
+      fixable: false
+    }
+  }
+  if (spec.runtime === 'node18') {
+    return checkNode18ManagedMcpPrerequisite(spec, hostEntry, {
+      homeDirectory: home,
+      scriptPath,
+      nodeCommandOverride: options.nodeCommandOverride,
+      nodeProbeOptions: options.nodeProbeOptions
+    })
   }
   const pythonCommand = await resolvePythonExecutable(options.pythonCommandOverride)
   if (!pythonCommand) {
@@ -217,8 +268,6 @@ export async function checkBundledMcpPrerequisite(
       fixable: true
     }
   }
-  const { entries } = await readHostEntries(folder)
-  const hostEntry = entries.find((entry) => entry.server.name === spec.mcpName)
   if (!hostEntry || 'url' in hostEntry.server) {
     return {
       id: spec.prerequisiteId,

@@ -44,13 +44,9 @@ import {
   checkYunxiaoMcpToolsPrerequisite
 } from '../../../dfhis-environment/mcp-tool-prerequisites'
 import {
-  checkHisRemoteOpsMcpPrerequisite,
-  ensureHisRemoteOpsMcpInstalled
-} from '../../../dfhis-environment/his-remote-ops-mcp'
-import {
-  checkDesktopCuaMcpPrerequisite,
-  ensureDesktopCuaMcpInstalled
-} from '../../../dfhis-environment/desktop-cua-mcp'
+  checkAllDfHisManagedMcpPrerequisites,
+  ensureAllDfHisManagedMcpsInstalled
+} from '../../../dfhis-environment/dfhis-managed-mcps'
 import {
   checkKimiCliPrerequisite,
   checkRelayExecModelPrerequisite,
@@ -147,8 +143,7 @@ async function checkGitLabPrerequisite(): Promise<DfHisEnvironmentPrerequisiteRe
 
 async function checkDfHisEnvironment() {
   await ensureDfHisWorkflowPackInstalled()
-  await ensureHisRemoteOpsMcpInstalled()
-  await ensureDesktopCuaMcpInstalled()
+  await ensureAllDfHisManagedMcpsInstalled()
   const config = await readDfHisEnvironmentConfig()
   const [
     git,
@@ -158,8 +153,7 @@ async function checkDfHisEnvironment() {
     hisMcp,
     yunxiaoMcpTools,
     hisMcpTools,
-    hisRemoteOpsMcp,
-    desktopCuaMcp,
+    managedMcps,
     dfhisWorkflowPack,
     hisCodeRoot,
     hisWorkflowCatalog,
@@ -175,8 +169,7 @@ async function checkDfHisEnvironment() {
     checkHisMcpPrerequisite(),
     checkYunxiaoMcpToolsPrerequisite(),
     checkHisMcpToolsPrerequisite(),
-    checkHisRemoteOpsMcpPrerequisite(),
-    checkDesktopCuaMcpPrerequisite(),
+    checkAllDfHisManagedMcpPrerequisites(),
     checkDfHisWorkflowPackPrerequisites(),
     checkHisCodeRootPrerequisite(),
     checkHisWorkflowCatalogPrerequisite(),
@@ -195,8 +188,7 @@ async function checkDfHisEnvironment() {
       hisMcp,
       yunxiaoMcpTools,
       hisMcpTools,
-      hisRemoteOpsMcp,
-      desktopCuaMcp,
+      ...managedMcps,
       ...dfhisWorkflowPack,
       ...(magicApiSkillPack ? [magicApiSkillPack] : []),
       hisCodeRoot,
@@ -239,8 +231,7 @@ async function installDfHisEnvironment(
     ...(await ensureDfHisCliPrerequisitesInstalled()),
     await installGitLabAccess(config),
     ...(await pullAndEnsureDfHisWorkflowPack(config.dfhisSkillPackUrl)),
-    ...(await ensureHisRemoteOpsMcpInstalled()),
-    ...(await ensureDesktopCuaMcpInstalled()),
+    ...(await ensureAllDfHisManagedMcpsInstalled()),
     ...(await deployDfHisWorkspaceSkillConfigs(config)),
     ...(await pullAndEnsureMagicApiSkillPack(config.magicApiSkillPackUrl)),
     await describeYgtCompanyEnvironmentStatus(),

@@ -21,7 +21,13 @@ export function upsertProjectTrustContent(
   trustLevel: CodexProjectTrustLevel,
   options?: { alreadyCanonical?: boolean }
 ): string {
-  const existing = repairOrcaDuplicateTrustTables(stripLeadingBom(existingContent))
+  const stripped = stripLeadingBom(existingContent)
+  const existing = repairOrcaDuplicateTrustTables(stripped)
+  // Fail-Closed only after legacy duplicate repair so recoverable configs still self-heal;
+  // return stripped so callers compare updated === existing and never write partial corrupt bytes.
+  if (existing.trim().length > 0 && !isLoadableToml(existing)) {
+    return stripped
+  }
   const trustedProjectPath = options?.alreadyCanonical
     ? projectPath
     : canonicalizeLocalProjectPath(projectPath)
@@ -32,20 +38,22 @@ export function upsertProjectTrustContent(
     const appended = appendProjectTrustBlock(existing, trustedProjectPath, trustLine, eol)
     // Why: pre-0.24 Codex wrote inline project entries; a table beside an inline or dotted entry
     // breaks the file and Codex loads nothing. Codex reads that entry, or prompts, on its own.
-    return isLoadableToml(appended) || !isLoadableToml(existing) ? appended : existing
+    return isLoadableToml(appended) ? appended : existing
   }
   const nextHeaderOffset = findNextTomlTableHeader(existing.slice(headerLineEnd))
   const blockEnd = nextHeaderOffset === -1 ? existing.length : headerLineEnd + nextHeaderOffset
   // Replace even quoted or invalid trust_level assignments to avoid duplicate keys.
   const existingEntry = findProjectTrustLevelEntries(existing.slice(headerLineEnd, blockEnd))[0]
-  if (existingEntry) {
-    return (
-      existing.slice(0, headerLineEnd + existingEntry.start) +
-      trustLine +
-      existing.slice(headerLineEnd + existingEntry.end)
-    )
-  }
-  return `${existing.slice(0, headerLineEnd)}${eol}${trustLine}${existing.slice(headerLineEnd)}`
+  const next = existingEntry
+    ? `${existing.slice(0, headerLineEnd + existingEntry.start)}${trustLine}${ensureTrailingEol(existing.slice(headerLineEnd + existingEntry.end), eol)}`
+    : `${existing.slice(0, headerLineEnd)}${eol}${trustLine}${ensureTrailingEol(existing.slice(headerLineEnd), eol)}`
+  return isLoadableToml(next) ? next : existing
+}
+
+function ensureTrailingEol(suffix: string, eol: string): string {
+  return suffix.length === 0 || (!suffix.startsWith('\n') && !suffix.startsWith('\r'))
+    ? `${eol}${suffix}`
+    : suffix
 }
 
 /** Whether any `[projects."<path>"]` table for the path already exists, in any spelling. */

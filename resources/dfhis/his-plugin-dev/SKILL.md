@@ -45,3 +45,4 @@ description: 东昉医疗 HIS 锚点插件（前端 JS）与 9059 MagicAPI（jd-
 - 44 项 `DfApp.plugin` 实码契约与降级写法：[references/dfapp-plugin-44-contract.md](references/dfapp-plugin-44-contract.md)
 - 9059 MagicAPI 协议、假成功防坑与离线包边界：[references/magicapi-9059-protocol.md](references/magicapi-9059-protocol.md)
 - 全脱敏高频锚点入参夹具：[references/anchor-fixtures.json](references/anchor-fixtures.json)
+- 未安装本 MCP 时的存量前端脚手架（已并入本技能，仅作向后兼容入口）：[`his-frontend-plugin`](../his-frontend-plugin/SKILL.md) — 5 种原型选型表、`create_plugin.mjs` 脚手架与 `simulate.mjs` 本地模拟器、平台在线编辑器格式（DfApp.plugin 解构 + conFig + 顶层 performAction）与注册清单、failOpen 等硬性规则。

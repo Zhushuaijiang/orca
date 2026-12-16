@@ -20,6 +20,7 @@ export type DfHisBundledMcpSkillRef = {
   readonly skillName: string
   readonly serverScriptName: string
   readonly registerScriptName?: string
+  readonly requiredRelativeFiles?: readonly string[]
   readonly legacyGeminiMirror: LegacyGeminiMirrorPolicy
 }
 
@@ -157,6 +158,32 @@ async function reconcileLegacyGeminiMirror(
   }
 }
 
+function getRequiredSkillRelativeFiles(spec: DfHisBundledMcpSkillRef): string[] {
+  const entryRel = path.join('scripts', spec.serverScriptName)
+  const extra = (spec.requiredRelativeFiles ?? []).map((rel) => rel.split('/').join(path.sep))
+  return [...new Set([entryRel, ...extra])]
+}
+
+async function findMissingFilesInSkillDir(
+  spec: DfHisBundledMcpSkillRef,
+  skillDir: string
+): Promise<string[]> {
+  const missing: string[] = []
+  for (const rel of getRequiredSkillRelativeFiles(spec)) {
+    if (!(await fileExists(path.join(skillDir, rel)))) {
+      missing.push(rel)
+    }
+  }
+  return missing
+}
+
+export async function findMissingBundledMcpFiles(
+  spec: DfHisBundledMcpSkillRef,
+  homeDirectory = homedir()
+): Promise<string[]> {
+  return findMissingFilesInSkillDir(spec, getUniversalSkillDir(spec.skillName, homeDirectory))
+}
+
 export async function ensureBundledSkillMcpFilesPresent(
   spec: DfHisBundledMcpSkillRef,
   homeDirectory: string,
@@ -165,15 +192,15 @@ export async function ensureBundledSkillMcpFilesPresent(
   const universalSkillsRoot = getUniversalSkillsRoot(homeDirectory)
   const targetSkillDir = getUniversalSkillDir(spec.skillName, homeDirectory)
   const scriptPath = getBundledMcpScriptPath(spec, homeDirectory)
-  if (!(await fileExists(scriptPath))) {
+  if ((await findMissingFilesInSkillDir(spec, targetSkillDir)).length > 0) {
     const fallbackRoot = bundledPackDir ?? getBundledSkillPackPath(DFHIS_BUNDLED_SKILL_PACK)
     const bundledSkillDir = path.join(fallbackRoot, spec.skillName)
-    if (await fileExists(path.join(bundledSkillDir, 'scripts', spec.serverScriptName))) {
+    if ((await findMissingFilesInSkillDir(spec, bundledSkillDir)).length === 0) {
       await copyCleanSkillDirectory(bundledSkillDir, targetSkillDir)
       await refreshPackManifestAfterSelfHeal(universalSkillsRoot, spec.skillName, targetSkillDir)
     }
   }
-  if (!(await fileExists(scriptPath))) {
+  if ((await findMissingFilesInSkillDir(spec, targetSkillDir)).length > 0) {
     return false
   }
   await reconcileLegacyGeminiMirror(spec, homeDirectory, targetSkillDir, scriptPath)
