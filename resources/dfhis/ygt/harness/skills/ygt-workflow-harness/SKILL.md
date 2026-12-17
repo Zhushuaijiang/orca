@@ -1,6 +1,6 @@
 ---
 name: ygt-workflow-harness
-description: Use when handling YGT platform requirements, bugs, repository sync, layout issues, visual/E2E verification, deployment requests, Jenkins rollout checks, or multi-project agent work in df-ygt-main and related df-ygt business repos.
+description: YGT workflow harness 的底层命令与维护参考，供需要直接执行 intake/impact/verify/review/release/resume/claim 或维护 harness 时使用。普通 YGT/医共体平台需求、缺陷、同步、UI/E2E 与发布任务先加载顶层 `ygt` 技能；本文件保留标准流程、多代理任务清单和中断恢复细节，不与 `ygt` 重复作为默认入口。
 ---
 
 # YGT Workflow Harness

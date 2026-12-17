@@ -44,11 +44,37 @@ description: 排查或修复 DFHIS 医技划价（df-web-yijigl）滚动条滚�
 
 **测试与证据边界**：
 - 单测 `tests/unit/detachActionScrollUpdateDimensions.test.js`（已接入 `package.json` `test:unit`）：验证仅解除 `updateDimensions` 不误删其他监听、缺参安全返回 `false`、模拟 `df-dx-table` 异步 `contentReady`+`setTimeout` 绑定后的解绑时序、`dispose` 清理，以及住院/门诊两份模板同时保留纵向虚拟滚动 + `column-rendering-mode="standard"` + 接入解绑与销毁清理。
-- 证据等级：源码（`detachActionScrollUpdateDimensions.js`、两份 `.vue`、`detachActionScrollUpdateDimensions.test.js`、`package.json`、`trace_scroll_writes.js`）与 `hotfix-DFHIS-32925` reflog `2209a542` 已直接核读；单测通过（Node v18.20.8）、生产构建与 199 路由拦截加载 21 个 `/apps/37/` 本地产物实测（门诊/住院 `nonZeroCount=0`、`scrollHandlers=0`、`udCalls=0`、`fixedActionVisible=true`）引自 `DFHIS-32925/{CONTINUITY,yunxiao_reopen_comment}.md`，待发版 199/测试环境后由开发测试线上复测。
+- 证据等级：源码（`detachActionScrollUpdateDimensions.js`、两份 `.vue`、`detachActionScrollUpdateDimensions.test.js`、`package.json`、`trace_scroll_writes.js`）与 `hotfix-DFHIS-32925` reflog `2209a542` 已直接核读；单测通过（Node 18 LTS）、生产构建与 199 路由拦截加载 21 个 `/apps/37/` 本地产物实测（门诊/住院 `nonZeroCount=0`、`scrollHandlers=0`、`udCalls=0`、`fixedActionVisible=true`）引自 `DFHIS-32925/{CONTINUITY,yunxiao_reopen_comment}.md`，待发版 199/测试环境后由开发测试线上复测。
+
+## 固定列下主从表明细不随横向滚动（DFHIS-33496，新疆佳音医院，2026-12-09 已交付开发测试；首版经独立复审补 4 项加固）
+
+事实来自该单 `delivery-comment.md` 与 `review-supplement-comment.md`（会话自述，评审没有读工位源码，也没有复跑）。
+
+**场景**：门诊医技划价「执行项目」表（`#yijiHjMzTable`）同时开了右侧固定列「操作」（`fixed: true`）和展开药品明细的模板（`DxMasterDetail`，`#laiYuanYzMingXi`）。横向拖动滚动条时费用行左右移动，下面展开的药品文字原地不动。
+
+**根因**：DevExtreme 22.1.9 在固定列模式下，把明细行内容只渲染在固定覆层 `.dx-datagrid-content-fixed` 里，这个覆层只同步纵向 `scrollTop`，不参与横向滚动；可滚动表里对应的位置只留占位。
+
+**修法**（分支 `feature-DFHIS-33496`，首版提交 `f0e36bf2`、复审加固提交 `ad715508`，只改 `df-web-yijigl` 三个文件）：
+- 新增 `src/pages/yiJiHuaJia/utils/syncMasterDetailHorizontalScroll.js`：在 `gridInitialized` 里随 `contentReady` 重绑，给 `.dx-datagrid-rowsview .dx-scrollable-container` 挂原生 `{ passive: true }` 的 `scroll` 监听，把 `scrollLeft` 写成 `.dx-datagrid-content-fixed` 上的 CSS 变量 `--yiji-detail-scroll-x`。只在值或容器变化时写；没有固定列时不写（否则二次位移）；纯纵向滚动不写；`beforeDestroy` 与表格重绘时解绑并复位。
+- 明细模板外面包一层裁剪容器和一条轨道，轨道用 `transform: translate3d(var(--yiji-detail-scroll-x, 0px), 0, 0)` 跟随；条目加 `position: relative`，内容 `white-space: nowrap; flex-shrink: 0`。纵向虚拟滚动新渲染出来的明细行靠 CSS 变量即时继承当前偏移。
+- 不向 DevExtreme 的 `dxScrollable` 注册 `updateDimensions`，也不回写 `scrollLeft`，保留上文 DFHIS-32925 的防回弹修复和右侧固定「操作」列。
+
+**错误做法**：给固定覆层里的明细去注册滚动回调或回写 `scrollLeft`，会重新引入 DFHIS-32925 的回弹。
+
+**首版漏掉、复审补上的 4 项（提交 `ad715508`，先红后绿）**：
+1. **固定列穿模**：明细轨道跟随横向滚动后，药品文字会滑进左侧固定复选框列和右侧固定「操作」列下面。首版只断言了「位移 0px 误差」，没看固定列边界。加固：动态测量中间可滚动占位区（`.dx-pointer-events-none`）与首个可见明细单元格（跳过 `.no-lai-yuan-yz` 隐藏行）的边界，把左右裁剪量写成 `.dx-datagrid-content-fixed` 上的 CSS 变量 `--yiji-detail-clip-left` / `--yiji-detail-clip-right`；视口 `.lai-yuan-yz-ming-xi-viewport` 加左右内边距裁剪，轨道 `.lai-yuan-yz-ming-xi-scroll-track` 用负 `margin-left` 抵消偏移。Less 里写 `calc(0px - var(...))` 要用 `~'calc(...)'` 逃逸，构建后核对 CSS 里原样保留。199 实测裁剪视口为 `[360, 1229]`。
+2. **DevExtreme 刷新会清空内联样式**：外部重置 `.dx-datagrid-content-fixed` 的 `style.cssText` 后偏移变量丢失。加固：`contentReady` 与尺寸变化触发同步时核对 DOM 实际值，被清空立即补回；原生 `scroll` 回调仍保持纯纵向滚动零写入。
+3. **尺寸变化与卸载**：折叠左侧病人列表后可滚动宽度变了（`maxScroll 1285 → 985`），首版不会重算。加固：补 `ResizeObserver`（`window.resize` 兜底）；`gridInstance.on('disposing', cleanup)` 在 `changeShowTable()` 卸载时幂等释放全部监听与观察器；`gridInitialized` 补 `e.element` 兜底。
+4. **边界实测清单**（199 本地构建产物 10 类全过，接手同类改动照此跑）：横向 `0/200/400/450/1285/0`、首行为隐藏行、清空样式后 `repaint()` 自愈、门诊与住院页签互切、折叠左栏、`changeShowTable()` 重建、125% 高 DPI、DFHIS-32925 的 60 步防回弹。
+
+**兄弟入口**：住院划价 `zyHuaJiaMingXi4ZhiXingXm.vue` 没有 `DxMasterDetail`，历史病历 `jianChaZl.vue` 没有固定列，都没有这个问题；治疗系统共用同一组件，一起受益。三条发布线对应代码同源，15.3 和 SP20 只多一个 `:title`。
+
+**证据边界**：单测、`eslint`、构建通过；全量 `yarn test:unit` 有一个基线既有失败 `menZhenJiZhangRenColumnConfig.test.cjs`（`this.ensureBuFeiColumn is not a function`），与本次改动无关。运行态在 199 用路由拦截换成本地构建产物实测，`scrollLeft` 六个点位上明细与费用行位移 0px 误差，纵向虚拟滚动加横向组合、60 步连续拖动（`scrollHandlers=0`、`updateDimensionsCalls=0`、`nonZeroJsWrites=0`）都通过。199 测试账号没有配置医技执行科室，页面数据是注入的脱敏示例；线上产物验收待发版后做。
 
 ## 接手状态与待决策
 
-- DFHIS-32925 2026-11-27 再次打开（横向滚动抽抽）：已推送 `df-web-yijigl` `hotfix-DFHIS-32925`（`2209a542`）并流转「开发测试」待发版复测。2026-10-27 首轮遗留的病人列表 `pageSize: 999` 真实分页、popover 单例化等深层性能议题仍待按需决策（见 `/Users/jianzhu/workspace/yunxiao/DFHIS-32925/`）。
+- DFHIS-33496（2026-12-09，明细不随横向滚动）：已推送 `df-web-yijigl` `feature-DFHIS-33496`（`f0e36bf2` 加复审加固 `ad715508`）并流转「开发测试」，只切自 `RC_2.16.1_250514`，未合 15.3／SP20，线上产物待发版后验收；固定列边界处的裁剪效果只见自述截图，未在真实门户复核。
+- DFHIS-32925 2026-11-27 再次打开（横向滚动抽抽）：已推送 `df-web-yijigl` `hotfix-DFHIS-32925`（`2209a542`）并流转「开发测试」待发版复测。2026-10-27 首轮遗留的病人列表 `pageSize: 999` 真实分页、popover 单例化等深层性能议题仍待按需决策（见 `<yunxiao-workspace>/DFHIS-32925/`）。
 - 修复约束：默认只改业务仓 df-web-yijigl；df-bui/df-web-main 组件库变更（如 `df-dx-table` `action` 列滚动重算改造或 `DfTippy` 懒实例化）需单列发布计划，非首选。不改变划价/执行业务语义与患者组身份保真口径。
 
 ## 关联技能

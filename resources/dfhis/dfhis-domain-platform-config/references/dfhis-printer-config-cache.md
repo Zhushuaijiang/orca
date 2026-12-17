@@ -81,7 +81,7 @@ LocalDanJuXxStore。以下口径来自 DFHIS-32800 定稿实施 brief 与通过�
 打印机与缓存冲突、个性化命中/未命中、用户确认仅保存一次、取消/失败复位、遗留
 isLoacl 不落库、空列表/无壳、开启校验等分支；只测合并 helper 不足以证明两个入口接线正确。
 首轮 `test/printerCachePriority.test.js` 13/13 通过；后续独立测试补全 PDF 入口，发现下述
-重试缺陷，修复后 17/17、`test/nativeHost.test.js` 1/1 均通过（Node v18.20.8，exit code 0）。
+重试缺陷，修复后 17/17、`test/nativeHost.test.js` 1/1 均通过（Node 18 LTS，exit code 0）。
 这类 vm/mock 证据不替代 Windows 壳和真实打印机验收。
 
 ## PDF 取消必须穿透上层重试，完整入口测试不可省略

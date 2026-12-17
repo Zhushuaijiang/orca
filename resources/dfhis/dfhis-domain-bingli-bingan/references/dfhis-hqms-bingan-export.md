@@ -1,6 +1,6 @@
 ---
 name: dfhis-hqms-bingan-export
-description: DFHIS 病案 HQMS 导出链路（df-web-bingangl /hqms 页面、exportByDoms 分页下载、chunk 5000 分片写文件、客户端 ExcelHelper 追加、浏览器兜底 normalExport）与病案上传“导出基层”buildSql 别名缺陷。用于 HQMS 导出条数限制/最多导出5000条/导出性能、导出Excel·DRGS·病案首页·中医医嘱·住院医嘱·住院收费明细、导出不能显示条数、导出文件过大拆分、hqms自定义导出文件名称、HQMS_导出默认屏蔽字段，以及导出基层报错/missing FROM-clause entry for table a/buildSql/v_wt_hbs_xz/yuanQuIdList 相关需求或排障。触发词：hqms 导出、病案导出 5000、导出条数、exportByDoms、chunk 5000、导出慢、导出丢数据、df-web-bingangl hqms、导出基层、导出失败请重试。
+description: DFHIS 病案 HQMS 导出链路（df-web-bingangl /hqms 页面、exportByDoms 分页下载、chunk 5000 分片写文件、客户端 ExcelHelper 追加、浏览器兜底 normalExport）与病案上传“导出基层”buildSql 别名缺陷。用于 HQMS 导出条数限制/最多导出5000条/导出性能、导出Excel·DRGS·病案首页·中医医嘱·住院医嘱·住院收费明细、导出不能显示条数、导出文件过大拆分、hqms自定义导出文件名称、HQMS_导出默认屏蔽字段，以及导出基层报错/missing FROM-clause entry for table a/buildSql/v_wt_hbs_xz/yuanQuIdList 相关需求或排障。触发词：hqms 导出、病案导出 5000、导出条数、exportByDoms、chunk 5000、导出慢、导出丢数据、df-web-bingangl hqms、导出基层、导出失败请重试。也用于病案上传／卫统上报页（/bing-an-shang-chuan）的「导出附页」（四川卫统 N043 医院管理附页、v_wt_fjxx_sc 视图升级）、导出按钮默认隐藏需授权、病案上传_导出默认屏蔽字段参数读链与大小写过滤、屏蔽列（binganbrxh 等定位字段）混进导出文件、选 DBF 导出报 ReferenceError。补触发词：导出附页、卫统上报、N043、v_wt_fjxx_sc、病案上传_导出默认屏蔽字段、dbf 导出报错、屏蔽字段没过滤、DFHIS-33545。
 ---
 
 # 病案 HQMS 导出链路
@@ -38,6 +38,21 @@ API 定义在 `src/apis/api.js:210-270`；同名 `getHqmsDataZy` 还有 `apis/gy
 - **正确做法**：只对**不含空格的裸表名**补别名 ` a`，与 `buildSqlV2` 同口径；已含别名/JOIN 的表达式原样保留。回归至少覆盖“配置列裸表修复 + 未配置列不变 + 已带别名不变 + JOIN 不变”。
 - **导出范围**：前端 `getJicengData` 曾不传 `yuanQuIdList`，即使 SQL 不再报错也会把导出范围与列表院区筛选弄分叉；导出必须传与列表一致的院区参数。异常提示应透出服务端真实错误，不能把 SQL、权限、视图缺失全吞成同一句话。
 - **环境交付边界**：`v_wt_hbs_xz` 不由代码仓自动建视图。DFHIS-29623 的历史 DDL 把机构代码、院区 ID 按原客户硬编码，新卫生院必须换成本机构值后由实施/运维现场执行并核对数据范围；只合并后端别名修复不能证明“导出基层”已可用。152 缺 `ba_ziduanpz` / `v_wt_hbs*` 时只能做 SQL 差分和逻辑回归，不得写成现场 E2E 已通过。
+
+## 病案上传（卫统上报）「导出附页」、屏蔽字段参数与 DBF 导出（DFHIS-33545）
+
+来源：DFHIS-33545（2026-12-12，涪城区妇幼保健院，四川卫生统计直报 N043 医院管理附页）。后端 `df-mic-bingan` `feature-DFHIS-33545` `ad7291a95`、前端 `df-web-bingangl` `feature-DFHIS-33545` `cceb646b7`（基线均为 `RC_2.16.1_250514`），已转开发测试并单条 `cherry-pick -x` 合入 `RC_2.16.1_250514` 推送回读（后端 `5e8bebcf` / 前端 `f164162`，目标线复跑后端 297/297 + `bootJar`、前端 16/16 + ESLint 0 错 + `build`/`build:new` 双构建，16.1 独立终审 PASS，云效评论 `25001512`，钉钉通知 `errcode=0`）。**证据边界**：已完成 16.1 目标线构建＋单测、152 门户本地 `dist` E2E（`ok:true`）与 152 只读库合成行核验；**16.1 之外的旧发布线未合，视图 SQL 未在现场/测试库执行，Windows 客户端壳导出未实测**（macOS 本机只走浏览器兜底）。
+
+- **页面即「卫统上报」**：病案上传页 `bing-an-shang-chuan/index.vue` 的菜单名是「卫统上报」（`gy_caidan.yingyongid='200101'` 医院综合查询系统、`xitongid='20'`）。四个导出按钮里只有「导出」是公开按钮，「导出DRGS」「导出基层」「导出附页」都是 `<df-permit-button :default-permit="false">`，授权后才显示——遇到「按钮不见了」先查权限管理，不要先怀疑代码回归。
+- **给这页新增一类导出的套路**（导出附页＝照「导出基层」再走一遍）：`src/apis/gy-bingan/tongJi.js` 加接口 → 纯函数模块 `src/pages/bing-an-shang-chuan/exportData.js`（屏蔽字段解析、表头与行过滤、文件名映射，`node --test` 直测）→ `handleExport(type)` 加分支 → 后端 `TongJiController` → `BingAnJyJlServiceImpl` → `HqmsDslRepositoryImpl` 加方法。零 `df-his-api`、零 BFF／聚合层改动。
+- **后端口径**：Service 用 `resolveYuanQuIdList` 与请求 `yuanQuIdList` 求交，交集为空返回空分页（fail-closed，不泄漏其他院区）。Repository 先 `HqmsPatientQuery.page` 取本页已审核出院病案的 `bingAnBrXh`（`LinkedHashSet` 保序），再按 `buildSql` 查视图，用 `LinkedHashMap` 保视图列序并把键转小写返回；`ba_ziduanpz` 配了列按配置查，没配就 `SELECT *`。`buildSql`／`buildSqlV2` 对空配置列要做空安全。
+- **屏蔽字段参数读链**（同页病案／DRGS／基层／附页四类导出共用，易错）：参数名是 `【病案上传_导出默认屏蔽字段】`，与 HQMS 页的 `HQMS_导出默认屏蔽字段` 不是同一个；`CanShuServiceImpl` 按 `200101 → 20 → 00 → defaultValue` 逐级回退命中，页面传应用号 `200101`，库里配在系统号 `20` 上也能读到；值用 `|` 分隔。
+  - **错误做法**（16.1 基线原有缺陷，本单一并修掉）：`defaultValue: '1'`（应是 `bingrenzyid|binganbrxh`）；读参键名拼错；表头过滤区分大小写、删行内键不区分（两套口径，留空白列）；导出前不等参数就绪。
+  - **正确做法**：解析兼容数组／对象、全角 `｜` 与半角 `|`、去空白、统一小写比较；表头列和行键同步过滤且不改原对象；`canShuInit` 做并发去重并在 `appInfo` 为空时保护。参数值必须含 `binganbrxh`，否则程序分页定位列会混进上报文件被直报平台拒收。
+- **DBF 导出 `ReferenceError`**（16.1 基线现网缺陷）：`xlsx()` 里的文件名映射 `exportTypeMap` 声明在 `csv` 分支块内，选 `dbf` 时取不到就抛错。其他发布线未合入本修复前同样会报；排查「选 DBF 导出报错、CSV 正常」先看这个变量的作用域。
+- **视图升级 SQL**（`df_bingangl.v_wt_fjxx_sc`，N043 的 89 个标准列）：紧邻成对 `DROP VIEW IF EXISTS` + `CREATE VIEW`、对象全带 `schema.` 前缀、末尾追加定位列 `a.binganbrxh`（导出时由屏蔽字段滤掉）。发布包 `16.1__01__df_bingangl.sql`；交付前过 `check_data_change.py --file --release-file`、`--work-item` 与 `view_dev_lint_sql`，并在本地 PG 容器模拟存量旧视图连跑两遍验证幂等与旧列型升级。**运维注意**：重建视图会清掉原视图上单独授予非属主账号的 `SELECT`，医院有外接／只读账号时执行后要补权（属主账号不受影响）。
+- **空数据与壳调用**：筛选范围内的病案都没有附页记录时提示「导出数据为空！」，不抛异常。客户端壳 `DF.HIS.Launcher.Plugins.ExcelHelper` 的调用要防 Promise 悬空、用户取消保存、入参缺 `errorMsg`（独立评审 P2 加固点）；汇报里写明「Windows 壳待现场复验」。
+- **范围纪律**：产品／实施已配置的 N041 视图与历史取数函数（`fun_wt_getbingrenfjsszl` 等）不擅改，发现的缺口（如缺「麻醉医生」分支）只在评论里提示，由实施核实。
 
 ## 导出主链路（`exportByDoms`，index.vue:1113）
 

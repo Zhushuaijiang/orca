@@ -1,6 +1,6 @@
 ---
 name: requirement-contract-gate
-description: Gate unclear, complex, or high-risk product requirements by converting them into a concise Requirement Contract, asking 1-3 blocking decision questions before implementation, and escalating to independent review agents only when objective risk triggers are met. Use for requirements, PRDs, Yunxiao/Linear/Jira work items, architecture/design decisions, multi-repo changes, UI/interaction changes, API/database/permission/release-impacting work, or when the user asks to have other agents review the plan.
+description: Default lightweight pre-implementation gate for unclear, complex, or high-risk product requirements. Convert them into a concise Requirement Contract, ask only 1-3 blocking decision questions, and escalate to independent review agents when objective risk triggers are met. Use for requirements, PRDs, Yunxiao/Linear/Jira work items, architecture/design decisions, multi-repo changes, UI/interaction changes, API/database/permission/release-impacting work, or requested plan reviews. Use `requirement-delivery-flow` only when the full intake-to-delivery playbook is needed.
 ---
 
 # Requirement Contract Gate
@@ -12,7 +12,7 @@ Use this skill to keep requirement work understandable and auditable. Do not mak
 ## Workflow
 
 1. Gather evidence from the task source, attachments, code, and existing behavior.
-2. Produce a Requirement Contract before implementation.
+2. Produce a Requirement Contract before implementation; pair it with a business-scenario plain-language brief per `requirement-plain-brief` before coding or asking stakeholders to decide (comment upload applies only to Yunxiao work items with explicit modification authorization).
 3. Reuse existing decisions and ask only unresolved business questions. A pending question blocks dependent behavior, not independent investigation or work.
 4. If the contract status is `ready_to_build`, implement only what the contract says.
 5. For high-risk work, dispatch independent review or verification agents before finalizing.

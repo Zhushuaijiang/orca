@@ -1,6 +1,6 @@
 ---
 name: dfhis-outpatient-amount-consistency
-description: "处理 DFHIS 门诊医生站顶部药品、检查治疗、合计、今日药费跨就诊累计，与处方或收费处金额不一致、退药/退费负数量行被当正数、分币尾差、草药多剂舍入问题时使用。注意：检查/诊疗项目开单价与保存后结算价不一致（费用控制重取价、调价记录 V_GY_SHOUFEITJJL、取证 SQL 列名）已独立沉淀至 dfhis-feiyongkz-non-drug-reprice，直接读该技能。"
+description: "处理 DFHIS 门诊医生站顶部药品、检查治疗、合计、今日药费跨就诊累计，与处方或收费处金额不一致、退药/退费负数量行被当正数、分币尾差、草药多剂舍入问题时使用。注意：检查/诊疗项目开单价与保存后结算价不一致（费用控制重取价、调价记录 V_GY_SHOUFEITJJL、取证 SQL 列名）不在本技能维护，正本为 `dfhis-domain-feiyong-yibao` 的 `references/dfhis-feiyongkz-non-drug-reprice.md`（不是顶层独立技能，需经该母技能索引读取）。"
 ---
 
 # DFHIS 门诊金额一致性
@@ -62,4 +62,5 @@ description: "处理 DFHIS 门诊医生站顶部药品、检查治疗、合计�
 
 ## 检查/诊疗项目金额 ≠ 标准价：保存前费用控制重取价（DFHIS-33322）
 
-> 本节内容已并入独立正本 [`dfhis-feiyongkz-non-drug-reprice`](../dfhis-feiyongkz-non-drug-reprice/SKILL.md)（2026-11-26 已交付 `hotfix-DFHIS-33322` 并补全 SP20 仓归属、`resolveTiaoJiaDanJia` 区间修复与取证 SQL 列名规则；2026-11-27 技能库整理去重）。此处仅保留指针，不再维护旧版未定稿正文。
+> 本节内容已并入正本 [`dfhis-domain-feiyong-yibao` 的 `dfhis-feiyongkz-non-drug-reprice`](../../../dfhis-domain-feiyong-yibao/references/dfhis-feiyongkz-non-drug-reprice.md)（2026-11-26 已交付 `hotfix-DFHIS-33322` 并补全 SP20 仓归属、`resolveTiaoJiaDanJia` 区间修复与取证 SQL 列名规则；2026-11-27 技能库整理去重）。此处仅保留指针，不再维护旧版未定稿正文。
+> 2026-12-08 技能库整理更正：原指针 `../dfhis-feiyongkz-non-drug-reprice/SKILL.md` 解析到本母技能（`dfhis-domain-menzhen`）下不存在的路径；正本实际归属另一母技能 `dfhis-domain-feiyong-yibao` 且为 `.md` 形式，须经该母技能索引读取。

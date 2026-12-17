@@ -1,6 +1,6 @@
 ---
 name: dfhis-company-environment
-description: DFHIS 公司内网环境验证资料和平台开发经验。用于 HIS/云HIS/DFHIS/医共体/YGT 需求修复后的本地验证、数据库查询、Redis 检查、参数驱动测试路径的参数读写与三层缓存一致性（写库、整键失效 GONGYONG:CANSHUXX、DB/Redis/接口回读校验、快照与一键还原、parameter-families.json 参数族扩展）、Oracle/MySQL/PostgreSQL 连接、SkyWalking 排查、Jenkins/发布验证、Node 18/Node 22/Node 24 工具链切换、环境选择和联调排障（K8s 同名 context、升级后仍命中旧包、152 按需求部署被共享 winbff-*-test 覆盖回旧版、Nacos hosts 为空与实际 namespace 核查），以及 Win7 云 HIS 的 WebView2 慢加载、gzip 压缩排查、现场客户端壳日志（Logs/Fatal|Error|Info|Warn，GB18030）时间线取证；也用于锚点插件开发（插件侧 SDK/配置/上传部署；宿主侧锚点登记、超时兜底与范围判定走 dfhis-maodian-anchor-plugin）、OAPI MagicAPI 动态脚本、qiankun 微前端页面归属确认、SM4/SM3 国密算法对接。
+description: DFHIS 公司内网环境验证资料和平台开发经验。用于 HIS/云HIS/DFHIS/医共体/YGT 需求修复后的本地验证、数据库查询、Redis 检查、参数驱动测试路径的参数读写与三层缓存一致性（写库、整键失效 GONGYONG:CANSHUXX、DB/Redis/接口回读校验、快照与一键还原、parameter-families.json 参数族扩展）、Oracle/MySQL/PostgreSQL 连接、SkyWalking 排查、Jenkins/发布验证、Node 18/Node 22/Node 24 工具链切换、环境选择和联调排障（K8s 同名 context、升级后仍命中旧包、152 按需求部署被共享 winbff-*-test 覆盖回旧版、Nacos hosts 为空与实际 namespace 核查），以及 Win7 云 HIS 的 WebView2 慢加载、gzip 压缩排查、现场客户端壳日志（Logs/Fatal|Error|Info|Warn，GB18030）时间线取证；也用于锚点插件开发（插件侧 SDK/配置/上传部署；宿主侧锚点登记、超时兜底与范围判定走 `dfhis-domain-frontend-ui/references/dfhis-maodian-anchor-plugin.md`）、OAPI MagicAPI 动态脚本、qiankun 微前端页面归属确认、SM4/SM3 国密算法对接；也用于修缺陷选落线、发版合并前按客户名定位现场发布线，以及排查「已合共享 16.1/SP20 线但客户现场没生效」（客户线对照表 references/customer-release-lines.md，分支后缀 _ny/_xjbnh/_hnxx 是客户代号线索）。
 ---
 
 # DFHIS Company Environment
@@ -15,6 +15,7 @@ Use this skill when a DFHIS task needs real company environment details for veri
 - Read `references/runtime-toolchain.md` before frontend builds, Jenkins builds, package installs, or any task that depends on Node/pnpm/yarn/npm versions.
 - Select the matching file under `references/company-environment/` before querying a database, Redis, middleware, SkyWalking, or service endpoint. Apply the credential-output rules before previewing the file. [读取含凭据的环境与发布资料](#读取含凭据的环境与发布资料)
 - If Jenkins, packaging, or release details are added later, keep them under `references/` and load only the relevant reference for the task.
+- 修缺陷选落线、发版合并或判断「合了共享线为什么客户现场没生效」之前，先读 `references/customer-release-lines.md` 确认客户现场所在发布线（分支后缀 `_ny` / `_xjbnh` / `_hnxx` 是客户代号线索；已合共享 `RC_2.16.1` / `SP20` 线 ≠ 客户现场生效）。
 
 ## Verification Rules
 

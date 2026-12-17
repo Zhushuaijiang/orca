@@ -56,6 +56,14 @@ description: 设计、修改或评审 DFHIS 病历质控（df-web-binglizk）与
 - **场景**：只改了质控调用的 `getByZhuSuoYing` 或只改了 `moBanLx` 未改 `fuleiMBLX`。
 - **正确做法**：`BingLiJlDslRepositoryImpl` 中四个入口（`getBingRenBlJl`、`getByZhuSuoYing`、`findBingLiJiaJiuZhenWs`、`findBingLiJiaZhuYuanWs`）统一接入 `buildPipeInOrEq` / `appendPipeCondition`，确保质控、门诊病历夹、住院病历夹与通用查询口径一致。
 
+### 陷阱 6：病历夹文书项枚举与 `varchar(50)` 长度上限（2026-12-09 实库核正）
+- **场景**：需求正文写「病历夹 `BINGLIJIAXMLX = 6` 的模版类型和父类模版类型也支持 `|` 多值」，照字面去配置或去验收会落到外部 URL 项上。
+- **错误做法**：按原文用 `binglijiaxmlx = 6` 配多值、做验收。实库 `df_zhushuju.gy_binglijiaxmsz.binglijiaxmlx` 枚举为 `1:病案首页 2:病历文书 3:医嘱 4:检验 5:检查 6:URL 7:临床路径 8:会诊记录 9:门诊首页 10:治疗记录`；`6` 的行只填 `url`、`mobanlx`/`fuleimblx` 全空（实库 24 条），真正维护模板类型与父类模板类型的是 `2`（实库 14 条）。DFHIS-33348 的 12-08 测试评论受原文影响验的是 URL 项，`binglijiaxmlx = 2` 病历文书项的端到端验收仍未覆盖。
+- **正确做法**：
+  - 病历夹「病历文书」项按 `binglijiaxmlx = 2` 定位与验收；需求正文出现 `= 6` 先当笔误核库。
+  - `mobanlx` 与 `fuleimblx` 两列均为 `character varying(50)`，按常见编码 8–13 字符加 `|` 最多存 3–4 个；周口永兴医院「护理文书」下去掉页眉仍有 7 个二级分类，全部拼进一项会超长保存失败。多值方案落地前先核实际拼接总长度，超 50 须补放宽列长度的合规 SQL（过 `dfhis-data-change-sql` 门禁）。
+  - 质控病历类型的服务参数列在 152 只读库未挂载，长度未验证，须在测试环境另行核对。
+
 ## 4. 验证锚点（交付前核对）
 
 - `df-mic-bingliku`：`BingLiJlDslRepositoryPipeFilterTest` + `:mic-lc-bingliku:compileJava`（单值、`|` 多值、空白/空项、空排序时间）。

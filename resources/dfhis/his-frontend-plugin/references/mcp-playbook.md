@@ -52,7 +52,7 @@ WHERE table_schema='df_zhushuju' AND table_name='<表名>' ORDER BY ordinal_posi
 
 ## 6. 环境事实
 
-- HIS PG 只读：<HIS_PG_HOST>:5432 `df_his`（df_zhushuju/xjbnhtest@2024）
+- HIS PG 只读：<HIS_PG_HOST>:5432 `df_his`（<READONLY_USER>/<READONLY_PASSWORD>，联系运维获取贵院只读账号）
 - 插件管理页：`http://<HIS_WEB_HOST>:8015/apps/19/waiBuZiDianGj/chaoJianGj`
 - MCP 服务器：<OPS_HOST>:9020（mcp__his__*）
 

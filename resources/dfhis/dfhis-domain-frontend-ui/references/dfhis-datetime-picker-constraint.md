@@ -35,6 +35,10 @@ description: DFHIS 前端 df-date-picker（df-ui 的 Element 分支，type=datet
 
 参考实现：`df-web-chuanranbingbk` 的 `src/pages/chuanRanBingBk/chuanRanBingGl/utils/zhenDuanShiJian.js`、`components/dynamicForm.vue`（把 `item.pickerOptions` 透传给选择器，并把取值以事件发出）、`components/chuanRanBingBkForm.vue`（纠正与校验）。
 
+## 需求是「只允许改日期、时间部分锁定」时
+
+不要在单个 `df-date-picker type="datetime"` 上想办法限制时刻：`selectableRange` 有上面两类缺陷，而且合并框无法只禁用时间部分。做法是拆成「`df-date-picker type="date"` ＋ `DxDateBox type="time"`」两个控件，时间框用 `:disabled` 单独锁，对外仍拼回一个日期时间字符串。现成范式位置与业务出处见 `dfhis-domain-yaoku-weicai/references/dfhis-tuiyao-qingling-chain.md`「药品请领截止时间的构成与「只改日期、时间锁定」」节（DFHIS-33486，方案阶段，未实机验证）。
+
 ## 验证方法
 
 - 在线门户 + 本地最终构建包，同源静态映射：在浏览器上下文里只拦截门户同源的一个前缀并用构建包原字节应答，导航前向门户源注入 `devDebug=test` 与子应用入口，保持浏览器默认同源保护。未命中的资源一律 404，不用 `index.html` 假装成功。

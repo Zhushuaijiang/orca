@@ -52,7 +52,7 @@ description: 诊断/修改 DFHIS 门诊病历/病历文书编辑器区域空白�
 
 读取qiankun 2.10.16的dynamicAppend/common.js确认：excludeAssetFilter命中时走rawDOMAppendOrInsertBefore，可保留原生顶层var Df的window导出，无需提前无条件下载。已在df-web-main的6个start/loadMicroApp入口统一使用isNativeEditorAsset：只匹配HTTP(S)资源pathname以/cdn/emr-editor/df.richedit.min.js结尾；不匹配查询串里伪造的路径、其他脚本、data/blob URL；childDialog原有排除条件继续保留。SDK作为共享全局执行，其他子应用脚本继续沙箱化。
 
-正式RC main90e44257（Jenkins#664）/menzhen0a4cd653（#1230），门诊initPromise失败时仅释放当前对应promise，允许同会话重试，旧请求失败不能覆盖新promise。28套251项门诊回归通过；实际发布后病历正文显示、document.length=779、编辑器DOM986、处方/处置表格可见并完成跨患者往返。完整冷缓存会话恢复14.60秒样本，不能沿用空白编辑器时的旧性能结论，也不能外推全站2倍。证据：D:/MacRestore/workspace/his-architecture-perf-20260926/architecture/ARCHITECTURE.md。
+正式RC main90e44257（Jenkins#664）/menzhen0a4cd653（#1230），门诊initPromise失败时仅释放当前对应promise，允许同会话重试，旧请求失败不能覆盖新promise。28套251项门诊回归通过；实际发布后病历正文显示、document.length=779、编辑器DOM986、处方/处置表格可见并完成跨患者往返。完整冷缓存会话恢复14.60秒样本，不能沿用空白编辑器时的旧性能结论，也不能外推全站2倍。证据：<local-workspace>/<evidence-doc>。
 
 ## 2026-09-26 补充：编辑器存在但正文为空的异步就绪竞态
 

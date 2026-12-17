@@ -1,6 +1,6 @@
 ---
 name: dfhis-tuiyao-qingling-chain
-description: DFHIS 病区护士站退药单（逐日累计退药）保存链路口径与"病区医嘱请领单列表不能为空"缺陷模式。用于病区退药保存报错、退药单/请领单生成、saveZhuRiLjTy、shengChengQingLingByLinYaoDh、bingQuYiZhuQl、领药单号、zy 退药分摊类需求或排障。也用于住院药品请领「待请领医嘱」列表（getListDaiQingLingYiZhuZx）20 秒级卡顿、查询接口抢 gy_xitongxl 序列号行锁，以及药品请领弹窗重复查询、请领时间抢跑和旧响应覆盖的排查与修法（DFHIS-32903、DFHIS-33049）；也用于从医嘱复核/医嘱处理点【请领】打开时不自动查询、先显示旧明细、空选择后旧行残留、displayData 未清（DFHIS-33047）。也用于病区护士站退药页「可退数量不足 / 可退数量为0」误报、退完一条不刷新就退第二条失败、删除退药单后再退药失败、勾选残留的不可见行被重复提交（DFHIS-33122）。触发词：可退数量不足、可退数量为0、删除退药单后再退药、退药勾选残留、selectRow 残留、提交行可见性、filterVisibleTuiYaoRows、康乐模式可退数量。也用于住院药品医嘱撤销/停嘱后给药方式附加费未冲退（自动退药开关「医嘱处理_停嘱自动退药退费」、shouldAutoReturnDrug、自备/嘱托领药方式 3/4 未生成退药执行记录、撤销后无待退药/退药单）的定界与修复，以及该链路的上游触发口径。来源 DFHIS-32631（2026-09-28，岳西县中医院）、DFHIS-32903（2026-10-26，东昉）、DFHIS-33049（2026-11-04，提交记录证据）、DFHIS-33047（2026-11-05，岳西县中医院）、DFHIS-33122（2026-11-12/13 连续两轮重开，海宁皮城康复医院）、DFHIS-33208（2026-11-17，河南汤阴人民医院）。
+description: DFHIS 病区护士站退药单（逐日累计退药）保存链路口径与"病区医嘱请领单列表不能为空"缺陷模式。用于病区退药保存报错、退药单/请领单生成、saveZhuRiLjTy、shengChengQingLingByLinYaoDh、bingQuYiZhuQl、领药单号、zy 退药分摊类需求或排障。也用于住院药品请领「待请领医嘱」列表（getListDaiQingLingYiZhuZx）20 秒级卡顿、查询接口抢 gy_xitongxl 序列号行锁，以及药品请领弹窗重复查询、请领时间抢跑和旧响应覆盖的排查与修法（DFHIS-32903、DFHIS-33049）；也用于从医嘱复核/医嘱处理点【请领】打开时不自动查询、先显示旧明细、空选择后旧行残留、displayData 未清（DFHIS-33047）。也用于病区护士站退药页「可退数量不足 / 可退数量为0」误报、退完一条不刷新就退第二条失败、删除退药单后再退药失败、勾选残留的不可见行被重复提交（DFHIS-33122）。触发词：可退数量不足、可退数量为0、删除退药单后再退药、退药勾选残留、selectRow 残留、提交行可见性、filterVisibleTuiYaoRows、康乐模式可退数量。也用于住院药品医嘱撤销/停嘱后给药方式附加费未冲退（自动退药开关「医嘱处理_停嘱自动退药退费」、shouldAutoReturnDrug、自备/嘱托领药方式 3/4 未生成退药执行记录、撤销后无待退药/退药单）的定界与修复，以及该链路的上游触发口径。另含取消退药（删除退药单）可退数量翻倍/虚高、ketuisl 幂等回补（DFHIS-33363，2026-11-30，塔城市人民医院）。也用于病区护士站药品请领截止时间的构成（病区扩展属性 1017714 默认请领时间点、1017726 默认请领天数）与「只允许改日期、时间锁定为病区默认时间」的双控件拆分加参数【药品请领_请领日期时间修改控制】（DFHIS-33486，2026-12-09，宁远县人民医院，方案阶段）。触发词：请领截止时间、请领时间误改、只改日期不改时间、1017714、静配拆批请领。来源 DFHIS-32631（2026-09-28，岳西县中医院）、DFHIS-32903（2026-10-26，东昉）、DFHIS-33049（2026-11-04，提交记录证据）、DFHIS-33047（2026-11-05，岳西县中医院）、DFHIS-33122（2026-11-12/13 连续两轮重开，海宁皮城康复医院）、DFHIS-33208（2026-11-17，河南汤阴人民医院）、DFHIS-33363（2026-11-30，塔城市人民医院）。
 ---
 
 # DFHIS 病区退药→请领链路口径
@@ -127,6 +127,38 @@ description: DFHIS 病区护士站退药单（逐日累计退药）保存链路�
 - 竞态类修复必须做负向对照，不能只测修复后的正常路径：用父提交（本次 `cc6bb5f8`）构建，把旧请求延迟 8 秒返回，能复现旧行残留；同一场景在修复提交下最终为空，才算证明守卫有效。
 - 定向单测 8/8；全量 18 套件中既有 `tests/unit/yiZhuZhengLiTimeDisabled.spec.js`（DFHIS-32307 相关）失败与本单无关，交付时写明即可，不要顺手改。
 
+## 药品请领截止时间的构成与「只改日期、时间锁定」（DFHIS-33486，2026-12-09，宁远县人民医院；已交付开发测试）
+
+**场景**：病区配置了整日请领（默认截止时间点 `23:59`），「药品请领」顶部却是单个日期时间合并框（`df-date-picker type="datetime"`）。护士只想改日期，却把时间误改成 `12:59` 或点了「此刻」，当天该时刻之后的医嘱没有一起请领——同日药品被拆批请领，静配中心取数异常、配药漏单。产品口径：拆成「日期框＋时间框」，并加参数控制能否改时间。
+
+**截止时间怎么来的（已证实，行号按 `RC_2.16.1_250514` 主仓源码）**：
+
+- 只在 `df-web-zhuyuanhsz` `src/pages/YaoPinQingLing/components/YaoPinMingXi.vue` 的 `initQingLingSj()` 里拼：先清旧值，再按病区读扩展属性 `1017714`（默认请领时间点，存 `df_zhushuju.gy_zuzhidy_plus`，存量既有 `23:59` 也有 `00:00`，`:773`）和 `1017726`／参数【药品请领_默认请领天数】（`:783`），得到 `formData.time`（`YYYY-MM-DD HH:mm:ss` 或 `null`）。全仓检索 `1017714` 只命中这一处。
+- 消费方三处：`queryDatas`（`:953`）、确认请领 `qingLingCaoZuo`（`:1497`）、修改请领药房弹窗 `xiuGaiQlYf` 的 `:ql-time`（`:476`）。前两处都格式化成 `yuZhiXingTimeEndTime` 再发请求。
+- 后端 `df-mic-lc-zhuyuan` 只按请求里的 `yuZhiXingTimeEndTime` 过滤（`YiZhuZxDslRepositoryImpl.java:1416-1448`、`YaoPinQingLingReq.java:35`，行号来自该单 PRD），不感知控件形态——只改前端控件时后端与 `df-his-api` 不用动。
+- 病区没配 `1017714`：控件隐藏、`formData.time` 为 `null`、请求不带截止时间（旧语义，见上面 DFHIS-33049 第 2 点）。
+- 所有 Web「药品请领」菜单（`120101` 病区护士站、`180101/180102` 他科医嘱）都挂 `df-web-zhuyuanhsz` 的 `/yaoPinQingLing`，同一个组件，改一处各入口同时生效（入口清单见 DFHIS-33047 节）。
+
+**错误做法**：
+
+- 在单个 `datetime` 框上用 `selectableRange` 限制时刻——有已知缺陷（改日期回到零点、手输不生效，见 `dfhis-domain-frontend-ui` 的 `dfhis-datetime-picker-constraint`），且合并框无法只禁用时间部分。
+- 用「改错后弹窗改回 `23:59`」兜底——这是客户原始诉求，已被产品收敛为双控件加参数。
+- 把 `23:59` 写死——病区默认时间点既有 `23:59` 也有 `00:00`，按 `1017714` 的值锁定。
+
+**正确做法（已按此交付，落地事实见本节末）**：
+
+- 拆成两个控件：`df-date-picker type="date"` ＋ `DxDateBox type="time"`（掩码输入＋下拉选时，`:disabled` 可单独锁时间）。同仓现成范式在护理记录单新增弹窗 `src/pages/hu-li-ji-lu-dan-table/dialog/xinZeng.vue:550-591`（`use-mask-behavior`、`picker-type="calendar"`、`display-format="HH:mm"`、`show-analog-clock=false`，去时钟样式 `.no-clock-date-popup` 在 `src/assets/style/app.less:443`）。`DxDateBox` 只接收 `Date` 或 `null`，不能传空字符串（见 `dfhis-devextreme-datebox-empty-value`）。
+- 对外 `formData.time` 契约不变，仍输出 `YYYY-MM-DD HH:mm:ss` 或 `null`；清空输入后控件不要跟着消失（原写法 `v-show="formData.time"` 有闪隐风险）。
+- 新增参数【药品请领_请领日期时间修改控制】：`1`＝允许修改（默认，未配置也按 `1`）、`2`＝时间框禁用并锁定为病区默认时间点，只能改日期。需求原文末行把参数名漏写成【药品请领_请领时间修改控制】，以首行定义为准。
+
+**交付落地**（`df-web-zhuyuanhsz` `feature-DFHIS-33486`，提交 `7e6c5c15f`，基于 `RC_2.16.1_250514`；云效「开发测试」，需求分支已推送，发布线合并未见记录）：
+
+- 拆分、合并、`1017714` 默认时间解析与参数模式判定都抽到新文件 `src/pages/YaoPinQingLing/components/qingLingDateTime.js`，`YaoPinMingXi.vue` 只接控件；参数按 `yingYongId`（回退 `'00'`）读取，缺省 `1`。单测在 `tests/unit/qingLingDateTime.spec.js`。
+- 控件实测（199 门户同源挂本地 `dist`，浏览器侧拦截参数接口与 `1017714`，未写测试库）：参数 `1` 时日期键盘输入、时间键盘输入与弹窗点选都生效，两控件高度均 32px；参数 `2` 时时间框带 `dx-state-disabled` 且下拉弹窗被拦截，改日期后时间始终是 `1017714` 的值；未配 `1017714` 时两控件都隐藏，查询入参 `yuZhiXingTimeEndTime=null`。
+- 改参数后仍读旧值：Redis `DEL GONGYONG:CANSHUXX:药品请领_请领日期时间修改控制` 并清浏览器 IndexedDB `tb_canshu`（或重新登录）。宁远上线后把参数配成 `2`。
+
+**证据边界**：分析阶段口径来自该单 `PRD_AND_CODE_ANALYSIS.md` 与主仓源码只读核对；交付事实来自该单 `delivery-comment.md`（定向单测 2 套件 10 用例、ESLint 0/0、生产构建通过、SQL 门禁 PASS、3 张脱敏截图），评审未读 diff、未跑页面。实库参数切换（含清缓存生效）与正式请领提交，须在发版并执行「数据变更」SQL 后的环境确认。
+
 ## 病区护士站退药页「可退数量不足 / 可退数量为0」误报（DFHIS-33122，连续两轮重开）
 
 同一句报错有两个完全不同的根因。先按「界面显示的数量与被服务端校验的那一行是不是同一行」分流。
@@ -178,3 +210,21 @@ description: DFHIS 病区护士站退药单（逐日累计退药）保存链路�
 - 同仓（df-mic-yaokufang）门诊预占库存按零售价/批号过滤与"预占库存不足"误报：见 `dfhis-menzhen-yuzhan-price-filter`。
 - 病区护士站日费用清单汇总分组键/回填双算（同属 df-web-zhuyuanhsz / df-mic-jj-zhuyuan 链路）：见 `dfhis-daily-fee-statement`（2026-10-30 起为正本，原 `dfhis-ri-feiyong-qd-summary` 已并入）。
 - 重开流程与「只覆盖部分路径不得宣布已杜绝」的通用教训：见 `dfhis-reopen-lessons/docs/process-lessons.md` 第 14 条。
+
+## 取消退药可退数量翻倍：回补非幂等（DFHIS-33363，2026-11-30）
+
+> 本节 2026-12-08 技能库整理时自顶层副本 `dfhis-tuiyao-qingling-chain/SKILL.md` 并入；顶层副本已标注「已并入」并保留为只读。
+
+**业务口径（先排除标题误导）**：`yz_yizhuzx.ketuisl` 只有 `df-mic-lc-zhuyuan` 写入，发药回写 `updateFaYaoZt` 不改它（展开时 = 一次用量）。普通领药方式的**增量回补只有三处**：删除退药单 `huanYuanYuanYiZhuZxJlByYiZhuZxId`（BFF `processNormalSqd` 调用）、取消请领 `updateKeTuiSlByYuanYiZhuZxId`（原子加）、药房拒绝退药 `updateFaYaoZtByJuJue`（MQ 原子加）。"合并发药把整批出库量回写到执行记录"在代码里不成立。
+
+**根因**：删除退药单时先按「原记录 ketuisl + 退药记录一次用量绝对值」回补，最后才作废退药记录，且不判断退药记录是否已作废。BFF `deleteTuiYaoDan` 无全局事务/无锁，前端两个「删除退药单」按钮无确认无防重；顺序重复删除会被申请单 `faYaoBz=6` 拦住，但**并发重复请求在前者已回补、申请单未作废的窗口内会再次回补**。152 实测：已发药 1 支，3 个并发删除请求（间隔 20ms）后 ketuisl 变 2，与客户 2 支变 4 支同机理。
+
+**修法（单仓 hotfix-DFHIS-33363 `7be31d55`）**：仓库新增 `zuoFeiTuiYaoZxJlIfActive`（`UPDATE ... SET dangqianzt='4', zhixingbz=9 ... WHERE yiZhuZxId=? AND dangqianzt<>'4' AND zhixingbz<>9`，返回影响行数），Service 先条件作废抢占回补权再回补；已作废者抛业务异常、零写入。PG READ COMMITTED 下到 UPDATE 会在先的事务提交后重判条件，故并发只生效一次。**幂等锚点用「退药记录是否已作废」，不要用「ketuisl 是否已回补」。**
+
+**验证配方（可复用）**：
+- 单测对照（基线红/修复绿）：`YiZhuZxServiceImplQuXiaoTuiYaoTest`，基线 `expected:<2> but was:<4>`；含顺序重复、并发交错、两种作废形态、部分退、原记录缺失。临时回退 service 文件再编译跑同夹具即得基线红，跑完 `cp` 回来并**重新 compileJava**（否则 classes 目录残留基线实现，后续运行期验证会误跑旧代码）。
+- 152 API 并发复现：本单 `e2e-152/flow-152.cjs`（probe/return/cancel/state）+ `run-round.sh`（快照→申请退药→并发删除→读状态→还原）+ `db-152.py`（state/mx/snapshot/reset，凭据从 152 环境 md 读入内存不回显）。普通药品候选执行记录用 `dangqianzt='1' AND ketuisl=yiciyl AND coalesce(lingyaofsid,'0')='0'` 过滤（152 普通领药方式是 0/NULL 而非 1）。间隔 20ms、3 并发可稳定翻倍，0/60ms 常不翻倍。
+- 真实 PG 集成（不起服务、不连 Nacos）：`JpaTransactionManager` + `SharedEntityManagerCreator` + `LocalContainerEntityManagerFactoryBean`（hbm2ddl=none、PostgreSQL95Dialect、JDBC `currentSchema=df_lc_zhuyuan`），仓库 DSL 实例直接 `new` 并注入 `new JPAQueryFactory(sharedEm)`，`findById` 用 JDK Proxy 委托 `sharedEm.find`，Service 用 `ProxyFactory/TransactionTemplate` 包事务；T1 在 2 参回补方法处挂 latch，T2 即可真实阻塞在行锁上。
+- 152 部署边界：`lc-zhuyuan-test` Jenkins Job `branchMode: fixed`（feature-DFHIS-31800），hotfix 分支不能部署；修复后只能按真实 Service/Repository/事务在 152 真实库验证，需写明未走 BFF 完整入口。
+
+**同类未改点**：逐日累计/取整回补（`processZhuRiLeiJiSqd`/`processQuZhengSqd`，重复回补受一次用量封顶）、取消请领回补、药房拒绝退药回补（MQ 重投同样会多回补）。现场触发可用 lc-zhuyuan 日志「[医嘱退药数量恢复] 取消退药开始」同一 returnYiZhuZxId 出现两次且 xid 不同来确认重复删除请求。

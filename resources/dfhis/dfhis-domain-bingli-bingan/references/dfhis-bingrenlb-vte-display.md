@@ -15,7 +15,7 @@ description: 开发或排障 DFHIS 病人列表 VTE 显示列（从病历文书�
 
 **参数空 = 不显示 VTE 列且后端不查**。来源=2 是给独立 VTE 系统预留的对接位：前端切片已于 2026-11-10 落地并由总控合并（见下节「前端落点与实现」；`feature-DFHIS-32963` 已推 origin，RC 侧为本地 cherry-pick，推送统一由总控从主检出执行）；bingliku 后端取数、参数开通与 DBA 种子尚未执行，功能整体仍未上线——没有后端配合时排障仍按来源=1 现状。
 
-**来源=2 的归属系统已立项设计（2026-11-02）**：DFHIS-32963【巩留人民医院】VTE 系统。前期设计稿、10 项原材料冲突清单（评分版本混用、提醒等级反向、点击评估即关事件等）和 D01–D03 决策台账在 `/Users/jianzhu/workspace/yunxiao/DFHIS-32963/`（PRD_AND_CODE_ANALYSIS.md + design/）。该系统落地时，本参数来源=2、床位牌与患者头是三处展示对接点；落地前按来源=1 现状排障，不要把来源=2 当已上线能力。床位牌侧另有 `df-web-zhuyuanhsz/src/components/ChuangWeiPai/utils/vteXianShi.js`（同一套参数解析、按住院 ID 合并结果），其来源=2 解析与色档已于 2026-11-10 实现（见下节）。
+**来源=2 的归属系统已立项设计（2026-11-02）**：DFHIS-32963【巩留人民医院】VTE 系统。前期设计稿、10 项原材料冲突清单（评分版本混用、提醒等级反向、点击评估即关事件等）和 D01–D03 决策台账在 `<yunxiao-workspace>/DFHIS-32963/`（PRD_AND_CODE_ANALYSIS.md + design/）。该系统落地时，本参数来源=2、床位牌与患者头是三处展示对接点；落地前按来源=1 现状排障，不要把来源=2 当已上线能力。床位牌侧另有 `df-web-zhuyuanhsz/src/components/ChuangWeiPai/utils/vteXianShi.js`（同一套参数解析、按住院 ID 合并结果），其来源=2 解析与色档已于 2026-11-10 实现（见下节）。
 
 ## 来源=2 实施契约（B23，2026-11-10 冻结草案）
 
@@ -36,7 +36,7 @@ description: 开发或排障 DFHIS 病人列表 VTE 显示列（从病历文书�
 
 ## 前端落点与实现（B23 来源=2 切片，2026-11-10 已交付：feature 分支 + RC cherry-pick）
 
-场景：改病人列表/床位牌的 VTE 列解析、注入、色档或补测试。落点在 **df-web-zhuyuanhsz**（不是 ysz）——`bingRenLieBiao?configForm=ysz` 只是医生站模式参数，页面宿主仓仍是 hsz；工作树 `/Users/jianzhu/orca/workspaces/df-web-zhuyuanhsz/b23-display-p1`。**交付终态（2026-11-10）**：工位分支已切到 `feature-DFHIS-32963`，B23 两提交 `1cafe11c`/`1cee3f42`（rebase 后形态）由总控合并——df-web-vte 集成线快进并已推 origin（`feature-DFHIS-32963`），`RC_2.16.1_250514` 本地 cherry-pick 为 `0e4bc0a4`/`c71ff99e`（四文件与验收版逐字节一致，`git patch-id` 等价）。worktree 内 push 会 SSH 失败，推送统一由总控从主检出执行；判断是否已交付看分支/RC 实际 tip，不要用本文件的历史 pin（如 `b20bcee`）当现状，RC 是否已推送以远端分支回读为准。
+场景：改病人列表/床位牌的 VTE 列解析、注入、色档或补测试。落点在 **df-web-zhuyuanhsz**（不是 ysz）——`bingRenLieBiao?configForm=ysz` 只是医生站模式参数，页面宿主仓仍是 hsz；工作树 `<orca-worktrees>/df-web-zhuyuanhsz/b23-display-p1`。**交付终态（2026-11-10）**：工位分支已切到 `feature-DFHIS-32963`，B23 两提交 `1cafe11c`/`1cee3f42`（rebase 后形态）由总控合并——df-web-vte 集成线快进并已推 origin（`feature-DFHIS-32963`），`RC_2.16.1_250514` 本地 cherry-pick 为 `0e4bc0a4`/`c71ff99e`（四文件与验收版逐字节一致，`git patch-id` 等价）。worktree 内 push 会 SSH 失败，推送统一由总控从主检出执行；判断是否已交付看分支/RC 实际 tip，不要用本文件的历史 pin（如 `b20bcee`）当现状，RC 是否已推送以远端分支回读为准。
 
 - **纯函数**全在 `src/components/ChuangWeiPai/utils/vteXianShi.js`：`parseVteXianShiConfig`（新增 `fromVteSystem`，`来源` 前缀 `2`）、`shouldShowVteColumn`、`shouldRequestVte`、`collectBingRenZyIds`、`mergeVteXianShi`（递归 children，空串不覆盖原值）、`buildVteColumn`/`insertVteColumn`（插在 `biaoQian` 后一位，无该列则末尾）、`vteRiskClass`。
 - **取数在 `ChuangWeiPai/index.vue`**：`getVteXianShiByBingRenZyIdList`（`@/apis/lc-bingliku`）一次批量拿全表显示文本，须等参数 `canShuReady` 后再 `fillVteXianShi`，否则首屏列空。来源=1/2 复用同一批量口（B23 §2.2 首选通道），所以 `shouldRequestVte` 对来源=2 由 false 翻转为 true——设计内语义变更，不是回归，别按老断言"来源=2 不请求"回改。

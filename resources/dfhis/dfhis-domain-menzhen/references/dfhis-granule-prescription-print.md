@@ -43,6 +43,22 @@ description: DFHIS 颗粒剂草药处方打印链路口径。用于设计、修�
 
 打印入口取参数必须经 `fetchKeLiJiDanJuMc`：`getCanShuList` 在参数尚未入库或接口失败时，`formateCanShuList` 可能对 `undefined` 抛错；未捕获会让草药打印整条链路挂掉，违反“参数空=行为不变”。`printCaoYaoCf` 改成 async 后调用方必须 `await`（尤其 `handleChuFangBase64` 外配上传），否则 PDF 还没生成就继续上传。152 的 `web-*-test` Jenkins 固定 `RC_2.16.1_250514`，要验证 feature 必须先 cherry-pick 进 16.1。
 
+## 病区药品请领处方打印缺颗粒剂（SP19/SP20 切线缺口，DFHIS-33558）
+
+- **场景**：病区护士站「药品请领 → 处方打印 → 草药」（`df-web-zhuyuanhsz` `src/pages/YaoPinQingLing/components/ChuFangDaYin.vue#getCaoYaoChuFangList`）查不出中药颗粒处方、仅显示中药饮片，而同一患者在「医嘱开立 → 医嘱打印 → 处方单 → 草药」（`df-web-zhuyuanysz` `liShiCfInit.js`，直查 `getListCaoYaoYiZhuByBingRenZyId` 无 `lingYaoDFl` 过滤）中饮片与颗粒均可见。
+- **分类码与后端兼容口径**：`df-mic-lc-zhuyuan` `YiZhuZkServiceImpl#resolveZhiXingFlFirstChar` 将住院颗粒处方头（`yiZhuFl='13' && caoYaoBz=1 && zhongYaoCfLx=1`）与颗粒明细（`caoYaoBz=2 && qiTaSx[4]=='1'`）的 `zhiXingFl` 首码编为 `'5'`，请领时写入 `yf_yizhusqd` / `yf_yizhusqd2` 的 `lingYaoDFl`（饮片为 `'3'`，颗粒为 `'5'`；处方头 `guiGeId IS NULL`、`duLiFl IS NULL`）。病区请领草药页签调用 `agg-zhuyuanyz/bingQuDy/getPuTongYiZhuDy` 时，后端 `df-mic-yaokufang` `YiZhuSqdDslRepositoryImpl#getPageListYiZhuSqdDy`（`SP19` / `SP20` / `15.3` / `16.1` 四线一致）按 `SUBSTR(lingyaodfl, 1, 1) IN (...)` 查未发与已发双表，且入参含 `'3'` 时自动放行 `duLiFl IS NULL / ''` 的处方头行，无需改后端与 SQL。
+- **发布线缺口**：`DFHIS-32400` 补 `'5'` 的提交合入 `15.3` 主线（`1d2791c7c`，2026-10-13 14:12）晚于 `SP20` 切线，因此 **`release_2.15.3_SP19_tag_260830` 与 `release_2.15.3_SP20_261013` 的 `ChuFangDaYin.vue` 仍停在 `lingYaoDanFlFirstCodeIn: ['3']`**；`RC_2.16.1_250514`（`2894443a2`）、`release_2.15.3_250515` 与 `release_2.15.3_SP21_261211` 均已为 `['3', '5']`。
+- **错误做法**：① 仅看 `16.1` 或 `15.3` 主线源码见已有 `'5'` 就误判无法复现，未核对客户实际运行发布线；② 怀疑后端 SQL 不支持 `'5'` 或 `duLiFl` 拦掉了颗粒处方头而改动后端仓库；③ 在 `SP20` 单纯补查漏单的修复中顺带引入 `DFHIS-32400` 的独立颗粒模板参数改造。
+- **正确做法**：先核客户所在发布线的 `ChuFangDaYin.vue#getCaoYaoChuFangList`，缺 `'5'` 时在客户基线仅将 `lingYaoDanFlFirstCodeIn` 从 `['3']` 补为 `['3', '5']`（纯前端改动，无后端及 SQL 变更），并用组件级单测覆验饮片＋颗粒归组排序、全额退药剔除、颗粒打印回写与埋点，以及普通药品页签 `['1', '2', '4']` 无回归。
+- **16.1（`RC_2.16.1_250514`）合并复审发现与防坑（2026-12-12 实证）**：
+  - `16.1` 的 `ChuFangDaYin.vue` 虽早已在历史提交 `2894443a2` 包含 `['3', '5']`，但该历史提交**掏空了 `src/utils/keLiJiCfDy.js` 中的 `fetchKeLiJiDanJuMc` 并残留 `console.log`**，导致既有纯 Node 单测 `tests/yaoPinQingLing/keLiJiCfDy.test.js`（9 项）在基线上直接红掉；同时 `16.1` 的 `ChuFangDaYin.vue` 结束日期校验残留 `debugger`，且 `queryDatas()` 无视 `isOtherBingqu` 直接拦截查询导致他科入口不可用。
+  - **错误做法**：把 `SP20` 新增组件单测 `chuFangDaYinCaoYaoKeLi.spec.js` 直接 cherry-pick 进 `16.1` 不补全局桩（16.1 组件依赖 `window.DFhelper.CanShuHelper` 会报 `TypeError`）；或在 `ChuFangDaYin.vue` 裸调 `CanShuHelper` 而放任 `keLiJiCfDy.js` 被掏空与单测红掉。
+  - **正确做法**：① 恢复 `fetchKeLiJiDanJuMc` 同时兼容 `window.DFhelper.CanShuHelper.getCanShuByKey` 与旧回调且异常回退空串、`resolveCaoYaoCfDanJuMc` 对空白参数补 `.trim()` 兜底、`ChuFangDaYin.vue` 打印模板参数改走该封装；② 清除残留 `debugger` / `console.log` 并补齐 `queryDatas()` 对 `isOtherBingqu` 的放行；③ `16.1` 单测适配 `window.DFhelper.CanShuHelper` 并在 `afterEach` 还原全局桩，复跑 `tests/yaoPinQingLing/` 全 5 组脚本（76/76 绿，含 `keLiJiCfDy.test.js` 9/9 从红转绿）。
+- **证据边界（DFHIS-33558，2026-12-12 息县人民）**：
+  - **SP20 定点分支**：已基于 `origin/release_2.15.3_SP20_261013`（`77c8c2847`）提交并推送 `feature-DFHIS-33558`（`a0c597e51`，`ChuFangDaYin.vue` + `tests/unit/chuFangDaYinCaoYaoKeLi.spec.js`），通过红转绿组件单测（7/7 + 请领回归 42/42）、ESLint、SP20 生产构建及 152 真实门户同源挂载本地 `dist` 直连真实后端 `getPuTongYiZhuDy` 零写 A/B 对照（回退 `['3']` 仅出 1 张饮片，修复 `['3', '5']` 同日同时出颗粒＋饮片 2 张），已交云效开发测试（评论 `25001121`，客户端变更登记 `df-web-zhuyuanhsz：feature-DFHIS-33558`）。
+  - **16.1 合线**：已独立 Review 并合入推送 `RC_2.16.1_250514`（`b71c979c1`，3 文件含上述 P0/P1 存量缺陷收口），通过定向 Jest 9/9 + `tests/yaoPinQingLing/` 76/76 + ESLint 0 报错 + 生产构建 + 152 真门户挂 16.1 本地 `dist` 零写复测（云效评论 `25002494`）；16.1 钉钉合并通知因中断未落盘回执，待人工确认后按需补发。
+  - **待复验项**：河南息县所在的 `release_2.15.3_SP20_261013`（及 `SP19`）尚未合线，物理打印预览（锐浪/MagicReport）及息县生产现场待合线部署后复验。
+
 ## 关联技能
 
 - `dfhis-prescription-print-diagnosis`（同一 PRT 打印链路的诊断双字段口径）

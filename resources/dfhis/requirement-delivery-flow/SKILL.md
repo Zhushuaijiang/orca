@@ -1,6 +1,6 @@
 ---
 name: requirement-delivery-flow
-description: Controlled, evidence-driven workflow for carrying a complex requirement from intake to delivery. Use when a requirement involves external system integration, multi-module codebase investigation, black-box API reverse engineering, or needs structured verification before handoff. Provides gate-based phase control, parallel sub-agent exploration strategy, Requirement Contract state machine, and honest evidence classification.
+description: Full-lifecycle, evidence-driven delivery playbook for complex requirements that need more than a pre-implementation gate, especially external system integration, multi-module investigation, black-box API reverse engineering, phased implementation, and structured handoff. Use `requirement-contract-gate` for ordinary requirement clarification and risk gating; use this skill when the full intake-to-delivery workflow is needed. HIS/DFHIS/Yunxiao work still uses domain-specific skills for product rules and execution.
 ---
 
 # Requirement Delivery Flow

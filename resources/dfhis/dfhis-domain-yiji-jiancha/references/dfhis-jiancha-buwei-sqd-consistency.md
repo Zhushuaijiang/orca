@@ -103,7 +103,7 @@ description: 处理 DFHIS 病区/门诊医生站“检查医嘱选多个部位�
 
 ## 事故来源
 
-DFHIS-32915（2026-10-27，河南息县人民医院，病区医生站）。归档 `/Users/jianzhu/workspace/yunxiao/DFHIS-32915/`：决策台账 D1/D2/D3 见 `PRD_AND_CODE_ANALYSIS.md`，实施与验证证据见 `EVIDENCE.md`，独立测试结论见 `test-report.md`（编辑入口缺口即出自该报告）。落地文件：前端 `src/pages/jianYanJianCha/utils/jianChaSqdConsistency.js` 与 `tests/jianYanJianCha/jianChaSqdConsistency.test.js`；后端 `BaseJianChaYiZhuStrategy.filterZuoFeiShouFeiXm` 与 `ZuoFeiShouFeiXmFilterTest`。
+DFHIS-32915（2026-10-27，河南息县人民医院，病区医生站）。归档 `<yunxiao-workspace>/DFHIS-32915/`：决策台账 D1/D2/D3 见 `PRD_AND_CODE_ANALYSIS.md`，实施与验证证据见 `EVIDENCE.md`，独立测试结论见 `test-report.md`（编辑入口缺口即出自该报告）。落地文件：前端 `src/pages/jianYanJianCha/utils/jianChaSqdConsistency.js` 与 `tests/jianYanJianCha/jianChaSqdConsistency.test.js`；后端 `BaseJianChaYiZhuStrategy.filterZuoFeiShouFeiXm` 与 `ZuoFeiShouFeiXmFilterTest`。
 
 ## SP19 移植备忘（2026-11-19）
 

@@ -29,6 +29,7 @@ description: DFHIS 前端（df-web-*、Vue 2.x）新建/改造页面与表单时
 - `df-button` 默认 500ms leading 防抖；要保留原"连点"语义须 `:debounce="0"`。
 - **防抖期内的点击会漏到外层可点击容器**（df-web-vte 事件卡实证，2026-11-22）：`df-button` 的 leading 防抖吞掉重复点击，但被吞掉的那次原生点击仍会冒泡——卡片/行整体带 `@click` 时，第二次点按钮会触发卡片的动作（点「标记已处理」变成「打开评估」）。正确做法：按钮同时写 `@click.native.stop`（拦原生冒泡）与 `@click.stop`（拦组件 click），需要每次都响应的动作再加 `:debounce="0"`。单测断言真实编译 VNode 的 `nativeOn.click` 会 `stopPropagation`，不要只断言组件 listeners。
 - `df-input`/`df-select`/`df-date-picker` 都 `inheritAttrs:false` 并把 `$attrs` 透传到内部真实 `<input>` —— `id`/`min`/`max`/`data-testid` 都能落到输入框，不必担心选不中。
+- **`df-select` 开 `allow-create` 不能当「可选可填」用**（df-web-bingangl 病历复印手工登记实证，`@df_scope/df-ui@1.7.550`，2026-12-09）：输入一个不在列表里的值后直接失焦，输入会被清空；下拉列表为空时更无法创建。需要「能下拉选本院名称、也能自由输入老系统名称」时改用 `df-autocomplete`（自由输入失焦后保留，空列表照常录入）。详见 `dfhis-domain-bingli-bingan/references/dfhis-bingan-fuyin-dj.md`「首版被独立复审打回的 10 处」。
 - Vue 2 scoped CSS 不支持 `:deep()`，要用 `::v-deep`。
 - df-table/df-table-column/df-dialog 在 `src/ui.js` 里通常已注册，要用就先用；如担心主包体积（df-table ~430 KiB）再单独提。
 
@@ -37,6 +38,7 @@ description: DFHIS 前端（df-web-*、Vue 2.x）新建/改造页面与表单时
 - **注册（`src/plugins/df-bui.js`）**：先置 `Vue.prototype.$vteBuiTableReady = false`；`window.DFBuiUtils` 存在且 `install` 是函数时调 `hostBui.install(Vue, '<本应用标识>')`（显式传本仓 Vue 构造器），随后用 `Vue.options.components.DfDxTable` 是否存在回填 ready 标记；注册抛错只 `console.error`，页面据此显示「表格组件不可用」提示，不静默退回原生表格。**装完 BUI 还必须继承主壳 DevExtreme 组件**（`inheritDevExtremeComponents(Vue)`），否则表格只有空壳——见下节第 1 条。
 - **页面用法**：`<df-dx-table key-expr="id" :grid-view-name="..." :data-list="rows" :grid-data-columns="columns" :use-fetch="false" :has-page="false" :allow-column-config="false" :focused-row-enabled="true" @row-prepared="...">`；自定义操作列的 `cellTemplate` **必须传函数，不是模板名字符串**（旧写法 `cellTemplate: 'maintRowActions'` + `#maintRowActions` 具名插槽在跨 Vue 组件链下产出空 `<td>`，见下节第 2 条）。
 - **E2E 行锚点**：`@row-prepared` 里只对 `rowType === 'data'` 的行 `rowElement.setAttribute('data-testid', ...)`，不要给表头/分组行加。
+- **可编辑明细的 `key-expr` 不能用未保存行为空的库主键**：新增行落库前主键是空串，多条未保存行共享同一个键会串行、模板里的 `data.data` 指到别的行；用前端 `uuid` 做行键。空白行守卫判业务外键（如已选人员 ID）而不是主键，否则「新增」会被静默拦截。完整对错对照与 152 挂本地包 A/B 配方见 `dfhis-kangfuzl-quyu-therapist-add`（DFHIS-33493，2026-12-09）。
 - **检索条**：后台维护页优先用 df-ui 的 `df-search-bar`/`df-search-bar-item`（df-web-zhushujugl 同款），按钮放 `slot="buttons"`，不要自绘查询区。
 
 ## 子应用自带 Vue 时消费主壳 df-dx-table 的三个真实坑（152 实证，2026-11-16）

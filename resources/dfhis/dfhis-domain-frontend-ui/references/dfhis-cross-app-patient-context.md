@@ -23,7 +23,7 @@ description: >-
 ## 架构性能改造回归：路由已到不代表患者已就绪（DFHIS-32624，2026-09-28）
 
 - **事故与责任**：用户指出，本任务 Codex 的主应用挂载/路由重建改动引入回归：打开病人后切回门诊日志或病人列表，稍后弹出 `getMenZhenBlInitData [bingRenId]不可为空`。不能以“冷启动打开成功”覆盖退出路径回归，也不能以性能优化为由忽略。
-- **已核对证据**：交接文档 `D:/MacRestore/workspace/dsh-DFHIS-32624-bline/B-LINE-PLAN.md` 第10节；独立修复提交 `88c59e244e18e6974789b5ea7db1f3fefae98a96` 已存在于门诊远端 `RC_2.16.1_250514`。改动 `src/pages/menZhenBl/mixins/menZhenInit.js` 和 `menZhenBlInitPatientGuard.spec.js`。交接报告归因 main `2ceb29f7` 挂载策略、`e365ada7` router-ready、门诊 `8ba9136d0` 内层 fullPath key 创造“路由先到、患者镜像后到”的重建窗口；该主应用因果链仍须本任务独立实机验证，不能把交接诊断冒充已完成根因修复。
+- **已核对证据**：交接文档 `<local-workspace>/dsh-DFHIS-32624-bline/B-LINE-PLAN.md` 第10节；独立修复提交 `88c59e244e18e6974789b5ea7db1f3fefae98a96` 已存在于门诊远端 `RC_2.16.1_250514`。改动 `src/pages/menZhenBl/mixins/menZhenInit.js` 和 `menZhenBlInitPatientGuard.spec.js`。交接报告归因 main `2ceb29f7` 挂载策略、`e365ada7` router-ready、门诊 `8ba9136d0` 内层 fullPath key 创造“路由先到、患者镜像后到”的重建窗口；该主应用因果链仍须本任务独立实机验证，不能把交接诊断冒充已完成根因修复。
 - **错误做法**：`created` 在空患者快照上直接启动长异步初始化链；链末读取空 bingRenId，错误在用户离开页面后才出现。单靠 router.isReady、路由匹配、loading=false 或固定延时都不能证明患者上下文有效。
 - **正确约束**：患者级请求前使用与请求取值同源的身份就绪判据；镜像晚到时重新获取快照；等待/异步续体期间退出或销毁应取消失效工作；跨患者切换须校验请求所属患者，禁止把旧结果回填新患者。保持已就绪路径的时序契约。页面防御层不能替代主壳挂载/key/状态同步根因整改。
 - **独立防护版本必须核对**：初版 `88c59e244` 在5秒超时后仍走旧行为；2026-09-28 09:58 后续 `83a80cc35a5b1a3c8a4a223f5941c2ba9e9fcf10` 已改为超时告警后继续等待患者，禁止以空患者发初始化请求，已就绪同步路径不变。不要按初版描述判断新版。交接测试/构建报告与本任务复跑、Jenkins发布、浏览器实际产物验收分别记录，推送不等于上线。

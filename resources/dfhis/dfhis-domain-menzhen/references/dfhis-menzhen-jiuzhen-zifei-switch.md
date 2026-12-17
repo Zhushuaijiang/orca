@@ -5,7 +5,7 @@ description: DFHIS 门诊就诊级自费切换链路口径（zj_jiuzhenxx.zifeib
 
 # 门诊就诊级自费切换链路口径（DFHIS-33002/DFHIS-33002，2026-11-03 核实）
 
-需求现状：needs_clarification。5 个拍板问题待需求方裁定——Q1 范围与术语、Q2 切换接口形态与权限校验落点、Q3 存量已保存未收费记录同步资格与收费并发、Q4 取消切换恢复规则与原值留痕、Q5 权限三层各自控制点（头部展示/操作入口/服务端写入）。裁定并重跑需求讨论至 ready_to_build 前不得编码、不得流转状态。完整证据（13 条代码可证事实，带文件行号）在 `/Users/jianzhu/workspace/yunxiao/DFHIS-33002/dev_chain_verification.md`；云效进展评论 id 24030253（明确注明未裁定）。
+需求现状：needs_clarification。5 个拍板问题待需求方裁定——Q1 范围与术语、Q2 切换接口形态与权限校验落点、Q3 存量已保存未收费记录同步资格与收费并发、Q4 取消切换恢复规则与原值留痕、Q5 权限三层各自控制点（头部展示/操作入口/服务端写入）。裁定并重跑需求讨论至 ready_to_build 前不得编码、不得流转状态。完整证据（13 条代码可证事实，带文件行号）在 `<yunxiao-workspace>/DFHIS-33002/dev_chain_verification.md`；云效进展评论 id 24030253（明确注明未裁定）。
 
 ## 基线
 

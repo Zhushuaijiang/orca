@@ -1,6 +1,6 @@
 ---
 name: dfhis-consultation-orders
-description: 设计、修改或评审 DFHIS 会诊单（门诊/病区医生站）相关功能时使用：接受/接受并完成时生成医嘱与费用的参数、共享会诊组件（hui-zhen-sq）、护士站右键查看会诊申请单无反应/弹窗不显示（懒挂载 ref、getHuiZhenDialogInstanceAsync）、暂存按钮显隐 zanCunVisible 与会诊书写模式（会诊_多学科会诊模式 1|1/2|1/1|4、首位3指定MDT科室但可不指定医生、按科室收费空医生医嘱项目、重复邀请提示、MDT 分科室完成自动落状态 3 被 refreshData 覆盖 dtoState 吞掉）、暂存后会诊时间未入库（弹窗绑 huizhenjssj≠业务 huizhensj，暂存需双字段双写并查库验收）、会诊单打印自动保存链路（print 前置静默保存、saveHuiZhenDan dtoState=1 只更新不改状态）、门诊患者跨门诊/住院医生站入口、病历夹查看门诊会诊弹「科室已作废/科室没有」（gy_binglijiaxmsz 挂接配置、moni 模拟科室、localStorage('position') 污染且 isMoNi=1 跳过清理、SelectKeshi validateCurrentKeShi、DFHIS-32097 回归载体）、menZhenHuiZhenAction 调用、会诊类型排除和幂等条件、会诊类型字典 10405/会诊方式 10441、紧急程度 jinjicd、会诊列表展示位（门诊管理/ysz/hsz/BUI 病人列表）、病区会诊单编辑保存把 kezhixbz 覆盖成 0 导致会诊列表丢病人（Seata TCC 回滚只删本次新增单、已有单 update 残留）时使用。
+description: 设计、修改或评审 DFHIS 会诊单（门诊/病区医生站）相关功能时使用：指定医生会诊同科室查不到、科室全员可见与接受权限分离（会诊管理_邀请科室查询操作控制默认）、接受/接受并完成时生成医嘱与费用的参数、共享会诊组件（hui-zhen-sq）、护士站右键查看会诊申请单无反应/弹窗不显示（懒挂载 ref、getHuiZhenDialogInstanceAsync）、暂存按钮显隐 zanCunVisible 与会诊书写模式（会诊_多学科会诊模式 1|1/2|1/1|4、首位3指定MDT科室但可不指定医生、按科室收费空医生医嘱项目、重复邀请提示、MDT 分科室完成自动落状态 3 被 refreshData 覆盖 dtoState 吞掉）、暂存后会诊时间未入库（弹窗绑 huizhenjssj≠业务 huizhensj，暂存需双字段双写并查库验收）、会诊单打印自动保存链路（print 前置静默保存、saveHuiZhenDan dtoState=1 只更新不改状态）、门诊患者跨门诊/住院医生站入口、病历夹查看门诊会诊弹「科室已作废/科室没有」（gy_binglijiaxmsz 挂接配置、moni 模拟科室、localStorage('position') 污染且 isMoNi=1 跳过清理、SelectKeshi validateCurrentKeShi、DFHIS-32097 回归载体）、menZhenHuiZhenAction 调用、会诊类型排除和幂等条件、会诊类型字典 10405/会诊方式 10441、紧急程度 jinjicd、会诊列表展示位（门诊管理/ysz/hsz/BUI 病人列表）、病区会诊单编辑保存把 kezhixbz 覆盖成 0 导致会诊列表丢病人（Seata TCC 回滚只删本次新增单、已有单 update 残留）时使用。
 ---
 
 # DFHIS 门诊会诊医嘱生成
@@ -102,6 +102,38 @@ description: 设计、修改或评审 DFHIS 会诊单（门诊/病区医生站�
 - **锁定口径（用户明确裁决）**：命中有效科室配置后，系统仍按既有医生职称匹配或首项自动选中，但下拉禁止手改；空配置回退全局参数时保持原可编辑行为。该规则适用于所有科室，不能只给药学部硬编码一条分支。
 - **最小实现位置**：SP20 `df-web-bui` 的 `hui-zhen-sq/src/index.vue#setyiZhuXmSelect` 统一负责住院申请与门诊接受。复用现有 `getZuZhiPlusByConditions`，无需后端或共享契约。普通/急诊 `handleKsSelect` 后必须刷新；请求需防旧响应覆盖新科室/类型。普通/急诊切换会按既有行为清空邀请科室，E2E 必须重选，不能误判为来源失效。
 - **验证**：`tests/unit/hui-zhen-dept-yi-zhu.spec.js` 直接执行生产 SFC 方法，覆盖普通/急诊、空值回退、职称默认、门诊接受、锁定、MDT 不变和 stale response；基线 5/9 红，最终与既有选择规则共 26/26 绿。151 真壳 + 最终 dist 的远端 Docker Chromium 7/7 实证属性 API、项目顺序、默认首项和锁定。临时 PostgreSQL 16 两遍执行字典 SQL，首轮插入 2 行、第二轮 0 行、最终 2 行。交付提交 `c8c63cc`，基线 `release_2.15.3_SP20_261013`，E2E 配方另见 `dfhis-e2e-reuse/scripts/DFHIS-33292`。
+
+## 指定医生会诊的科室可见与接受权限（DFHIS-33614，2026-12-16）
+
+**场景**：指定邀请医生后，同邀请科室其他医生在「会诊查询-接收」和「病人列表-会诊」完全看不到该单。医院要的是“科室全员可查看台账，但只有合规医生可接受”，不是把查看权与接受权一起放开。
+
+### 参数与业务口径
+
+- 参数名严格按需求正文三处一致的【会诊管理_邀请科室查询操作控制默认】落地；末字虽疑为“模式”的笔误，不得自行改成另一个 `canshuid`。应用 `00`、默认 `1`。
+- 参数 `1` 或缺省：查询、按钮和接受行为全部保持原样，且不应新增权限 RPC/HTTP。
+- 参数 `2`：接收查询条件由“同邀请科室且未指定医生，或指定当前医生”改为“同邀请科室，或指定当前医生”，因此同科室可查到指定给他人的单。
+- 接受控制只新增于普通 `1`、急诊 `2`：指定医生时仅本人可接受；未指定医生时，当前医生必须具有邀请科室权限。MDT `3`、院内大会诊 `6`、院外 `4` 不套用本次新限制，抗菌药物审批链也不扩大处理。
+
+### 错误做法与正确做法
+
+| 错误做法 | 正确做法 |
+| --- | --- |
+| 只放宽后端查询，认为需求已完成 | 共享弹窗必须增加“被邀可操作 / 发起方 / 只读查看者”三态。旧 `initButtons()` 是二态，查询放开后会把同科室非指定医生误判为发起方，误显提交、关闭会诊等按钮 |
+| 只在前端隐藏接受按钮 | `df-mic-shengqingdan` 对所有申请中到已接收/已完成的写入口统一做服务端硬校验；权限上下文或权限接口异常时 fail-closed |
+| 用顶部当前登录科室等同于医生拥有邀请科室权限 | 以 `gy_zhigongks` 的职工科室权限为准，复用 `ZhiGongGlApi.getZhiGongKsByZhiGongId`；覆盖“顶部登录他科、在会诊查询切换到有权限科室”的样例 |
+| 把普通/急诊的新接受限制套到所有会诊类型 | MDT、院内大会诊、院外保持原逻辑；发起方在发起列表的提交、关闭权限也保持不变 |
+
+### 入口与改动归属
+
+- 列表权威过滤在 `df-mic-shengqingdan`：`HuiZhenDanDslRepositoryImpl` 的 `getListHuiZhenLieBiaoByConditions` 与 `getListHuiZhenLieBiao` 都要切换，前者覆盖公共会诊查询及 BUI `zhu-yuan-bing-ren-list`，后者覆盖旧医生站列表/消息入口。
+- 接受硬校验在 `HuiZhenServiceImpl`；前端三态和点击二次拦截在 `df-web-bui` 的 `hui-zhen-sq`。`df-web-zhuyuanhsz` 的公共会诊查询页与 `df-bff-lingchuangzy` 透传层无需为这次规则另改。
+- 参数值变更后，验收前同时清 `GONGYONG:CANSHUXX` 对应 Redis 键与前端参数缓存；只改库或只刷新页面会把旧模式误判为修复未生效。缓存细节联动 `dfhis-canshu-getlist-cache`、`dfhis-company-environment`。
+
+### 已验证与待复验
+
+- 已推 `feature-DFHIS-33614`：后端 `cd6b3a8662`、前端 `1bc2f73558`，基线均为 `RC_2.16.1_250514`。
+- 工单记录：后端先红后绿，四个会诊套件 26/26、后端 assemble 通过；前端先红后绿，六个会诊套件 71/71、生产构建通过；SQL 文件与云效字段双门禁通过。
+- 证据边界：以上是本地单测/构建和只读回读，`runtime_ui: not_verified`。部署并执行参数 SQL 后，仍须用真实页面复验默认 `1` 零变化、指定医生本人/他人、空医生有/无科室权限、发起方及 MDT 豁免。
 
 ## 契约与事务边界
 

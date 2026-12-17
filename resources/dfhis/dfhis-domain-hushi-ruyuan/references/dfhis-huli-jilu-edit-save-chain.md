@@ -1,6 +1,6 @@
 ---
 name: dfhis-huli-jilu-edit-save-chain
-description: DFHIS 病区护士站护理记录单（df-web-zhuyuanhsz / hu-li-ji-lu-dan-table）单元格编辑→同步→保存→回读显示链路口径与陷阱，以及打印链拓扑（DFHIS-33248 调查中已证：handlePrint→$yewugymk.print→df-rui-lang-pdf 双路 Launcher DLL/oss 转发、YBHLJLD、查普文版本号语义、152 /apps/12 旧构建）。用于护理记录单下拉/单选/多选/评分/血压等字段改选后保存还原、editInfo.items 残留旧值、ziFuZhi1/shuZhi1 提交旧值、getEditorOptions 提前将 value/label 对象压成 label、getCellValue 显示语义、jsonValue 清理误删、空串清空后旧数值回填、后端 getProcessedHuLiJlNew 透传与打印证据边界、护理表单特殊字符（°、×）打印/留存电子档乱码等需求或排障；也覆盖 DFHIS-32963 J06 VTE 腿围字段挂点（模板驱动数值字段、单位、保存链复用、双下肢腿围差非阻断提示与阈值参数）。来源 DFHIS-DFHIS-32996（2026-11-02，项目1132 皮肤温度 value '-','+','++' ↔ label 正常/稍低/低）、DFHIS-32963 J06（2026-11-10 只读骨架设计）、DFHIS-33248（2026-11-20 打印乱码调查，未结案）。触发词：护理记录单保存还原、字符下拉改选不生效、NursingRecordTable、getEditorOptions、syncToEditedHuLiJlMapRefactored、updateSimpleValueEditInfo、handleMainJl、editInfoUpdaters、editInfo.items 旧值、optionsRight、SelectEditor、单选直出、VTE 腿围、腿围测量、双下肢腿围差、J06、VTE_腿围差提示阈值_cm、护理表单打印乱码、打印特殊字符、护理记录单打印、handlePrint、getPdfSrc、generatePDFFromChorme、YBHLJLD、查普文版本、teShuZiFu、没有需要保存的数据、只填病情处理无法保存、新增或复制记录跳到已审核记录并误勾选、已审核的数据不能修改、multilineTextareaFields、saveRowEdit、addNewRow、handleCopyRow、getDisplayRowIndexByKey。
+description: DFHIS 病区护士站护理记录单（df-web-zhuyuanhsz / hu-li-ji-lu-dan-table）单元格编辑→同步→保存→回读显示链路口径与陷阱，以及打印链拓扑（DFHIS-33248 调查中已证：handlePrint→$yewugymk.print→df-rui-lang-pdf 双路 Launcher DLL/oss 转发、YBHLJLD、查普文版本号语义、152 /apps/12 旧构建）。用于护理记录单下拉/单选/多选/评分/血压等字段改选后保存还原、editInfo.items 残留旧值、ziFuZhi1/shuZhi1 提交旧值、getEditorOptions 提前将 value/label 对象压成 label、getCellValue 显示语义、jsonValue 清理误删、空串清空后旧数值回填、后端 getProcessedHuLiJlNew 透传与打印证据边界、护理表单特殊字符（°、×）打印/留存电子档乱码等需求或排障；也覆盖 DFHIS-32963 J06 VTE 腿围字段挂点（模板驱动数值字段、单位、保存链复用、双下肢腿围差非阻断提示与阈值参数），以及右键「新页开始／取消新页」点击报「保存失败,请重试!」（换页接口函数漏导入致 ReferenceError 被兜底文案掩盖、未保存草稿行只做本地标记不调接口不刷新、xinYeBz 须进两处 jlFields 与三条保存路径且复制行重置为 0、换页后仅无其他待保存修改时带 preserveDrafts 刷新；方法提取式沙箱按源码真实导入决定注入才测得出漏导入；触发词：新页开始、取消新页、换页接口、updateXinYeBz、handleContextMenuAction、new-page-row，DFHIS-33541）。来源 DFHIS-DFHIS-32996（2026-11-02，项目1132 皮肤温度 value '-','+','++' ↔ label 正常/稍低/低）、DFHIS-32963 J06（2026-11-10 只读骨架设计）、DFHIS-33248（2026-11-20 打印乱码调查，未结案）。触发词：护理记录单保存还原、字符下拉改选不生效、NursingRecordTable、getEditorOptions、syncToEditedHuLiJlMapRefactored、updateSimpleValueEditInfo、handleMainJl、editInfoUpdaters、editInfo.items 旧值、optionsRight、SelectEditor、单选直出、VTE 腿围、腿围测量、双下肢腿围差、J06、VTE_腿围差提示阈值_cm、护理表单打印乱码、打印特殊字符、护理记录单打印、handlePrint、getPdfSrc、generatePDFFromChorme、YBHLJLD、查普文版本、teShuZiFu、没有需要保存的数据、只填病情处理无法保存、新增或复制记录跳到已审核记录并误勾选、已审核的数据不能修改、multilineTextareaFields、saveRowEdit、addNewRow、handleCopyRow、getDisplayRowIndexByKey。
 ---
 
 # 护理记录单编辑保存/显示链路
@@ -105,7 +105,7 @@ DFHIS-33248 的 152 浏览器样例四点正文一致，证据见工单归档 `C
 2. **动态多行文本框列不生成 editInfo**。`NursingRecordTable.vue` 的 `syncToEditedHuLiJlMapRefactored`（~3249-3258）对 `multilineTextareaFields`（`xiangMuKjLx` 为 12/13/16 且非 `bingQingJlNr` 的动态多行文本列）提前 return，既不创建也不更新 editInfo（其后的 1137 分支因此成了死代码），`handleMainJl` 拿不到明细。按工单 CONTINUITY 的记录，这个提前 return 来自提交 `7660e3f19`（DFHIS-28583），未独立核对。同一链上 `analyzeFieldValue`（index.vue ~4895）与 `handleMainJl`（~5264）的 `isStringType` 没覆盖 `xiangMuKjLx` 12/13/16：缺 `shuJuLx` 时纯数字输入会被当成数值字段写进数值位。正确做法：多行文本列按字符串写 `ziFuZhi1`、`shuZhi1` 置 null，清空时两者都置 null。
 3. **点新增或复制后跳到前面的已审核记录并勾选**。`mixins/tableColumns.js` 的 `addNewRow`（~491-516）与 `handleCopyRow`（~360-385）用无参 `getRecordSubRowCount(record)` 估算新行的显示行号，缺多行展开相关参数，结果偏小（19 条记录展开成 29 个显示行时算出 19，应为 29）；这个偏小的索引被传给 `scrollToRow` 和延迟后的 `startEdit`，`startEdit` 于是取到前面的已审核记录，先 `selectedRows = [record]` 再弹「已审核的数据不能修改」。勾选本身是既有的选中/取消审核语义，不是根因。正确做法：按 `newRow.huLiJlId` 从表格实例精确解析主行显示索引（`getDisplayRowIndexByKey`），解析不到就不触发 `startEdit`，延迟后索引变了要重新滚动聚焦。红测要用「多条已审核记录 + 多行展开」的夹具，行数少时两种算法结果相同，测不出来。
 
-## 已审核/已CA签名禁删、取消审核三级权限、顶部删除按钮权限（DFHIS-33448，双仓已推送；152 实测返工 3 项已追加提交并入 16.1 RC 线，云效未回写）
+## 已审核/已CA签名禁删、取消审核三级权限、顶部删除按钮权限（DFHIS-33448，双仓已推送；152 实测两轮返工：首轮 3 项已入 16.1 RC 线，晚间一轮已入 16.1 与 15.3；云效回写未见记录）
 
 **场景**：新版护理记录单（`df-web-zhuyuanhsz` 的 `hu-li-ji-lu-dan-table/index.vue`、`mixins/tableColumns.js`、`NursingRecordTable.vue`；后端 `df-mic-bingliku` 的 `HuLiJlServiceImpl`），广丰区人民医院 SP20 线（`release_2.15.3_SP20_261013`）。护士全选后点顶部删除误删整单，已审核记录可被任何人撤销审核。前序单 DFHIS-33447 流水线在途时，产品正式建单 DFHIS-33448（来源 ORIGIN-11870）补了 3 项修改要求：顶部删除做成按钮权限（默认显示、提交之后不显示）、已审核/已CA签名记录禁删、新增三级权限【护理病历_允许取消审核他人审核的护理记录】。
 
@@ -151,6 +151,90 @@ DFHIS-33248 的 152 浏览器样例四点正文一致，证据见工单归档 `C
 - **验证与去向**：`item:120` 门下省独立隔离复测通过——Jest 3 套件 89/89（新增 5 条回归用例覆盖全部 3 项边界，基于 `@babel/parser` AST 提取真实生产方法执行）、ESLint 新增行 0 error；SP20 只读 `merge-tree` 0 冲突。增量已 `cherry-pick -x` 入 `RC_2.16.1_250514`（`cac2d0a56`）；SP20 补合发版后须对 3 场景（复制已审核行保存、第 2 页删空回退、删已保存行保留未删草稿）做现场实机复验。
 - **流水线卡死处置**：增量段 `frontend-live-fix` 的 `glm-5.4` 思考 663 秒（约 18 万字）没出正文而卡住，经用户明确授权后改在隔离工作树直收并追加提交。这是单次授权，不是绕开 `his-deliver` 双审的常规路径；再遇到先报卡点，由用户裁决。
 - **教训**：评审回执里「可能是某种返回」的假设，交付前要拿后端真实返回和页面草稿态各做一条反例；页面未验的「已推送」不等于「已修好」。
+
+**晚间二次实测追补（2026-12-07；自动审核记录的审核人归属＋签名验证弹窗职工下拉防遮挡，已同步合入 16.1 与 15.3。依据工单 `CONTINUITY.md`「晚间实测追补」节转述，评审未回源核对候选代码）**：
+
+- **自动审核记录要带审核人三字段**（后端 `HuLiJlServiceImpl`，前端 `dialog/shenHeNr.vue`）：`processHuLiJlNew`/`processHuLiJlNew2` 新增带 `shenHeBz=1` 的记录时一并写 `shenHeRen`/`shenHeRenXm`/`shenHeSj`；`shenHe` 取消审核遇到历史自动审核记录（`shenHeJlBz=1` 且 `shenHeRen` 为空）按 `jiLuRen`→`chuangJianRen` 比对是否本人，普通记录仍是无审核人即拒绝。**错误做法**（由修复内容反推）：自动审核只写审核标志、不写审核人，之后本人也撤不了审核。**正确做法**：前端提交自动审核时补带三字段，后端对旧数据按记录人/创建人兜底归属。单测 `HuLiJlServiceImplAuditDeleteGuardTest` 45/45（新增 6 条）。
+- **签名验证弹窗的层级与「点空白关闭」**（`components/editors/checkUserValidate.vue`、`FloatingEditor.vue`、`NursingRecordTable.vue#handleDocumentClick`）：验证弹窗的 `df-dialog` 加 `append-to-body`、`modal-append-to-body` 与独立 `custom-class`；签名编辑器 `zIndex` 降到 `1000`（低于 `PopupManager` 弹窗层）；`handleDocumentClick` 放行验证弹窗、遮罩和职工下拉上的点击。**错误做法**：只调 `z-index`——职工下拉的点击仍会被文档级点击监听当成「点了空白」而关掉签名编辑器。Jest 3 套件 93/93（新增 4 条）。
+- **去向**：`df-mic-bingliku` `feature-DFHIS-33448`=`f1e40411`、`RC_2.16.1_250514`=`9e94b9b7`、`release_2.15.3_250515`=`3acce519`；`df-web-zhuyuanhsz` `feature-DFHIS-33448`=`222683a2`、`RC_2.16.1_250514`=`c3365344`、`release_2.15.3_250515`=`be1bce2b`（两线隔离合入后均复跑单测与构建，远端回读一致，钉钉通知已发）。该节未记载 SP20 线与云效回写，以工单现值为准。
+
+## 「新页开始／取消新页」点击报「保存失败,请重试!」（DFHIS-33541，feature 两条提交已推；16.1 已合入并过 152 实机复验，SP20／15.3 线未合）
+
+来源：DFHIS-33541（2026-12-11，广丰区人民医院，SP20 线现场反馈）。新版护理记录单在行上右键点「新页开始」或「取消新页」，未保存新增行与已保存行都弹 `保存失败,请重试!`。**152 线上 16.1 包（`RC_2.16.1_250514@ed1919d27`）同样复现，不只 SP20。** 以下按交付提交 `06f785b51c`（`feature-DFHIS-33541`，基线 `release_2.15.3_SP20_261013`）源码直读，并回读工单目录 `evidence/portal-152-verify/{baseline,fixed}/result.json`；行号会漂移，按方法名定位。同日 17:21 又推一条续修提交 `032dfdc89`（第 4～6 条与 3 例新测试出自它，同样按工位源码直读）；续修的触发原因晚间已在工单 `CONTINUITY.md` 落盘，记作「Code Review 补修」（工单目录仍无重开证据件、无新评论 ID），是独立评审补漏，不是测试打回。
+
+**口径**：
+
+- 换页接口由 `@/apis/lc-bingliku` 导出（请求路径 `/api/lc-bingliku/huLi/…`），入参 `{ huLiJlId, caoZuoLx }`，`caoZuoLx` 1＝新页开始、2＝取消新页。据交付说明，后端 `df-mic-bingliku` 的新增、更新保存入口都已支持 `xinYeBz`（评审未回源核后端）。
+- `xinYeBz`（1／0）是主记录字段，不是明细字段：`index.vue` 与 `mixins/tableColumns.js` 两处 `jlFields` 都要带它，`handleMainJl` 的编辑、批量新增、单人新增三条路径与弹窗编辑 `dialog/xinZeng.vue` 才不会丢标记；`addNewRow` 默认 `0`，复制行（`handleCopyRow`、`initCopyRowEditInfo`）必须重置为 `0`。
+- 行首蓝虚线：`NursingRecordTable#getRowClasses` 只在主行（`subRowIndex === 0`）且 `xinYeBz` 为 `1` 或 `'1'` 时输出 `new-page-row`。
+
+1. **用了没导入的接口函数，异常被兜底文案掩盖**。`index.vue#handleContextMenuAction` 的 `setNewPage`／`cancelNewPage` 调 `updateXinYeBz`，其中用到的换页函数没从 `@/apis/lc-bingliku` 导入，抛 `ReferenceError` 落进 `catch`，统一弹 `保存失败,请重试!`；152 基线态控制台为 `updateXinYeBz error: ReferenceError: … is not defined`，0 次换页请求。**错误做法**：见到「保存失败」就查后端接口、权限或数据。**正确做法**：先看 Network 有没有发出请求；没发请求就看控制台里 `catch` 打出的原始异常，兜底文案不是根因。
+2. **未保存草稿行不能调换页接口，也不能刷新**。草稿行（`isAdd`，主键形如 `new0`）没有库内主键，调接口无效；标记后直接重刷列表会清空草稿。**正确做法**：`updateXinYeBz` 先用 `isUnsavedHuLiJlRow(row)` 分流，草稿行只走 `syncLocalXinYeBz`（同步 `tableData`、表格实例行、`editedHuLiJlMap` 及其 `originalValues`）并提示「已标记为新页开始，保存记录后生效」，不发请求、不刷新，标记随后续「保存」落库。
+3. **已保存行换页后的刷新不得冲掉草稿或其他已保存行的待保存修改**。只有 `!hasSavedRowPendingEdits()` 时才 `getTableData(undefined, { preserveDrafts: true })`（沿用上一节 DFHIS-33448 的草稿保留参数）；存在其他待保存修改时只同步本地行与 `editedHuLiJlMap`；接口已成功而刷新失败只 `console.warn`，不得再弹「保存失败」。
+
+4. **浮动编辑器开着时，「有没有待保存修改」不能只查编辑态表**。正在编辑、还没回车或失焦提交的单元格内容只在表格实例的编辑器里，没进页面级的已保存行编辑态表，`hasSavedRowPendingEdits()` 查不到。**错误做法**：已保存行切新页成功后，见编辑态表为空就刷新列表，用户正在输入的内容被冲掉。**正确做法**：先看表格实例的编辑器是否可见，可见就先 `await` 它的 `commitEdit`（来源参数传 `contextMenu`）；提交返回 `false`、提交后编辑器仍可见（校验拦住没关）或提交抛异常，都记为「有未提交的编辑器」——换页接口照常调用、本地行照常同步，但**不刷新**；刷新条件是「没有未提交的编辑器，且没有其他已保存行的待保存修改」。
+5. **按主键同步行状态：三处都改，主键先转字符串再比**。标记后的本地同步要同时改页面数据、表格 Adapter 的数据列表、编辑态表（已保存行连它的原始值一起改）；扁平结构里同一主键可能对应多行，要全部更新，不能只改被点击的那一个对象；主键有数字和字符串两种形态，严格相等会漏，统一 `String()` 后比较，编辑态表的键先按原值取、取不到再按字符串键取。
+6. **保留草稿的刷新要取 Adapter 行上的实时值**。`getTableData(…, { preserveDrafts: true })` 保留草稿行时，页面数据上的草稿行是旧值——刚录入、还没提交的单元格只写在 Adapter 数据列表的那一行上，要按主键找到实时行合并（实时行优先），否则刷新一次就把刚敲的内容退回旧值；刷新请求失败要在清空编辑态表之前复位加载态并抛出，不能把用户的待保存内容清掉；末页删空后递归重取末页时，把已算好的保留草稿和保留编辑态原样带下去。
+
+**测试锚点**（`tests/unit/nursingRecordNewPage.spec.js`，14 例：首版 11 例，续修加 3 例——浮动编辑器先提交的两场景、主键字符串化与多行同主键、保留草稿取实时值与刷新失败不清编辑态）：
+
+- **方法提取式沙箱必须按源码真实导入决定注入，否则漏导入测不出来**。本页既有套件从 SFC 抽方法进沙箱、依赖全部注入，漏导入的函数在沙箱里照样存在。**错误做法**：无条件把接口 mock 放进上下文。**正确做法**：用 `@babel/parser` 解析 `index.vue` 脚本，取 `@/apis/lc-bingliku` 的导入名集合，集合里没有该函数就不注入，让沙箱真实抛 `ReferenceError`；另加一条「该函数已导入且 import 语句恰好 1 条」的断言。辅助方法（`isUnsavedHuLiJlRow`、`syncLocalXinYeBz`、`hasSavedRowPendingEdits`）按「源码 methods 里存在才加载」处理。工单记录：改前 9 败 2 过，改后 11/11；护理记录单 9 套件 210/210。
+- **152 实机 A/B 取证配方**：只把门户 `/apps/12/` 换成本地构建包。基线态断言弹错且换页请求 0 次；修复态对一条已保存行真实调用换页接口（`caoZuoLx` 1 再 2）并回读，测完恢复原值；草稿行的「保存」在浏览器侧拦截请求体，确认携带 `xinYeBz: 1`，不向共享环境写测试数据。
+
+**交付状态**（2026-12-11 17:21 续修后核对）：云效已流转「开发测试」；feature 分支两条提交（`06f785b51c`、`032dfdc89`）均已推（原仓分支日志与远端跟踪引用核对）。16.1 合线在途：工单目录合并副本 `his-release-merge/20261211-161/web/df-web-zhuyuanhsz` 已把两条提交先后 cherry-pick 到 `merge/20261211-161/df-web-zhuyuanhsz`（`27b2a6e1`、`ca5d2644`），副本里已有构建产物；**是否已推 `RC_2.16.1_250514` 未核到**（副本的远端跟踪引用与日志、原仓当日远端跟踪日志都没有推送痕迹，按地址推送不留痕），合线后的单测结果、钉钉通知、云效回写均未见落盘；15.3、SP20 等线此前只做过只读 `merge-tree` 无冲突预检，未见合入。续修后的 152 实机 A/B 未重跑（`evidence/portal-152-verify` 仍是首版 10:43 的结果）。发版后待现场验：合版后的「新页开始」标记与实际打印分页效果（152 未验打印）。
+
+**交付状态更新（2026-12-11 晚复核，取代上段「16.1 合线在途」）**：16.1 已落地——两条提交 `cherry-pick -x` 进 `RC_2.16.1_250514`（`1808e54f5`←`06f785b51`、`a640878e1`←`032dfdc89`，区间 `49d95c0c4..a640878e1`），远端回读 `a640878e1`，钉钉通知已发，临时合并副本已清理。唯一 1 处冲突在 `mixins/tableColumns.js#handleCopyRow` 的同点插入：目标线已有另一单加的「复制行时重置标志」，与本单的 `xinYeBz: 0` 按原 diff 都保留——复制行要重置的字段不止一个，解这类冲突别二选一。合线后全量：护理记录单 11 套件 257/257、全量 Jest 64/64 套件 802/802、纯 Node 边界 7/7；只有 `tests/unit/yiZhuBianGeng33136.spec.js` 7 项失败，在未改动的基线 `10e312170` 上同样失败（16.1 存量断言滞后，非本需求引入）。续修后的 152 实机 A/B 已用最新 16.1 构建重跑：`evidence/portal-152-verify-161/fixed/result.json` `verdict: PASS`（换页接口真实往返 4 次后 `restoreCheck.restoredOk: true`，`pageErrors` 为 0；`loginPageErrors` 里仍有壳的「请用专用浏览器打开」1 条，属登录页噪声）。**仍未做**：本单是客户现场所在的 SP20 线反馈，目前只合了 16.1，SP20、15.3 线未见合入——不合 SP20 现场不会生效；16.1 合线结果未回写云效（交付评论仍是首版 `24966086`，「客户端变更」仍只写 feature 分支）。
+
+## 点选已审核行后点「保存」即被取消审核（DFHIS-33546，feature 已推、16.1 已合入 `c7faf8d07`，待合 SP20 等线）
+
+来源：DFHIS-33546（2026-12-11，广丰区人民医院，父项 ORIGIN-11938；SP20 线现场）。病区护士站表格式护理记录单（血糖监测、一般、危重症等）里，参数【护理记录单_护士是否支持修改已审核的数据】为 `0` 时，点一下已审核行（提示「已审核的数据不能修改」，编辑／删除置灰），再点「保存」却弹「保存成功」，该行签名栏清空、审核被取消。以下按交付分支 `feature-DFHIS-33546`（基线 `origin/release_2.15.3_SP20_261013` `77c8c2847`，最终提交 `243db790fdcfe68ee323a13c71daa38786222e4d`，7 文件）源码直读并对照工单 `evidence/` 产物核对。
+
+**根因链**（缺陷形态据工单 CONTINUITY 对 SP20 源码的定位，评审未读改前代码；修复后的形态为评审直读）：
+
+1. **点击选行阶段提前初始化编辑态**。表格 `NursingRecordTable.vue#onTbodyClick`（工单 CONTINUITY 记作 `handleCellClick`，源码里没有这个名字，以源码为准）在判断「列可编辑」「进入编辑前校验」之前，就无条件延时调 `ensureEdit`，把这一行写进页面的已保存行编辑态表（`editedHuLiJlMap`）。后面的校验只拦住了「打开编辑器」，拦不住已经写进去的编辑态。
+2. **「保存」提交的是编辑态表全集**。`index.vue#saveRowEdit` 把 `editedHuLiJlMap` 整体经 `handleMainJl` 提交，审核标志写死 `0`；后端 `df-mic-bingliku` `HuLiJlServiceImpl#processHuLiJlUpdate` 按入参落库（既有的「修改后重审」语义）。于是「只点了一下」变成「修改并取消审核」。
+3. 同页其他编辑入口（底部插入病情、同步体温单、取消签名角标、右键清空、增删出入量子行、历史复制覆盖、导入医嘱入量、编辑汇总小结、批量页同步体温单）原本也没有已审核锁拦截。
+
+**错误做法**：给「打开编辑器」的校验加个提示就算修好；或改后端、加数据库约束去拦。该参数只配在应用 12（`yingyongid='12'`，值 `0`，说明写明前端控制），后端无条件阻断会误伤允许修改已审核记录的医院和其他应用。
+
+**正确做法**：
+
+- **选中不能带「进入编辑」的副作用**。编辑态初始化统一放在 `startEdit` 通过 `beforeEditMethod` 校验之后（工作区 `onTbodyClick` 的选行分支里已删掉提前的 `ensureEdit`，留有注释说明）。改动任何「点击即预初始化编辑」的性能优化前先问：校验否决后，预初始化写进去的东西谁来撤。
+- **审核锁判定只写一个谓词**。工作区 `index.vue#isRowAuditEditLocked(row)`：新增行（`isAdd`）不算；参数值为 `0` 才启用；审核标志按「表格源行 → 编辑态原始值 → 行自身」取值；用 `Number(标志) === 1` 判定，不用真值判断（字符串 `"0"` 为真值，会把未审核行误判成已审核）。`beforeEditMethod`、`ensureEdit`、`saveRowEdit` 与同页各编辑入口都走它——保存侧的兜底过滤不能省，防的是别的路径再次污染编辑态表。
+- **参数不为 `0`（允许修改）时守住「未改不提交」，且防四类连锁返工**（r2 源码直读修订，取代此前「仅归一时间精度」的推测）：
+  - **表头基线取初始化快照，不拿详情接口回填值对比**：`index.vue#ensureEdit` 首次把行写入 `editedHuLiJlMap` 时，从当前表格行截取表头字段快照存入 `_initHeaderSnapshot`；`saveRowEdit` 判表头变更优先对比 `row._initHeaderSnapshot || row.originalValues`。原因：详情接口（`getHuLiJlXxByBingRen`）回填进 `originalValues` 的记录时间常带秒（如 `2026-12-09 20:04:00`），与列表行展示值（`2026-12-09 20:04`）精度不同，直接对比会把「仅点选未改动」误判成已修改并清空审核态（`AC-005b` 实证）。
+  - **内部元字段必须从 DevExtreme 行更新中排除**：挂在 `editedHuLiJlMap[id]` 上的 `_initHeaderSnapshot`、`_hasUserEdit` 等 `_` 前缀元字段，必须在 `index.vue#onRowUpdatingDx` 的直接字段遍历处加 `!key.startsWith('_')` 过滤，防止泄漏进 `e.newData`（`AC-003c`）。
+  - **「先改行再初始化」与早退分支必须显式打脏标记，否则参数=1 的真实修改会被静默吞掉**（`AC-006c` 实证四类入口）：① `NursingRecordTable.vue#syncToEditedHuLiJlMapRefactored` 只要 `newData` 含非辅助键（非 `_jsonValue`/`_lines`/`_lineCount`）即置 `editedRow._hasUserEdit = true`，且病情备注 `1137` 早退分支内必须同步置 `editInfo.editBz = 1`（原分支早退在 `editInfo.editBz = 1` 之前，修改 `1137` 会被误判成未修改）；② 主表复选框 `handleCheckboxChange`（同步体温单）与 `deleteSignature`（取消签名）先修改 `record` 再调 `ensureEdit`，此时 `_initHeaderSnapshot` 截到的已是新值、表头对比恒为无变化，全靠 `syncToEditedHuLiJlMapRefactored` 写入 `_hasUserEdit = true` 保住提交；③ `index.vue#insertContent`（文本与 `condition` 明细）及 `changeTongBuTwdBz` 同样显式置 `_hasUserEdit = true`（`condition` 同步置 `j.editBz = 1`）。
+  - **只读加载豁免与锁态防御**：`mixins/tableColumns.js#initCopyRowEditInfo` 复制已审核行时须传 `{ allowReadOnlyLoad: true }` 穿透 `ensureEdit`→`searchDataById`，并把加载与复制体包进 `try/finally` 确保异常时仍清理原已审核行的临时编辑态（`AC-004b`）；`NursingRecordTable.vue`／`Column.vue` 复选框绑定 `:disabled="isRowAuditEditLocked(...)"`、`handleCheckboxChange` 锁定时回滚 `event.target.checked`、`syncToEditedHuLiJlMapRefactored` 入口拦截锁行且在 `ensureEdit` 返回 `false` 后守卫 `if (!editedRow) return` 防 `TypeError`（`AC-003c`）。
+
+**测试锚点与独立复审（已提交 `243db790f`）**：`tests/unit/nursingRecordAuditSaveGuard.spec.js` 从首版 9 例（改前 7 败 2 过 `unit-red.log` → 首版 9/9 `unit-green-focused.log`、护理记录单 12 套件 258/258 `unit-green-all-nursing.log`）扩展至 **14 例**；独立复审第 1 轮判 `FIX`（2 P0 + 2 P1，即上文 r2 四项修复），r2 中途曾红 `AC-005b`（13/14），改用 `_initHeaderSnapshot`＋`_hasUserEdit`＋`1137` 置 `editBz=1` 后复跑 `unit-green-focused-r2.log` **14/14 PASS**、护理记录单 12 套件 `unit-green-all-nursing-r2.log` **260/260 PASS**，独立复审第 2 轮 `PASS`。首版 9 例覆盖：点已审核行后超过 100ms 再保存不提交、只读列同理、标志为字符串 `"0"` 不误判、已审核行 A 与未审核行 B 混合只提交 B、直接调 `ensureEdit`／`saveRowEdit` 被拦、九个兄弟入口统一拦截、复制已审核行不残留原行编辑态、参数允许修改时未改不提交与真实修改正常提交；r2 新增 5 例覆盖：表头时间秒数格式差异不误保存（`AC-005b`）、仅改表头病情处理正常保存（`AC-006b`）、复制行加载抛错 `finally` 仍清理原行临时条目（`AC-004b`）、复选框/`syncToEditedHuLiJlMapRefactored`/出入量底层增删拦截与 `onRowUpdatingDx` 不泄漏 `_` 元字段（`AC-003c`）、参数=1 时经 `1137`／复选框／取消签名／`insertContent(condition)` 四路真实修改均可正常保存（`AC-006c`）。`build-r2.log`（23:39:31）为 `Build complete`（`dist/js/app.b8d27e26.js`）；`ui-spec-review-r2.json` 扫 5 文件报 30 处既有存量样式违规（改动行违规 0）；`eslint-r2.json` 按整文件计 6 个改动文件报错数（未做 diff 过滤），与首版 `eslint.log` 一样不能单独当通过证据。
+
+**152 实机 A/B（2026-12-11 晚已用 r2 最终构建重跑 PASS）**：`e2e/verify-audit-save-guard-152.cjs` 在 152 真实门户跑两遍。基线态用线上基线包——点选合成已审核行后编辑态表就含该行，点「保存」发出 1 次保存请求（`dtoState: 1`、审核标志 `0`）并弹「保存成功」，缺陷复现；修复态把门户 `/apps/12/` 回源到 **r2 最终本地构建**（29 个本地资源、`js/app.b8d27e26.js`、`finalBundleLoaded: true`）——点选后编辑态表为空、保持行选中态，保存 0 次请求、提示「没有表格编辑过需要保存的数据」，`targetPhaseErrorCount: 0`。取证面是「真实门户登录＋浏览器侧注入脱敏合成已审核行＋保存请求零写拦截」，参数真值 `0` 取自真实接口：不动任何真实病人的已审核记录，证明的是「发不发请求、载荷是什么」，不证明库内落库。「保存会破坏已审核数据」这类缺陷做门户 A/B 按这个面来，别拿真实已审核行试写。**两项 E2E 取证防坑**：① **读结果件别只看 `status`**：`result-base.json` 与 `result-fixed.json` 的 `status` 都是 `PASS`——基线态的 PASS 指「基线复现成立」，结论要看 `mode` 加 `saveCount`／`baselineReproducedPollutedMap`／`baselineReproducedSaveAuditedReset`。② **表格业务列复选框禁用态定位必须排除首列行选择框**：`NursingRecordTable.vue` 每行首个 `input[type="checkbox"]` 位于 `td[data-field="__selection__"]`（行选择列，必须保持可勾选以支持取消审核），业务列（如同步体温单）复选框在后续 `.checkbox-cell` 内；本单脚本用裸 `tr[...] input[type="checkbox"]` 命中的是首列行选择框，`result-fixed.json` 实际记录 `auditedCheckboxDisabled: false`，但工单 `CONTINUITY.md` 与 PRD 却误写为「同步复选框置灰禁用」。**正确做法**：断言业务列复选框须限定 `.checkbox-cell input[type="checkbox"]` 或精确 `td[data-field="<列字段>"]`，交付说明的运行态结论必须与原始 `result.json` 逐字段核对，不得把源码预期直接写成运行态实测结果。
+
+**交付状态与证据边界（2026-12-11 晚回填）**：`df-web-zhuyuanhsz` 分支 `feature-DFHIS-33546` 提交 `243db790fdcfe68ee323a13c71daa38786222e4d` 已推送远端回读一致（变更 7 文件：`Column.vue`、`NursingRecordTable.vue`、`index.vue`、`mixins/tableColumns.js`、`piLiang.vue`、`tabs/huliJLNew.vue`、`tests/unit/nursingRecordAuditSaveGuard.spec.js`）；`SP20 / 15.3 / SP21 / RC_2.16.1` 四线只读 `merge-tree` 均 `CLEAN`（彼时尚未合入任何发布线）。云效已回写大白话评论 `24985270`、交付评论 `24991415`、两张修复前后对比图，`客户端变更=df-web-zhuyuanhsz：feature-DFHIS-33546`，`是否AI修改=是`，已流转「开发测试」交接文书默认负责人。根因第 1、2 条的改前形态与后端落库语义出自工单 CONTINUITY；修复后的核心路径已由评审直读源码核对，业务列复选框禁用态以 `AC-003c` 单测与源码直读为准（152 E2E 脚本未精确测到 `.checkbox-cell`）；发版部署至广丰区人民医院现场后须在生产真实血糖监测记录单与一般护理记录单上做最终复核。
+
+**16.1 合线与跨工单适配防坑（2026-12-12 00:35 回填，源码直读 `his-release-merge/20261212-16.1` 副本）**：`RC_2.16.1_250514` 已完成隔离合入并推送（`a640878e1..c7faf8d071da232c77d61cd5bca1ee994ef11199`，8 文件 +1431/-63，本地远端跟踪日志 `update by push` 与工单 `ls-remote` 回读一致；期间 2 次 `amend`、独立代码复审第 2 轮 PASS；护理单测 14/14 套件 294/294 PASS、测试 ESLint 0 报错、Node `18.x` 生产构建通过、钉钉通知已发；未触发线上部署，临时合并副本尚未清理）。16.1 基线在 `DFHIS-33546` 之前已先合入 `DFHIS-33541`（右键换页）与出入量汇总行审核/只读改造，直接 cherry-pick 暴露出 3 类跨工单联动坑，后续向任何包含这两笔改动的发布线合入均须同步核对：
+- **已落库旁路写表头字段必须同步更新 `_initHeaderSnapshot`（`DFHIS-33546` × `DFHIS-33541`）**：场景——参数=1（允许改已审核行）时，先点选已审核行建立编辑态（`_initHeaderSnapshot.xinYeBz = 0`），再右键「新页开始」经换页接口落库并调 `syncLocalXinYeBz(row, 1, false)`，未做其他编辑即点「保存」。错误做法——`syncLocalXinYeBz` 只更新 `editedRow.xinYeBz` 与 `originalValues.xinYeBz`、不更新 `_initHeaderSnapshot.xinYeBz`，导致 `saveRowEdit` 对比快照误判为有表头修改并提交清空审核态。正确做法——任何已落库旁路写入（`!isUnsaved`）同步更新 `editedRow._initHeaderSnapshot` 对应字段，并增补单测 `AC-005c` 锁定。
+- **方法提取式单测的跨工单沙箱守卫**：`index.vue#ensureEdit` 调用新增谓词须写 `typeof this.isRowAuditEditLocked === 'function' && this.isRowAuditEditLocked(row)`，避免仅提取 `ensureEdit` 而不注入新方法的既有单测套件（如 `nursingRecordNewPage.spec.js`）在合线后因未定义函数报错。
+- **同点冲突保留既有只读守卫并更新旧断言**：`NursingRecordTable.vue` 合入 16.1 时，复选框 `:disabled` 与点击/删除签名守卫须保留目标线既有的历史表 `uneditable` 和汇总行只读拦截、消除 `handleSignDelete` 重复声明，并把汇总行测试 `nursingRecordSummaryAudit.spec.js:432-436` 里「点只读列仍预期触发延迟 `ensureEdit`」的旧断言改为断言不触发。**仍未做**：客户现场所在的 SP20 线（及 15.3 / SP21）尚未合入，合线结果也尚未回写云效。
+
+## 病情观察及措施尾空白、首行缩进与打印空白页（DFHIS-33576，三业务仓已合 16.1；DDL 部署后实库与物理打印待验）
+
+**场景**：旧版弹窗、新版表格／弹窗及批量录入的 `bingQingJlNr` 末尾混入半角／全角空格、回车、制表符、NBSP 或零宽空白，会在保存前撑大 `neiRongZhs`，打印预览出现整页空白表格。首行空格又是医院书写习惯，不能随尾空白一起全院强删。
+
+**错误做法**：只保留旧版 `endsWith('\n')` 的局部处理；在算行数或判空之后才清洗；只改前端而保留后端直写旁路；默认删除所有前导空格；给出入量汇总行、审核记录行也加首行缩进；把某院配置写成通用 SQL 的 `UPDATE`。
+
+**正确做法**（本评审直读交付工位的 Java／JS formatter、`HuLiJlServiceImpl`、测试源码与 SQL）：
+
+- **尾前去后**：末尾上述空白默认一律清除，正文中间的空格与换行保留；纯空白归一为 `''`。首行由 `df_bingli.gy_hulidj.bingqingshsjzfs`／DTO `bingQingShSjZfs` 控制：`null`／负数（默认 `-1`）保持原前导空白，`0` 全去，`>0` 先清原前导空白再统一补 N 个半角空格；重复保存幂等，空正文不补空格。
+- **特殊行只去尾**：`huiZongJlBz=1` 的出入量汇总行与 `shenHeJlBz=1` 的审核记录行不做首行缩进。前端必须先格式化，再判空并计算 `neiRongZhs`；逐一覆盖旧版弹窗、旧版列表汇总编辑、旧版批量、新版弹窗、新版表格／批量及汇总编辑，避免只修截图入口。
+- **后端同口径兜底**：`saveHuLiJl` 与 `saveHuLiJlNew` 的新增／修改链均在落库前按 `huLiDjId` 批量取单据配置；启用配置查不到的历史停用单据须补查 `qiYongBz=0`。配置服务未注入或单据未命中时按 `-1` 安全降级，仍去尾空白、不阻断保存。前后端空白字符集与三档语义必须一致。
+- **跨仓契约与兼容默认值**：字段单源改 `df-his-api` 的 `DTO_GY_HuLiDj`，同步业务实体并发布 snapshot；消费方清掉本地临时代理产物后用远端依赖重编译，再 `javap` 核字段及访问器，不能只凭本仓编译成功。DDL 仅加列并默认 `-1`，医院要顶格时在主数据界面设「处理 -> 0」，不在通用脚本写单院更新。
+- **复审返工——配置传递不能丢行身份**：新版表格若只读 `this.jiluRow` 却未声明 prop，父组件传入的配置兜底会静默失效；须声明 `jiluRow`，`getTiZheng()` 切换数据时重置本组件配置，再按当前组件值、`jiluRow`、批量当前行依次回退。编辑审核记录时还须在 payload 保留 `shenHeJlBz`，否则该记录会被误当普通行加首行缩进。
+- **复审返工——缩进必须有限且有统一字符集**：主数据输入限制 `0..50`，后端保存与 formatter 也把极大值钳到 50，避免恶意或异常入参触发超大字符串分配；不能只靠输入框 `:max`。JS 尾空白正则补齐 `\u001C-\u001F`，与 Java `\s` 的控制字符口径对齐；禁用态输入框用空白占位，不显示易被误认为有效配置的 `0`。
+- **复审返工——更新时的 `null` 不是恢复默认**：新增行 `null` 可归一为 `-1`，但更新已有单据时，`bingQingShSjZfs=null` 可能来自未带新字段的旧前端或局部表单。错误做法是直接写 `-1` 覆盖医院已有缩进；正确做法是按 `zhuJianId` 批量 `findAllById` 取回原值，仅对确实缺失的旧值再回退默认，然后统一做范围规范化。
+
+**证据边界**：最终共享契约为 `df-his-api/dev@7d495dd8`；feature 终态为后端 `97c26e43`、主数据 `c113296e`、护士站 `f2cd3981`，三业务仓已分别合入 16.1 `fb2e1d57`、`385a6351`、`1bd62feb4`。工单记录后端 5 套 68/68、主数据 22/22＋5/5、护士站 18 套 365/365 及构建均通过；199 真实门户挂本地 dist 的 dry-run 已覆盖主数据切换、新旧版保存报文与缩进场景。本评审直读最终 `HuLiDjServiceImpl`、新版表格和弹窗关键修复，未复跑测试或独立回读远端。16.1 环境仍须先执行 DDL 并部署三业务仓，再验真实写库刷新回显、物理打印无空白页；dry-run 与合成报文不能替代这些验收。
 
 ## 关联技能
 

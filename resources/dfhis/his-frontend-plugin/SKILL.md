@@ -1,12 +1,12 @@
 ---
 name: his-frontend-plugin
-description: 东昉 HIS 锚点插件平台的通用前端插件开发技能：结合 HIS MCP 取证（锚点定义/现有插件/字典），按 5 种原型（校验拦截/数据上送/链接调阅/规则提醒/扩展按钮）生成单文件 JS 插件工程，并用本地模拟器跑通 5 类场景输出调用例子。触发词：HIS 插件开发、锚点插件、前端插件、performAction、gy_chajian、插件管理平台、第三方对接插件、开单校验、数据上送、调阅弹窗、扩展按钮。
+description: 已并入 `his-plugin-dev`（锚点插件 + 9059 MagicAPI 双端一体化入口，配套本机 stdio MCP）；新任务请加载该技能。本技能仅在未安装 his-plugin-dev MCP 时作存量前端脚手架向后兼容入口：5 种原型（校验拦截/数据上送/链接调阅/规则提醒/扩展按钮）选型、node 脚手架与本地模拟器、平台在线编辑器格式与注册清单。触发词：performAction、gy_chajian、插件管理平台、第三方对接插件、开单校验、数据上送、调阅弹窗、扩展按钮。
 agent_created: true
 ---
 
 # HIS 前端插件开发（通用）
 
-> **一体化推荐入口**：锚点插件与 9059 MagicAPI 双端全流程开发、44 成员 `node:vm` 沙箱调试、增量发布回读与安全回滚优先使用 [`his-plugin-dev`](../his-plugin-dev/SKILL.md)（配套本机 stdio MCP `his-plugin-dev`）；本技能继续保留作存量前端脚手架向后兼容入口。
+> **已并入 `his-plugin-dev`**（合并目标：[`his-plugin-dev`](../his-plugin-dev/SKILL.md)，配套本机 stdio MCP `his-plugin-dev`）。2026-12-15 技能库整理：两者同属 HIS 锚点插件前端开发、触发词重叠，锚点插件与 9059 MagicAPI 双端全流程开发、44 成员 `node:vm` 沙箱调试、增量发布回读与安全回滚以 `his-plugin-dev` 为唯一入口；本技能独有的 5 原型选型表、node 脚手架与本地模拟器、平台在线编辑器格式与注册清单、failOpen 等硬性规则已在 `his-plugin-dev`「参考文档」留指针。本文件保留为未安装 his-plugin-dev MCP 时的存量前端脚手架向后兼容入口，不再作为新任务的默认入口。
 
 ## 概述
 

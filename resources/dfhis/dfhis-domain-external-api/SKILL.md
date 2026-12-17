@@ -1,6 +1,6 @@
 ---
 name: dfhis-domain-external-api
-description: 东昉 HIS OAPI MagicAPI（编写/调试/发布）、SAPI 住院计费与 DFSAPI 外部接口报文格式、第三方/移动护理（医沃等 `/df-sapi/yiDongHl/*`）入站回写失败排障、主数据导入模板与资质维护、真实壳启动校验、洛宁早高峰巡检及售前演示取证的业务口径与排障索引。涉及 MagicAPI、OAPI、SAPI、移动护理回写、主数据导入或运维巡检时触发，先查本索引再按需读取对应 references 文档。
+description: 东昉 HIS OAPI MagicAPI（编写/调试/发布）、SAPI 住院计费与门诊预结算/结算待收费明细匹配（撞秒平方膨胀与 1 对 1 核销，DFHIS-33511）、DFSAPI 外部接口报文格式、第三方/移动护理（医沃等 `/df-sapi/yiDongHl/*`）入站回写失败排障、主数据导入模板与资质维护、真实壳启动校验、洛宁早高峰巡检及售前演示取证的业务口径与排障索引。涉及 MagicAPI、OAPI、SAPI、待收费项目发生变更、移动护理回写、主数据导入或运维巡检时触发，先查本索引再按需读取对应 references 文档。
 ---
 
 # DFHIS 外部接口（OAPI/SAPI）、主数据与现场运维领域知识库
@@ -24,6 +24,7 @@ description: 东昉 HIS OAPI MagicAPI（编写/调试/发布）、SAPI 住院计
 | `dfhis-oapi-magicapi-write` | 编写或改造 DF OAPI（MagicAPI 二开）动态接口脚本。用于新增前置机/集成平台接口、改 MagicScript、对接 DF-SAPI 与第三方 HTTP、SM3/SM4 与 AES 加解密、SQL 与事务、公共函数抽取、OAPI 定时脚本锁与水位；... | [dfhis-oapi-magicapi-write](references/dfhis-oapi-magicapi-write/SKILL.md) |
 | `dfhis-oapi-publish` | DF OAPI（MagicAPI）动态接口增量发布与更新；主动询问地址和凭据，防覆盖更新并回读校验，地址不通时交付可导入压缩包；全量发布需明确确认。不用于 Jenkins 整包发布。 | [dfhis-oapi-publish](references/dfhis-oapi-publish/SKILL.md) |
 | `dfhis-oapi-test-debug` | 测试与调试 DF OAPI（MagicAPI 二开）接口脚本。用于验证新写/改造接口、复现现场报错、按手册隔离验证顺序做静态检查→草稿/沙箱→脱敏样例→副作用核对，以及安全冒烟与故障定位（超时/非成功/解析失败/业务拒绝）。禁止用真实收费、发药、退费等有副作用... | [dfhis-oapi-test-debug](references/dfhis-oapi-test-debug/SKILL.md) |
+| `dfhis-sapi-daishoufei-mx-match` | 排查或修改 df-sapi 门诊预结算/结算（`/shouFei/menZhenYjs`、`/shouFei/menZhenJs`）误报「待收费项目发生变更,请重新拉取待收费项目,重新结算」（体检/自助机撞秒同项目多条明细平方膨胀）时使用。覆盖 `feiYongMxId` 主键唯一锁行、7 字段 1 对 1 消费核销与按医嘱筛选循环缺 `break`。来源 DFHIS-33511。 | [dfhis-sapi-daishoufei-mx-match](references/dfhis-sapi-daishoufei-mx-match.md) |
 | `dfhis-sapi-jifei-zhuyuanjfdjf` | 扩展或排障 df-sapi 第三方住院计费单接口 /jiFei/zhuYuanJfdJf（药敏试验补计费、手麻/SPD/检验/检查计费）时使用。覆盖 shuJuLy 3=检验 4=检查 口径、shouFeiFs 映射、入参优先不变量、测试锚。来源 DFHIS-... | [dfhis-sapi-jifei-zhuyuanjfdjf](references/dfhis-sapi-jifei-zhuyuanjfdjf.md) |
 | `dfhis-thirdparty-inbound-triage` | 排查移动护理（医沃等 `/df-sapi/yiDongHl/*`）及外部厂家扫码未回写执行人/执行时间、报返回失败或分不清走 OAPI 还是直连 `df-sapi` 时使用。覆盖 Loki `clientid` 取证链、`/error`+`responseContentLength:0` 判定配错路由 404、`jianYanCaiJiBatch` 与参数 `检验医嘱_住院医嘱自动执行时机=2`。 | [dfhis-thirdparty-inbound-triage](references/dfhis-thirdparty-inbound-triage.md) |
 | `dfhis-lis-report-writeback` | 排查 df-sapi `/LIS/saveJianYanBg` 检验报告回写失败、运维平台「申请单批量补发」方向辨析及报告补传清单核验（独立顶层技能；仅提供 ToDesk 终端时联动 [todesk-remote-terminal](../todesk-remote-terminal/SKILL.md)）。 | [dfhis-lis-report-writeback](../dfhis-lis-report-writeback/SKILL.md) |

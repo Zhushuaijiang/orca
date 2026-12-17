@@ -1,7 +1,7 @@
 ---
 name: dfhis-frontend-scroll-boundaries
 description: >-
-  诊断、修改或评审 DFHIS/HIS Vue、qiankun、keep-alive 页面中的嵌套滚动边界、scrollIntoView 祖先联动、鼠标无法回顶、点击锚点才恢复、全局容器选择器串页、表格/列表底部末行或底部分页栏与横向滚动条被裁切（flex 高度链 min-height:auto 抬底、筛选区加条件或折行后 height: calc(100% - Npx) 写死扣减溢出、df-search-bar + df-ptr + df-pagination 高度分配、DevExtreme 表格高度不随容器）、DevExtreme 表格滚动条存在但拖不动/滚轮不滚（Windows 模拟滚动条）、面板右侧常驻空滚动槽、宽窗口 Chrome overlay 滚动条平时不显示（能滚但用户以为滚不动）、CSS Grid 行 minmax(0,1fr) 被子面板 min-height 在窄屏撑出视口等问题时使用。触发词：calc(100% - 70px)、分页栏不可见、滚动条消失、min-height: 0、flex 高度链、筛选区改多行、yiZhuXm.vue。2026-11-27 已并入原 dfhis-frontend-flex-height-chain，为其唯一正本。
+  诊断、修改或评审 DFHIS/HIS Vue、qiankun、keep-alive 页面中的嵌套滚动边界、scrollIntoView 祖先联动、鼠标无法回顶、点击锚点才恢复、全局容器选择器串页、表格/列表底部末行或底部分页栏与横向滚动条被裁切（flex 高度链 min-height:auto 抬底、筛选区加条件或折行后 height: calc(100% - Npx) 写死扣减溢出、df-search-bar + df-ptr + df-pagination 高度分配、DevExtreme 表格高度不随容器）、DevExtreme 表格滚动条存在但拖不动/滚轮不滚（Windows 模拟滚动条）、面板右侧常驻空滚动槽、宽窗口 Chrome overlay 滚动条平时不显示（能滚但用户以为滚不动）、CSS Grid 行 minmax(0,1fr) 被子面板 min-height 在窄屏撑出视口等问题时使用。触发词：calc(100% - 70px)、分页栏不可见、滚动条消失、min-height: 0、flex 高度链、筛选区改多行、yiZhuXm.vue。虚拟滚动滚动回弹/弹回顶部、scrollHeight 骤缩、固定 rowHeight 估算、overflow-anchor、编辑浮窗悬空、拖列宽跳行、DFHIS-33478、发版前在真实门户做基线/修复 A/B（只回填子应用静态包）。2026-11-27 已并入原 dfhis-frontend-flex-height-chain，为其唯一正本。
 ---
 
 # DFHIS 前端滚动边界
@@ -42,6 +42,64 @@ description: >-
 - 在真实壳 + 目标本地子应用中记录内外层数值：定位到下部后内层应变化、外层保持预期；鼠标滚轮回顶后业务顶部可见。
 - 对组套、保存、收费等写场景，只有获得明确授权的测试患者和清理方案后才执行；否则记录安全跳过，并用统一调用链和单测补足代码证据，交由 QA 在专用患者上补验。
 - 使用 `dfhis-ui-test-delivery` 生成隔离浏览器、截图、JUnit 和网络证据；构建与仓库运行时门禁由 `his-workflow-harness` 执行。
+
+## 虚拟滚动按固定行高估算 + 单元格换行撑高 → scrollHeight 骤缩回弹（DFHIS-33478，2026-12-09）
+
+场景：自研虚拟滚动表格按固定 `rowHeight`（如 30px）估算总高、起始行与占位行，而单元格允许换行（`white-space: pre-wrap` 等）把单行撑到数百像素。
+
+错误做法：继续用固定行高算 `getVisibleData` / 底部占位高 / `scrollToRow` 偏移；只调 buffer 或加 `overflow-y: scroll`；回退上游「整格换行」样式。
+
+症状链：滚到中段时提前卸载已撑高的行并换成固定高度占位行 → 容器 `scrollHeight` 瞬间缩水数百像素 → 浏览器把 `scrollTop` 钳回较小值并再次触发 `scroll` → 重挂首行，表现为「滚不动、反复弹回顶部、大幅跳行」；每页行数少（15/20 条）时整表高度接近视口，最易卡死。
+
+正确做法：
+
+- 用稀疏实测行高缓存（只存测量过的行）替代固定行高；总行数不超过可视窗口时全量渲染不裁剪。
+- 由同一个 `visibleRange` 原子派生 `visibleData` / `offsetY` / 底部占位高 / 总高，避免各算各的；卸载行前先批量只读测量真实 DOM 行高。
+- 容器加 `overflow-anchor: none`；占位行 `td` 用 `line-height: 0; font-size: 0; min-height: 0`，消除浏览器滚动锚点与占位行高度误差。
+- 缓存失效要分场景：窗口**只有宽度变化**才清缓存，纯改高度只刷新可见行数；列宽拖拽进行中不逐帧清缓存，`stopResize` 时统一结算并按 `offsetY` 差值补偿 `scrollTop`；仅当前行编辑（总行数不变）时只重测可见行、保留离屏缓存，防止编辑后跳动。
+- 回归判据：修复前后对比 `scrollHeight` 是否恒定、`scrollTop` 是否被钳回（合成数据 15 / 20 / 200 条每页各一组）；合成数据只覆盖纯滚动，联动场景与发版前真实门户 A/B 见下方「发版前在真实门户做基线/修复 A/B」。
+
+### 独立评审返工点（DFHIS-33478 首版 2 P1 + 3 P2，追补提交 `092df3ccd` 后终审 PASS）
+
+首版只验证了「纯滚动不抖」，漏了与虚拟窗口联动的其他交互。以后改这类自研虚拟滚动，交付前逐项自查。证据等级：行为描述取自工单 `delivery-comment-r2.txt` 自述，下列标识符已在工单工位源码 `NursingRecordTable.vue` 中核对，运行时效果未由评审复验。
+
+- **浮动编辑器跟随/关闭（P1）**：错误做法是用「起始行是否变化」（`startChanged`）门控 `handleScroll` 里的编辑器定位——小页数免裁剪、或在超高行内部滚动时起始行不变，浮窗悬空错位也不关闭。正确做法：编辑器打开态下每次 `scroll` 都经节流（`updatePositionRAF`）同步 `rect` 或越界关闭；对 `height >= viewportHeight` 的超高单元格按局部重叠判出界，防微滚误关。
+- **中部操作跳行与逐帧双次重排（P1）**：末尾 `push` 新增/复制、中部增删子行不能整表清行高缓存。用 `reconcileVirtualRowHeights` 按前缀快照增量清理，保留未变前缀的离屏缓存；同长度整页换源仍全清旧缓存。
+- **顶部回滚锚点补偿条件（P2）**：用 `startIndex > 0` 而不是 `visibleRange.start > 0` 判定可补偿（首行未测超高时会闪跳）；`measureRenderedRows` 发现容器宽度变化时不再累加 `aboveDelta`（防双重偏移）；清缓存时同步复位 `_pendingMeasureAnchor`。
+- **`scrollToRow` / `focusAndEdit` 对齐阈值（P2/P3）**：与 `handleScroll` 用同一超高行阈值 `>= viewportHeight`，并按目标行高动态收窄 `effectiveBottomMargin`，否则出现「底边露头却不滚」的夹缝；推进虚拟窗口后单次 `$nextTick` 二次对齐，同时检查 `offsetTop` 与目标行自身高度变化，并用序号（`_scrollToRowSeq`）丢弃过期回调。
+- **贴底延迟写（P3）**：`offsetDelta > 0` 且贴近底部时直接写 `scrollTop` 会被旧的 `maxScrollTop` 钳制；改经 `pendingScrollTop`（`Number.isFinite` 守卫）在 DOM patch 后补写。
+
+**发布状态（2026-12-09）**：`feature-DFHIS-33478` 两条提交已压成 1 条 `9b28355d6` 合入 `RC_2.16.1_250514`（目标线 Jest 12 套件 281/281、构建通过）；客户现场线 `release_2.15.3_SP20_261013`（广丰区人民医院）与 `release_2.15.3_250515` **未合**（`merge-tree` 预检 0 冲突，等医院排期决定）。152 线上部署的是 16.1 线合并前的包（`03e0b97a5`），含修复的包尚未经 Jenkins 发布；**发版前的真实门户 A/B 已完成**（见下节），仍待办的是发版后的线上包回归——真实保存链路，以及与该表共用 `NursingRecordTable` 的批量页 `piLiang.vue`、底部历史 tab。
+
+### 发版前在真实门户做基线/修复 A/B（DFHIS-33478，152 门户，2026-12-09）
+
+场景：线上包还是旧版，需要「线上现状确实复现 + 修复包确实生效」两侧证据，又不能等发版、不能写库。
+
+错误做法：
+
+- 只用合成数据跑单测或本地 Chrome 对比就报修复完成——合成数据只证明了「纯滚动不抖」，真实门户的真实模板（35 列）和长病情一上来才暴露联动场景。
+- 回填了本地包却不证明它被加载：壳有缓存或回填路径没命中时，测的仍是线上旧包，结论是假通过。
+- 靠「测试时小心不点保存」保证零写库。
+
+正确做法（同一脚本两个模式、同一套用例各跑一遍）：
+
+- **基线模式**不换任何资源，直接测线上包，并读线上 `config.json` 的分支与提交号给基线定版本；**修复模式**只用 `context.route` 把目标子应用的入口和静态资源（本例 `/apps/12` 下 `js/css/img/images/fonts`、`config.json`、`favicon.ico`）按本地目标线 `dist` 同源回填，登录、壳、全部 `/api` 仍走真实门户。
+- **先证明修复包已加载**：记录被回填的本地资源名，断言入口 `js/app.*` 与含修复的 chunk 都在其中，否则直接抛错结束。chunk 文件名带内容哈希，换一次构建就变，复用脚本时按当次 `dist` 的实际文件名更新。
+- **零写库靠路由兜底**：非 GET 且路径名命中保存/作废/删除/签名类接口的请求一律 `abort` 并记入清单，报告里清单长度必须为 0。
+- **长文本数据用受控夹具**：只拦截列表查询接口（`getProcessedHuLiJlNew`，POST 查询）返回脱敏的合成长文本，并按请求的 `pageSize` / `pageIndex` / `showLastPage` 切片，让分页和虚拟滚动走真实路径；夹具只在合成数据用例期间打开，最后用线上真实数据、零拦截做只读冒烟。
+- 用例表和自测结果评论：实测写在「备注」列，基线与修复两组现象并列；评论按 `df-testcase-template` 的 700px HTML 表＋附件永久地址内嵌截图发（本例评论 `24908510`，5 张实景图）。
+
+结果：基线 9 项只过 3 项——`15/页` 回弹 5 次、表格高度 2934px 塌到 661px 后卡死；`20/页` 回弹 6 次且整表空白；`200/页` 第 0 行被提前卸载、`scrollToRow(199)` 脱靶、到不了底部；容器 `overflow-anchor` 为 `auto`。修复组 9/9 通过，`overflow-anchor: none`，零页面异常、零写库。
+
+真实门户才补出来的联动场景（以后改这类自研虚拟滚动，自测用例至少带上）：
+
+1. 全新加载大页数（中间的高行从未被测量）后**直接跳到底部，再慢速向上滚**穿过未测量的高行：锚点补偿平稳，不出空白帧、不来回跳。
+2. 滚到中部后**缩放视口，并真实拖拽列宽分隔条**（`.column-resizer`）让行高重排，再继续滚动：行高随列宽重测，不抖不空白。
+3. 点行内「新增」生成**内存草稿行（不保存）**，在浮动编辑器里输入多行使行高增长；把编辑器滚出容器时它要自动关闭、不悬空——即使起始行序号没变；随后 `scrollToRow` 远/中/近三档都要落进视口。
+4. 开启多行病情滚到中部后取消勾选：表格不空白，滚动位置合法。
+5. 样式与占位核对：容器 `overflow-anchor` 为 `none`，占位高度与 `offsetY` 一致。
+
+证据边界：通过数（基线 3/9、修复组 9/9）与 `overflowAnchor` 取值由技能评审在工单 `evidence/portal-16.1-verify/{baseline,fixed}/result.json` 的 `pass` 字段逐条数出，路由兜底与加载断言在 `e2e/verify-16.1-portal.cjs` 核过源码；各用例内部的滚动数值取自工单 `testcases/testcases.md` 与 CONTINUITY 自述，评审未重跑。发版后的线上包回归、SP20／15.3 合并未做。
 
 ## flex 高度链：表格组件 min-height:auto 抬底裁切
 

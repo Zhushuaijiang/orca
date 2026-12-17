@@ -1,7 +1,9 @@
 ---
 name: ygt
-description: Use when the user starts a request with /ygt, says to use the YGT harness, or asks to handle YGT platform bugs, requirements, repository sync, layout issues, visual/E2E verification, Jenkins rollout, smoke checks, or multi-project df-ygt work. This skill routes natural-language requests through df-ygt-main/scripts/harness/ygt-workflow.mjs before implementation.
+description: 历史快照，已并入顶层 `ygt` 技能（`~/.agents/skills/ygt/SKILL.md`）；仅用于捆绑 harness 的安装器恢复与完整性核对，不再作为新任务直接入口。YGT/医共体平台需求、缺陷、同步、UI/E2E、Jenkins 与多仓工作统一加载顶层 `ygt`。
 ---
+
+> **已并入顶层 `ygt` 技能**（正本：`~/.agents/skills/ygt/SKILL.md`）。2026-12-16 技能库整理：本文件是捆绑 harness 的旧分发快照，与顶层正本重复且缺少 HIS/YGT 分流、共享项目索引、快照回退与验收映射；仅保留用于安装器恢复和快照完整性核对，不再作为新任务直接入口。
 
 # YGT Harness
 

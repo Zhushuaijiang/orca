@@ -1,6 +1,6 @@
 ---
 name: dfhis-yizhu-kaili
-description: DFHIS 住院医生站医嘱开立（yiZhuKaiLi，df-web-zhuyuanysz / df-mic-lc-zhuyuan）核心链路口径与改动铁律。用于开立/编辑/保存/删除医嘱、医嘱费用（bingRenYzFyList）、药品/辅药/给药方式、诊疗医嘱、成组医嘱（zuHao/主辅药）、皮试、医嘱提交等任何医嘱开立相关改动；也用于医嘱开立页签打开慢/白屏/性能优化（打开链路并行化已落地 DFHIS-32938 勿回退、DFHIS-29241 历史优化勿重做、YiZhuKaiLi 必须同步 import 陷阱）；含"改动必须编写测试用例"硬性规则、医嘱费用 dtoState 状态机与重复计费防护（洛宁 8.11 事故根因）、交付前强制校验场景矩阵；以及复制医嘱编辑勾选自费/加急标识不刷新（复制链清零/New 重建行绕过同步/费用控制尾部覆盖三层根因 + 费用控制空数组静默中断显性化，DFHIS-33150）与 RC 线全量套件既有失败漂移判别；以及卫材/药品开立单价与物品核销不一致（动态方案价 vs 属性接口字典价，DFHIS-32856）的三端覆盖口径；以及卫材保存/提交库存校验误报"库存不足"（父页面 checkKuCun 只取归属库房、漏实际二级库 kuCunYyId，与子表单 checkWeiCaiKuCun 优先链分裂，DFHIS-32995）的双字段及 UDI/SPD 显式选库口径、缺库存上下文回退传递；以及"已复核医嘱 XX 字段不允许修改"类编辑禁改需求（给药执行科室 geiYaoFsZhiXingKs 禁用矩阵 DFHIS-32981、formItemDisable *_inEdit、yiZhuZtEnum 双形态）；以及给药科室/执行科室跨院区候选过滤口径（参数"住院医嘱_允许跨院区开立医嘱"、inputs.js 科室半区联动放开、YUANQUID 严格相等、DFHIS-32317/zhiXingKsYuanQuFilter、现场跨院区异常四项取证归因，DFHIS-33009）；以及卫材选择后执行科室下拉空白（DFHIS-33293 初版 58dacc0a5 审核驳回、修正 db7d4c99d 复审通过、2c818f83d 补套餐同族类型失配：字典回参 kuCun1XxList/KUCUN1XXLIST 浅层大写契约与库存刷新，过滤回退不得绕过“不包含无库存”，名称补全不得静默换执行科室）。也用于右键合理用药点击无反应、审查结果弹窗、美康 Web/C# 回包分级（jinJiDj/jinJi）排障，以及 VTE 独立检验医嘱导入的组号与申请单关联（taoCan_jianYan）；以及输血/备血医嘱删除联动交叉配血检验医嘱（shuJuLy=22、已复核 2/3/4 名称提示阻断、未复核并入待删按 yiZhuId 去重、异常/插件失败不假成功、BFF 空撤销原因兜底，DFHIS-33230）；以及草药套用默认代煎的生效参数口径（只读“医嘱开立_草药代煎默认方式”，参数“医嘱开立_套用草药饮片医嘱默认代煎”无代码读取、配了不生效，现场与 199 表现不一致先比参数值再怀疑版本，DFHIS-33334）；以及护士站开立的医嘱在住院医生站医嘱开立、批量停止/提交/暂停/启用里仍显示或被误停（参数“医嘱开立_护士站开立卫材显示”、yz_bingrenyz.yingyongid 前两位 12、五处列表入口共用过滤纯函数、参数晚于列表返回的竞态，DFHIS-33343）；以及住院成组临时医嘱打印/续打顺序变动、主药被排至组尾（df-his-api mic-lc-zhuyuan-api LcZhuYuanUtil.yiZhuDySort 与界面 RefreshGridViewInfo 对齐、整组共用组首主医嘱顺序号 + fuYiZiD 空优先 + yiZhuId 兜底，DFHIS-33353）。
+description: DFHIS 住院医生站医嘱开立（yiZhuKaiLi，df-web-zhuyuanysz / df-mic-lc-zhuyuan）核心链路口径与改动铁律。用于开立/编辑/保存/删除医嘱、医嘱费用（bingRenYzFyList）、药品/辅药/给药方式、诊疗医嘱、成组医嘱（zuHao/主辅药）、皮试、医嘱提交等任何医嘱开立相关改动；也用于医嘱开立页签打开慢/白屏/性能优化（打开链路并行化已落地 DFHIS-32938 勿回退、DFHIS-29241 历史优化勿重做、YiZhuKaiLi 必须同步 import 陷阱）；含"改动必须编写测试用例"硬性规则、医嘱费用 dtoState 状态机与重复计费防护（洛宁 8.11 事故根因）、交付前强制校验场景矩阵；以及复制医嘱编辑勾选自费/加急标识不刷新（复制链清零/New 重建行绕过同步/费用控制尾部覆盖三层根因 + 费用控制空数组静默中断显性化，DFHIS-33150）与 RC 线全量套件既有失败漂移判别；以及卫材/药品开立单价与物品核销不一致（动态方案价 vs 属性接口字典价，DFHIS-32856）的三端覆盖口径；以及卫材保存/提交库存校验误报"库存不足"（父页面 checkKuCun 只取归属库房、漏实际二级库 kuCunYyId，与子表单 checkWeiCaiKuCun 优先链分裂，DFHIS-32995）的双字段及 UDI/SPD 显式选库口径、缺库存上下文回退传递；以及"已复核医嘱 XX 字段不允许修改"类编辑禁改需求（给药执行科室 geiYaoFsZhiXingKs 禁用矩阵 DFHIS-32981、formItemDisable *_inEdit、yiZhuZtEnum 双形态）；以及给药科室/执行科室跨院区候选过滤口径（参数"住院医嘱_允许跨院区开立医嘱"、inputs.js 科室半区联动放开、YUANQUID 严格相等、DFHIS-32317/zhiXingKsYuanQuFilter、现场跨院区异常四项取证归因，DFHIS-33009）；以及卫材选择后执行科室下拉空白（DFHIS-33293 初版 58dacc0a5 审核驳回、修正 db7d4c99d 复审通过、2c818f83d 补套餐同族类型失配：字典回参 kuCun1XxList/KUCUN1XXLIST 浅层大写契约与库存刷新，过滤回退不得绕过“不包含无库存”，名称补全不得静默换执行科室）。也用于右键合理用药点击无反应、审查结果弹窗、美康 Web/C# 回包分级（jinJiDj/jinJi）排障，以及 VTE 独立检验医嘱导入的组号与申请单关联（taoCan_jianYan）；以及输血/备血医嘱删除联动交叉配血检验医嘱（shuJuLy=22、已复核 2/3/4 名称提示阻断、未复核并入待删按 yiZhuId 去重、异常/插件失败不假成功、BFF 空撤销原因兜底，DFHIS-33230）；以及草药套用默认代煎的生效参数口径（只读“医嘱开立_草药代煎默认方式”，参数“医嘱开立_套用草药饮片医嘱默认代煎”无代码读取、配了不生效，现场与 199 表现不一致先比参数值再怀疑版本，DFHIS-33334）；以及护士站开立的医嘱在住院医生站医嘱开立、批量停止/提交/暂停/启用里仍显示或被误停（参数“医嘱开立_护士站开立卫材显示”、yz_bingrenyz.yingyongid 前两位 12、五处列表入口共用过滤纯函数、参数晚于列表返回的竞态，DFHIS-33343）；以及住院成组临时医嘱打印/续打顺序变动、主药被排至组尾（df-his-api mic-lc-zhuyuan-api LcZhuYuanUtil.yiZhuDySort 与界面 RefreshGridViewInfo 对齐、整组共用组首主医嘱顺序号 + fuYiZiD 空优先 + yiZhuId 兜底，DFHIS-33353）；以及麻醉科/手麻医嘱组套套用住院西药房临时西药跳到急诊药房与混药房组套串库（手麻归类实属 df-web-zhuyuanysz、taoCan_yaoPin.js 漏判 jingMaiPbZ 静配守卫、改执行科室后 zhiXingKsValue 无 KESHIID、getListYaoPinBatch 按各自目标药房分组查库及 AST 抽测零外部 import 约束，DFHIS-33556）。
 ---
 
 # 医嘱开立（yiZhuKaiLi）核心链路口径与改动铁律
@@ -392,7 +392,7 @@ iframe 子应用 main.js 的 runIndepent 将 Launcher 标志写到 window.isDfHi
 ### 测试与验收边界
 
 - 前端 `tests/yiZhuKaiLi/jiaoChaPeiXueDeleteGuard.test.js` 16 场景：从真实 mixin 源码提取方法动态执行，只 stub API/组件上下文；后端聚焦 4/4（测试类既有 3 个无关 UDI NPE 基线失败，勿误修）。独立 reviewer 复审 PASS（发现项 1 修复闭环；名称全空时提示缺名称前缀为非阻断保留边界）。
-- UI 8 场景因远程沙箱无当前住院测试病人（本人/科室范围均「暂无数据」）全部 blocked，云效保持「待开发」未流转；脚本已存 `~/workspace/yunxiao/DFHIS-33230/evidence/DFHIS-33230/automation/`，有测试数据后直接重跑。
+- UI 8 场景因远程沙箱无当前住院测试病人（本人/科室范围均「暂无数据」）全部 blocked，云效保持「待开发」未流转；脚本已存 `<yunxiao-workspace>/DFHIS-33230/evidence/DFHIS-33230/automation/`，有测试数据后直接重跑。
 
 ## 业务小节：护士站开立医嘱在住院医生站隔离显示（参数 医嘱开立_护士站开立卫材显示，DFHIS-33343，2026-11-26）
 
@@ -435,7 +435,7 @@ iframe 子应用 main.js 的 runIndepent 将 Launcher 标志写到 window.isDfHi
 
 ### 证据等级与边界
 
-- 已复核：DFHIS-32665 验收用例第 23 条原文，`/Users/jianzhu/workspace/yunxiao/_index-audit-20261112/verified/metadata/581501205a54a4369c678871b4_comment_23662576.txt` 第 274–280 行。
+- 已复核：DFHIS-32665 验收用例第 23 条原文，`<yunxiao-workspace>/_index-audit-20261112/verified/metadata/581501205a54a4369c678871b4_comment_23662576.txt` 第 274–280 行。
 - 记录自述、未复核：零引用检索范围（`df-web-zhuyuanysz` 的 SP15_260924_YA / release_2.15.3_250515 / RC_2.16.1_250514 及全历史、`df-web-menzhenysz`、`df-web-cunyigzz`、`df-mic-lc-zhuyuan`、`df-bff-lingchuanggy`、`df-agg-service`）、读取点行号（SP15_260924_YA L460、250515 L486）、199 库现值，出处为 `DFHIS-33334/PRD_AND_CODE_ANALYSIS.md` §1.3 与同目录 `CONTINUITY.md`。沉淀时未重读源码、未连库。
 - 待回传：现场库【医嘱开立_草药代煎默认方式】现值推断为 `0`，现场改参复测后才能确认。
 
@@ -459,3 +459,55 @@ iframe 子应用 main.js 的 runIndepent 将 Launcher 标志写到 window.isDfHi
 - **回归测试**：`mic-lc-zhuyuan-api/.../LcZhuYuanUtilYiZhuDySortTest.java`（5 场景：主药 `shunXuHao=null`、主药 `shunXuHao` 大于子药、多组与 `RefreshGridViewInfo` 一致性对照、`yiZhuId` 兜底、空集合/空白 `fuYiZiD`/空 `zuHao`）。
 
 **证据等级与边界**：直接核读 `df-his-api` worktree `df-his-api1` reflog `1ef63df179`、`LcZhuYuanUtil.java:218-367`、`LcZhuYuanUtilYiZhuDySortTest.java` 及 `DFHIS-33353/{PRD_AND_CODE_ANALYSIS,evidence/yunxiao-comment}.md`；Gradle 编译、5 场景单测、`uploadArchives`、消费方 `--refresh-dependencies` + `javap` 核验与远端合入 `dev` 引自交付记录（主仓本地 `refs/heads/dev` reflog 未追平，属 worktree 直推远端），发版部署 `df-mic-lc-zhuyuan` 后的现场续打复测仍待完成。
+
+## 业务小节：医嘱组套套用临时西药误切急诊药房与混药房串库（DFHIS-33556，2026-12-12）
+
+来源：`DFHIS-33556`（广丰区人民医院，父单 `ORIGIN-11958`，`df-web-zhuyuanysz` `feature-DFHIS-33556` 提交 `b64f0b48`，基线 `origin/release_2.15.3_SP20_261013`，已转 `开发测试`；`release_2.15.3_250515` 与 `RC_2.16.1_250514` 同缺陷待跨线同步）。
+
+**症状签名与归属陷阱**：
+- 云效工单「系统」字段归类为 `手麻管理`、现场称「仅麻醉科套用住院西药房组套时，几个常见药（如氯化钠、右美托咪定、间羟胺）自动跳急诊药房，住院药房明明有药，怀疑库存算错」——**UI 真实归属为 `df-web-zhuyuanysz`**（住院医生站 `yiZhuKaiLi/index.vue` 与 `zyYiZhuTaoCan/components/yiZhuTaoCanMain.vue`），并非 `df-web-shoumagl`。
+- 并非库存算错：麻醉科同时对应急诊药房与住院西药房且急诊药房为默认/排前，仅急诊药房恰好有库存的常见药被覆写抢走，其余麻醉专用药因急诊无货顺延落回住院西药房；普通病区默认药房本来就是住院西药房因而未暴露。
+
+**三处关联根因（同文件 `components/kaiZhu-F1/mixins/taoCan_yaoPin.js`）**：
+1. **`newTaoCanYaoPinYiZhu` 临时西药无条件覆写非静配药房**：参数 `医嘱开立_临时医嘱默认非静脉配药房` 默认值即为 `'1'`；该分支原实现未判定当前已选药房是否为静脉配药房，直接按默认西药执行科室把 `yingYongIdList` 排序后取首个有库存非静配药房覆盖。此前 `DFHIS-29475`（`4b8137b1f`）仅在单条开立 `yaoPin.js` 补了静配守卫，漏改组套 `taoCan_yaoPin.js`（兄弟入口漏改）。
+2. **`newTaoCanYaoPinYiZhu` 组套刚改执行科室漏识别**：组套明细修改药品执行科室时（`yiZhuTaoCanMxPuTong.vue#handleYaoPinZhiXingKsChange`），`row.zhiXingKsValue` 变为 `{ zxKsId, zxKsMc, yaoFangYyId, kuCunSl }` 不再带 `KESHIID`；原守卫仅判 `!taoCan.zhiXingKsValue?.KESHIID`，导致改完执行科室立刻套用误判“未指定执行科室”，在静配自动切换参数开启时强切静配后再落入临时非静配分支跳急诊药房。
+3. **`getListYaoPinBatch` 整批借用首条药房查库存**：原实现仅取 `taoCanList[0].yaoFangYyId` 作为整批 `kuCunYyId` 查属性与校验库存，混药房组套会让后续条目去首条药房查库，无货时被改写药房。
+
+**错误做法 / 正确做法**：
+- **错误做法**：按工单系统归类去查 `df-web-shoumagl`；只改单条开立 `yaoPin.js` 药房守卫不检查 `taoCan_yaoPin.js`；判断组套是否指定执行科室只看 `zhiXingKsValue?.KESHIID`；批量查库整批共用 `taoCanList[0]` 药房；在被 AST 抽测的方法里新增外部模块 import 导致既有测试崩溃。
+- **正确做法**：
+  1. 临时非静配分支增加 `['1', 1].includes(yiZhu.jingMaiPbZ)` 守卫（兼容数字/字符串双形态），仅当前药房确为静配药房时切非静配，已选非静配药房完整保留；
+  2. 组套已指定执行科室判定同时兼容 `taoCan.zhiXingKsValue?.KESHIID || taoCan.zhiXingKsValue?.zxKsId || taoCan.zhiXingKsId`（并给 `dtoYingYong?.jingMaiPbZ !== 1` 补可选链防空）；
+  3. `getListYaoPinBatch` 对非皮试联动条目逐条解析目标 `itemKuCunYyId`，按 `itemKuCunYyId` 分组调用 `getListYaoPinSxXxbyJiaGeId`（同药房仍合并为 1 次批量请求），再从各自药房结果集按 `jiaGeId` 匹配回填；
+  4. **AST 抽测约束**：`getListYaoPinBatch` 与 `newTaoCanYaoPinYiZhu` 被 `tests/yiZhuKaiLi/piShiYaoFangGuard.test.js` 等既有测试用 `@babel/parser` 直接抽取执行，改动两处方法勿新增外部模块 import，保持既有 AST 抽测零破坏。
+
+**证据等级与边界**：直接核读工位 reflog `b64f0b48`、`taoCan_yaoPin.js` 最终源码与 `tests/yiZhuKaiLi/taoCanLinShiYaoFangGuard.test.js`；红转绿单测（8/8 场景，含 13 药核心复现、顺序优先、改执行科室无 `KESHIID`、双形态标志、静配正例保留、混药房分组查库）、7 个既有回归套件通过及 Node 18 `yarn build` 通过引自工单交付记录；本地无广丰麻醉科实库，真实页面与 SP20／15.3／16.1 合线发布待现场验收。
+
+## 业务小节：编辑已开立在用医嘱查询药品属性报「住院无权限」/停用/作废与免校验分流（DFHIS-33557，2026-12-12）
+
+来源：`DFHIS-33557`（南阳市口腔医院，父单 `ORIGIN-11960` 中医保事前总费用 4 位小数已拆单不涉及）；`df-mic-yaokufang` `feature-DFHIS-33557`（`572fbb128` -> R2 `1487d75fb`）与 `df-web-zhuyuanysz` `feature-DFHIS-33557`（`dbab5b054` -> R2 `8c8e443a2`）经两轮独立复审（R1 `CHANGES_REQUESTED` 拦下 2 P0 + 4 P1 + P2 -> R2 `PASS`）并已 cherry-pick 推入 `RC_2.16.1_250514`（后端 `9930be856`/`6e7736021`，前端 `d23a3f9a8`/`e81434b3c`），已转「开发测试」并通知钉钉；测试环境双端联调与客户 15.3 线合线待后续安排。
+
+**症状签名与误导点**：
+- 工单标题常写成「病区医生站停止医嘱提交提示住院无权限」，实测右键「停止」与「批量停止」均不报错，**唯一触发点是医嘱列表右键「编辑」**（例如修改已执行多日长期医嘱的停止时间）时，该药品开立后被药房关闭住院启用权限、停用/作废或清零库存，编辑回查 `/ykf-jichuyw/yaoKuFangYwCx/getYaoPinSxXxbyJiaGeId` 在 `ChuRuKuGyServiceImpl#checkXiangMuKlQx` 被拦死。
+
+**错误做法**：
+- 在前端用 `yiZhuZt >= 1` 拼不完整假 `yaoPinShuXing` 跳过药房接口（`RC_2.16.1` `DFHIS-27344` 遗留补丁）：`>= 1` 把 `yiZhuZt == 1`（未确认新开立）也误跳过了，且假对象缺失单位对照/取整等真实字典属性、遗漏辅药/卫材/草药兄弟入口。
+- 仅在前端传 `isPrint=true` 复用原接口：`isPrint=true` 只跳过 `checkXiangMuKlQx`，遇到已停用/已作废药品或规格、无库存/SPD、小规格缺失、产地缺失时仍照常抛错。
+- 仅为前端 HTTP 查询去改动共享契约 `df-his-api`（`GetYaoPinSxXxReq`），引入不必要的跨仓 SNAPSHOT 发包风险。
+- 只改西药 `handleEditYaoPin`，漏掉独立复审首轮暴露的后端作废规格及前端辅药/卫材/草药/遮罩释放点。
+
+**正确做法（双仓口径 + R1 独立复审防坑清单）**：
+1. **药库房后端（`df-mic-yaokufang`）新增独立免校验端点**：暴露 `POST /ykf-jichuyw/yaoKuFangYwCx/getYaoPinSxXxNoCheckByJiaGeId`，内部委托 `getYaoPinSxXxListByConditions(req, true)`；原 `getYaoPinSxXxbyJiaGeId` 保持 100% 严格不变（保住新开立/门诊/SAPI 校验）。免校验分支必须覆盖全部 5 类隐性抛错：
+   - **已作废规格（R1 P0）**：`YaoPinZdServiceImpl#getYaoPinMcGgListByGuiGeIdList` 增加 `ignoreZuoFei` 重载，免校验模式下放行 `zuoFeiBz=1` 或缺失规格，并对警示标志位串长度不一致安全降级（单测若只 mock `yaoPinZdService` 会漏检此点，须用真实 `YaoPinZdServiceImpl` 覆盖）；
+   - **权限与应用**：跳过 `checkXiangMuKlQx`（住院/门诊权限与黑白名单）与 `yingYongGlApi.getById` 存在性拦截；
+   - **库存与使用频率**：查询传 `zuoFeiBz=null, tingYongBz=null`，库存查询、SPD 卫材库存与 `setYaoFangYyIdList`（含小规格/二级库默认科室异常）均 `try/catch` 降级为 `0`/空列表；
+   - **空库房/缺字典/空包装量兜底（R1 P1）**：`kuCunYyId` 为空时跳过院区应用与库存警戒线查询、`医嘱_针剂类型` 参数改查 `"00"` 并 `try/catch` 兜底 `"25"`；缺失产地/产地类别不抛错；库存警戒线乘法对 `daGuiGeBzl` 做 `defaultIfNull(..., BigDecimal.ONE)` 防 NPE；
+   - **底线**：仅当 `jiaGeId` 在 `gy_yaopinmccd` 中物理不存在时仍抛未找到异常。
+2. **病区医生站前端（`df-web-zhuyuanysz`）按 `yiZhuZt != 1` 统一分流**：
+   - 新增纯函数策略模块 `yiZhuKaiLi/utils/yaoPinShuXingQueryPolicy.js`：`shouldIgnoreDrugCheckForOrder(yiZhu)` 判定 `yiZhuZt` 非空且 `![1, '1'].includes(yiZhu.yiZhuZt)`（兼容数字/字符串双形态），移除 `yiZhuZt >= 1` 假对象补丁；
+   - **全兄弟入口对齐**：`mixins/yaoPin.js`（`getYaoPinXxData({ ignoreCheck })`、`handleEditYaoPin`、`submit_yaoPin` 主药补查/二次校验跳过/辅药补查、主药编辑同步辅药方法且属性查询置于 `try` 块内、`AddGeiYaoFsClJf`）；**R1 P0** `mixins/caiLiao.js`（`handleEditWeiCai` 透传 `ignoreCheck`，且 `buildYiZhu_caiLiao_inEdit` 对 `yiZhuZt != 1` 跳过 `getWeiCaiZhiXingKs` 二级库强校验库存刷新，免得已作废或 SPD 异常在用卫材被拦）；**R1 P1** `dialog/caoYaoDialog/kaiChuFang.vue`（在用草药确认走免校验，且 `kuCunValidate` 过滤 `yiZhuZt != 1` 跳过 `panDuanYaoPinKc`）与 `dialog/caoYaoDialog/mixins/yiZhuUtils.js`（`jiLiangChange`、`handleJiLiangDwFocus`）；
+   - **提交补查细节（R1 P1）**：`submit_yaoPin` 首次补查属性须透传出院带药标志、从 `shangPinMing` 首段补齐 `yaoPinBm` 并加 `try/catch` 调用 `clearLoading()`，防未确认医嘱查询报错时卡死遮罩；
+   - **新开立严格校验防退化**：`onChooseYaoPin`、`drugCheckWhenCopy`、`yiZhuZt == 1` 未确认编辑、`checkKuCun` 与 `index.vue` 保存前新开立校验必须继续走原 `getYaoPinSxXxbyJiaGeId`。
+3. **部署与跨线合并纪律**：先发或同步发 `df-mic-yaokufang`（`mic-ykf-jichuyw`）再发 `df-web-zhuyuanysz`；从 `RC_2.16.1` cherry-pick 至 `15.3` 时注意 `15.3` 的 `yaoPin.js` 无 `DFHIS-27344` 补丁，需核对 `handleEditYaoPin`/`submit_yaoPin` 上下文。
+
+**证据等级与边界**：直接核读两仓工位与 `RC_2.16.1` 合并副本 reflog、最终源码（`ChuRuKuGyServiceImpl.java`、`YaoPinZdServiceImpl.java`、`yaoPinShuXingQueryPolicy.js`、`yaoPin.js`、`caiLiao.js`、`kaiChuFang.vue`）及单测源码（`ChuRuKuGyYaoPinSxXxNoCheckTest.java`、`yaoPinShuXingEditQueryPolicy.test.js`）；后端 101/101 JUnit（含真实 `YaoPinZdServiceImpl` 作废规格用例）与前端 5 套件回归 + Node 18 构建 PASS 引自 `DFHIS-33557/CONTINUITY.md`；`runtime_ui: not_verified`（测试环境尚未部署新接口做真机联调）。
