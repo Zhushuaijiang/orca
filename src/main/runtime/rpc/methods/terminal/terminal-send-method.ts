@@ -3,9 +3,10 @@ import {
   TerminalInputPausedError
 } from '../../../terminal/input/terminal-input-admission'
 import { assertLegacyAiVaultResumeCommandAllowed } from '../../../../ai-vault/structured-sessions/structured-session-ownership'
-import { InvalidArgumentError, defineMethod } from '../../core'
-import { isTerminalQueryReply } from '../../../../../shared/terminal/protocol/queries/terminal-query-reply'
+import { defineMethod } from '../../core'
+import { assertValidTerminalQueryReply } from './terminal-send-query-reply-guard'
 import { isUntypedTerminalInput } from '../../../../../shared/terminal/input/terminal-untyped-input'
+import { applyYunxiaoRequirementPromptGate } from '../../../../../shared/yunxiao-requirement-prompt-gate'
 import { assertTerminalAgentSendable } from '../../terminal/terminal-agent-send-guard'
 import { TerminalSend } from '../../../../../shared/rpc-contract/terminal/terminal-unary-params'
 import type { RuntimeTerminalSend } from '../../../../../shared/terminal/runtime/runtime-terminal-send-contract'
@@ -76,20 +77,7 @@ export const TERMINAL_SEND_METHODS = [
           )
         }
         const queryReplyClientId = clientId ?? params.client?.id
-        if (
-          params.inputKind === 'query-reply' &&
-          (!params.text ||
-            !isTerminalQueryReply(params.text) ||
-            params.enter === true ||
-            params.interrupt === true ||
-            params.agentPrompt === true ||
-            params.requireAgentStatus !== undefined ||
-            params.client?.type !== 'mobile' ||
-            !queryReplyClientId ||
-            (clientId !== undefined && params.client.id !== clientId))
-        ) {
-          throw new InvalidArgumentError('Invalid terminal query reply')
-        }
+        assertValidTerminalQueryReply(params, clientId, queryReplyClientId)
         const replayObservation = await observeReplayedTerminalPrompt(
           runtime,
           params.terminal,
@@ -223,11 +211,16 @@ export const TERMINAL_SEND_METHODS = [
               }
             : undefined
         const answered = observeQuestionAnswerSend(params, runtime)
+        // Guarded agent sends must pass the Yunxiao requirement prompt gate before reaching the PTY.
+        const text =
+          params.requireAgentStatus === 'sendable' && params.text
+            ? applyYunxiaoRequirementPromptGate(params.text)
+            : params.text
         let result
         let acceptedPromptCheckpoint: { send: RuntimeTerminalSend } | undefined
         try {
           result = useSettledAgentPrompt
-            ? await runtime.sendTerminalAgentPrompt(params.terminal, params.text!, {
+            ? await runtime.sendTerminalAgentPrompt(params.terminal, text!, {
                 inputKind: 'driving',
                 inputSource,
                 beforeWrite,
@@ -247,7 +240,7 @@ export const TERMINAL_SEND_METHODS = [
             : await runtime.sendTerminal(
                 params.terminal,
                 {
-                  text: params.text,
+                  text,
                   enter: params.enter === true,
                   interrupt: params.interrupt === true
                 },

@@ -1,0 +1,57 @@
+# Cua Driver v3 Bounded Capability Manifest (`CUA_DRIVER_CAPABILITY_MANIFEST_FILE`)
+# Verified against real `cua-driver 0.73.1` (`serve --permission-mode bounded --capability-manifest ... --approve-capability-manifest`:
+#   capability manifest: configured=true, approved_at_startup=true, valid=true).
+#
+# IMPORTANT:
+# 1. Do NOT pass this file to `CUA_DRIVER_MANAGED_POLICY_FILE` (use `policy/managed-policy.yaml`
+#    for the administrator managed policy layer).
+# 2. `resources.desktop.display: false` disables whole-display observation/input; in `bounded`
+#    mode, teams add approved app entries under `resources.apps` for specific desktop targets.
+# 3. License Red Line: NEVER install or enable the optional `cua-perception` extension
+#    (`AGPL-3.0-only`). `install_extension` and `parse_visual_regions` are explicitly denied.
+
+version: 3
+expires_after: 8h
+idle_timeout: 30m
+
+allow:
+  tools:
+    - list_apps
+    - list_windows
+    - get_window_state
+    - click
+    - type_text
+    - set_value
+    - press_key
+    - hotkey
+    - scroll
+    - invoke_menu
+    - verify_state
+    - run_steps
+
+deny:
+  tools:
+    - run_script
+    - launch_app
+    - kill_app
+    - clipboard_read
+    - clipboard_write
+    - get_desktop_state
+    - install_extension
+    - parse_visual_regions
+    - page
+    - browser_prepare
+    - browser_navigate
+    - browser_click
+    - browser_type
+    - browser_dialog
+    - browser_download
+    - browser_motion_policy
+    - browser_pointer
+    - browser_select
+    - browser_set_input_files
+    - get_browser_state
+
+resources:
+  desktop:
+    display: false

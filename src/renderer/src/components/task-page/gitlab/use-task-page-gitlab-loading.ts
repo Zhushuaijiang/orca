@@ -13,7 +13,10 @@ import type { Repo } from '../../../../../shared/repository/repo-types'
 import { getRepoExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import type { GitLabDialogRepoSelector } from '../../gitlab-item-dialog/gitlab-item-dialog-types'
 import type { GitLabWorkItem, GitLabTodo } from '../../../../../shared/gitlab/gitlab-types'
-import { getTaskPageRepoSourceContext } from '../../../lib/work-items/task-repo-source-context'
+import {
+  getTaskPageRepoSourceContext,
+  getGitLabProjectRefFromRepo
+} from '../../../lib/work-items/task-repo-source-context'
 import { isGitLabIssueFilter, isGitLabMRFilter } from '../task-page-source-context'
 
 // Leave headroom below the runtime RPC foreground concurrency of eight for sidebar and other callers.
@@ -33,7 +36,7 @@ function gitLabTaskRepoSelector(repo: Repo): GitLabDialogRepoSelector {
   return {
     repoPath: repo.path,
     repoId: repo.id,
-    sourceContext: getTaskPageRepoSourceContext(repo, 'gitlab'),
+    sourceContext: getTaskPageRepoSourceContext(repo, 'gitlab', getGitLabProjectRefFromRepo(repo)),
     repoOwnerExecutionHostId: getRepoExecutionHostId(repo)
   }
 }

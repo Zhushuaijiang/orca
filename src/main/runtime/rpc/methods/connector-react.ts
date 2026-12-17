@@ -40,6 +40,12 @@ export const CONNECTOR_REACT_METHOD = defineMethod({
     const { turn, conversation } = runtime.bots.enabled()
       ? await readBotTurn(runtime, runtime.getOrchestrationDb(), sessionId)
       : { turn: null, conversation: null }
+    if (conversation?.source === 'dingtalk') {
+      throw new ConnectorActError(
+        'no_waking_message',
+        'DingTalk does not support --react; reply with `orca bot reply --text` instead.'
+      )
+    }
     const ref = conversation && turn?.wokenAt ? wakingMessageRef(turn.wokenAt, conversation) : null
     if (!ref) {
       throw new ConnectorActError('no_waking_message', NO_MESSAGE)

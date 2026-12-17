@@ -82,10 +82,8 @@ export abstract class OrcaRuntimeWithRunCreateMobileSessionTerminal extends Orca
     this.hydrateHeadlessMobileSessionTabsFromWorkspaceSession(worktreeId)
     // Older mobile clients optimistically append; match until they advertise grouped placement.
     const requestedAfterTabId = opts.afterTabId
-    const afterTabId =
-      opts.clientNavigationId && opts.supportsSplitGroupPlacement === false
-        ? undefined
-        : requestedAfterTabId
+    const appendOnlyClient = opts.clientNavigationId && opts.supportsSplitGroupPlacement === false
+    const afterTabId = appendOnlyClient ? undefined : requestedAfterTabId
     if (opts.sourceChatFork) {
       return this.createMobileChatForkTerminal({
         workspace,
@@ -108,11 +106,12 @@ export abstract class OrcaRuntimeWithRunCreateMobileSessionTerminal extends Orca
     if (opts.signal?.aborted) {
       throw new Error('client_disconnected')
     }
-    if (opts.clientMutationId && startupCommand.command && startupCommand.launchAgent === 'qoder') {
+    const windowId = this.getAvailableAuthoritativeWindowId()
+    if (opts.clientMutationId && startupCommand.command) {
       const clientIdentity = opts.clientNavigationId ?? 'local'
       const seed = `${clientIdentity}\0${worktreeId}\0${opts.clientMutationId}`
       // A command-bearing retry must reconcile the owning PTY before delivering the resume again.
-      return await this.createRuntimeOwnedMobileSessionTerminal(
+      const result = await this.createRuntimeOwnedMobileSessionTerminal(
         worktreeId,
         opts.activate !== false,
         afterTabId,
@@ -133,10 +132,14 @@ export abstract class OrcaRuntimeWithRunCreateMobileSessionTerminal extends Orca
           signal: opts.signal
         }
       )
+      if (windowId !== null && opts.activate !== false) {
+        this.notifier?.focusTerminal(result.tab.parentTabId, worktreeId, null)
+      }
+      return result
     }
-    const windowId = this.getAvailableAuthoritativeWindowId()
-    if (windowId === null) {
-      return await this.createRuntimeOwnedMobileSessionTerminal(
+    // Command-bearing creates belong to the execution host, including while a renderer is available.
+    if (windowId === null || startupCommand.command) {
+      const result = await this.createRuntimeOwnedMobileSessionTerminal(
         worktreeId,
         opts.activate !== false,
         afterTabId,
@@ -162,6 +165,10 @@ export abstract class OrcaRuntimeWithRunCreateMobileSessionTerminal extends Orca
           signal: opts.signal
         }
       )
+      if (windowId !== null && opts.activate !== false) {
+        this.notifier?.focusTerminal(result.tab.parentTabId, worktreeId, null)
+      }
+      return result
     }
     const desktop = getRuntimeDesktopSurface()
     if (!desktop.hasLiveRenderer(windowId)) {
@@ -228,7 +235,6 @@ export abstract class OrcaRuntimeWithRunCreateMobileSessionTerminal extends Orca
           signal: opts.signal
         })
         if (this.isReadyMobileTerminalSurface(surface)) {
-          this.deliverPendingStartupCommandToBareRendererPty(worktreeId, reply.tabId)
           // The window spawned it outside this RPC, so the runtime's spawn point never saw the caller.
           noteCallerOpenedTerminal(surface.tab.terminal)
           return surface
@@ -239,7 +245,6 @@ export abstract class OrcaRuntimeWithRunCreateMobileSessionTerminal extends Orca
           signal: opts.signal
         }).catch(() => null)
         if (readySurface) {
-          this.deliverPendingStartupCommandToBareRendererPty(worktreeId, reply.tabId)
           noteCallerOpenedTerminal(readySurface.tab.terminal)
           return readySurface
         }
@@ -280,7 +285,6 @@ export abstract class OrcaRuntimeWithRunCreateMobileSessionTerminal extends Orca
         if (this.findLiveRegisteredPtyForRendererTab(worktreeId, reply.tabId)) {
           const rescued = this.ensurePtyBackedMobileSurfaceForRendererTab(worktreeId, reply.tabId)
           if (rescued) {
-            this.deliverPendingStartupCommandToBareRendererPty(worktreeId, reply.tabId)
             return rescued
           }
         }

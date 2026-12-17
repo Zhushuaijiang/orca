@@ -15,11 +15,10 @@ import { getIndexedWorktreeMap } from '@/store/slices/worktrees/listing/worktree
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { parseWorkspaceKey } from '../../../../../../shared/workspace/identity/workspace-scope'
-import '../session-list/ai-vault-session-worktree'
+import { resolveAiVaultSessionWorktreeInfo } from '../session-list/ai-vault-session-worktree'
 import { aiVaultResumeInSessionWorkspaceLabel } from '../session-list/ai-vault-session-worktree-affordances'
 import {
   canJumpToAiVaultSessionWorktree,
-  resolveAiVaultSessionWorktreeInfo,
   type AiVaultSessionWorktreeInfo
 } from '../../../../../../shared/ai-vault/session-display/ai-vault-session-worktree'
 import {

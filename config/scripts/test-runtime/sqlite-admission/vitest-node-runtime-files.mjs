@@ -6,6 +6,7 @@ const NODE_RUNTIME_INCLUDE = [
   'src/shared/agent-hook-listener/claude-session-continuation.performance.test.ts',
   // The parse cache persists through node:sqlite.
   'src/main/ai-vault/parse-cache/session-parse-cache-persistence.test.ts',
+  'src/main/ai-vault/yunxiao-requirement-index.test.ts',
   // The relay's backpressure rides on Node's fetch; Bun's fetch reads a body ahead of its reader.
   'src/main/bots/tool-relay/bot-tool-relay.test.ts',
   // A failed write must surface as Node's async stream 'error', as on Electron main's stdio.

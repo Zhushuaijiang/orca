@@ -22,6 +22,7 @@ export function UpdateCardStateContent({
   errorCard,
   linuxPackageRecovery,
   isLocalBuild,
+  isDfhis,
   hasStartedDownload,
   prefersReducedMotion,
   mediaFailed,
@@ -41,6 +42,7 @@ export function UpdateCardStateContent({
     diagnostic: string
   } | null
   isLocalBuild: boolean
+  isDfhis: boolean
   hasStartedDownload: boolean
   prefersReducedMotion: boolean
   mediaFailed: boolean
@@ -120,6 +122,7 @@ export function UpdateCardStateContent({
         <RequiredUpdateRestartContent
           version={status.version}
           restart={status.teamRestart}
+          dfhis={isDfhis}
           requiredByOrca={status.requiredByOrca}
           onRestart={onInstallRetry}
         />
@@ -151,16 +154,17 @@ export function UpdateCardStateContent({
         onMediaError={onMediaError}
         onMediaLoad={onMediaLoad}
         onCollapse={onCollapse}
-        showReleaseNotes={!isLocalBuild}
+        showReleaseNotes={!isLocalBuild && !isDfhis}
       />
     )
   }
   if (status.state !== 'available') {
     return null
   }
-  const releaseUrl = isLocalBuild
-    ? undefined
-    : (status.releaseUrl ?? getReleaseNotesUrlForVersion(status.version))
+  const releaseUrl =
+    isLocalBuild || isDfhis
+      ? undefined
+      : (status.releaseUrl ?? getReleaseNotesUrlForVersion(status.version))
   return changelog?.release ? (
     <UpdateAvailableRichContent
       release={changelog.release}

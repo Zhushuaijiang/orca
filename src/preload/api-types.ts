@@ -93,9 +93,68 @@ import type {
   SparsePresetsApi,
   WorktreeApi
 } from './api/workspaces/worktree-api'
+import type { AiVaultSession } from '../shared/ai-vault/contracts/ai-vault-types'
+import type {
+  DfHisEnvironmentCheckResult,
+  DfHisEnvironmentConfigInput,
+  DfHisEnvironmentConfigSnapshot,
+  DfHisEnvironmentInstallResult
+} from '../shared/dfhis-environment-types'
+import type {
+  YunxiaoArchiveRequirementArgs,
+  YunxiaoArchiveRequirementResult,
+  YunxiaoCreateRequirementArgs,
+  YunxiaoListWorkItemsArgs,
+  YunxiaoListWorkItemsResult,
+  YunxiaoRequirementFieldOptionsResult,
+  YunxiaoRequirementResult,
+  YunxiaoTodoPoolAddArgs,
+  YunxiaoTodoPoolItem,
+  YunxiaoTodoPoolUpdateArgs,
+  YunxiaoUpdateWorkItemDescriptionArgs,
+  YunxiaoUpdateWorkItemDescriptionResult,
+  YunxiaoWorkItemDetailArgs,
+  YunxiaoWorkItemDetailResult
+} from '../shared/yunxiao-types'
 
 // Flattens contracts that share one PreloadApi key: an intersection is not type-identical to the flat shape.
 type Merged<T> = { [K in keyof T]: T[K] }
+
+// Fork-only: Yunxiao work-item/todo-pool lane, not present upstream.
+export type YunxiaoApi = {
+  listWorkItems: (args: YunxiaoListWorkItemsArgs) => Promise<YunxiaoListWorkItemsResult>
+  createRequirement: (args: YunxiaoCreateRequirementArgs) => Promise<YunxiaoRequirementResult>
+  listRequirementFieldOptions: () => Promise<YunxiaoRequirementFieldOptionsResult>
+  archiveRequirement: (
+    args: YunxiaoArchiveRequirementArgs
+  ) => Promise<YunxiaoArchiveRequirementResult>
+  getWorkItemDetail: (args: YunxiaoWorkItemDetailArgs) => Promise<YunxiaoWorkItemDetailResult>
+  updateWorkItemDescription: (
+    args: YunxiaoUpdateWorkItemDescriptionArgs
+  ) => Promise<YunxiaoUpdateWorkItemDescriptionResult>
+  listTodoPool: () => Promise<YunxiaoTodoPoolItem[]>
+  addTodoPoolItems: (args: YunxiaoTodoPoolAddArgs) => Promise<YunxiaoTodoPoolItem[]>
+  updateTodoPoolItem: (args: YunxiaoTodoPoolUpdateArgs) => Promise<YunxiaoTodoPoolItem | null>
+  removeTodoPoolItem: (id: string) => Promise<boolean>
+}
+
+// Fork-only: DFHIS environment bootstrap (prerequisite check + guided install).
+export type DfHisEnvironmentApi = {
+  getConfig: () => Promise<DfHisEnvironmentConfigSnapshot>
+  check: () => Promise<DfHisEnvironmentCheckResult>
+  install: (config?: DfHisEnvironmentConfigInput) => Promise<DfHisEnvironmentInstallResult>
+}
+
+// Fork-only: finds and kills processes holding an agent session lock.
+export type AgentSessionApi = {
+  findLockHolders: (sessionId: string) => Promise<{ pid: number; ppid: number; command: string }[]>
+  killLockHolder: (pid: number) => Promise<boolean>
+}
+
+// Fork-only extension of upstream's AiVaultApi.
+type AiVaultYunxiaoSearchApi = {
+  searchYunxiaoSessions: (args: { yunxiaoId: string }) => Promise<{ sessions: AiVaultSession[] }>
+}
 
 export type PreloadApi = {
   app: AppApi
@@ -122,6 +181,7 @@ export type PreloadApi = {
   bitbucket: BitbucketApi
   linear: LinearApi
   jira: JiraApi
+  yunxiao: YunxiaoApi
   starNag: StarNagApi
   telemetryTrack: TelemetryApi['telemetryTrack']
   telemetrySetOptIn: TelemetryApi['telemetrySetOptIn']
@@ -154,6 +214,7 @@ export type PreloadApi = {
   slackHandOff: SlackHandOffApi
   avatarGeneration: AvatarGenerationApi
   skills: SkillsApi
+  dfhisEnvironment: DfHisEnvironmentApi
   pet: PetApi
   appIcon: AppIconApi
   browser: BrowserApi
@@ -172,7 +233,8 @@ export type PreloadApi = {
   codexUsage: CodexUsageApi
   openCodeUsage: OpenCodeUsageApi
   museUsage: MuseUsageApi
-  aiVault: AiVaultApi
+  aiVault: Merged<AiVaultApi & AiVaultYunxiaoSearchApi>
+  agentSession: AgentSessionApi
   nativeChat: NativeChatApi
   fs: FilesystemApi['fs']
   git: Merged<GitInspectionApi & GitOperationApi>

@@ -1,3 +1,4 @@
+import { registerAiVaultYunxiaoHandlers } from '../ai-vault-yunxiao'
 import { scanLocalAiVaultSessionsAsIssue } from './ai-vault-local-scan'
 import {
   captureRuntimeAiVaultProjectionDependency,
@@ -270,6 +271,7 @@ export function registerAiVaultHandlers(
       }
     }
   )
+  registerAiVaultYunxiaoHandlers(ipc)
   registerAiVaultResumeHandler(options, ipc)
   ipc.handle(
     'aiVault:listSubagentSessions',

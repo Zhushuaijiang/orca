@@ -153,6 +153,13 @@ import {
   AutomationUpdate
 } from './automations/automation-params'
 import {
+  AuxiliaryAuto,
+  AuxiliaryCancel,
+  AuxiliaryGenerate,
+  AuxiliaryHistory,
+  AuxiliaryResolveLaunch
+} from './auxiliary-params'
+import {
   BotAvatarRead,
   BotAvatarUpload,
   BotSlackIconUpload,
@@ -192,6 +199,14 @@ import {
   ConnectorConnectStart,
   ConnectorConnectWait
 } from './bots-connector-setup-params'
+import {
+  BotDingTalkApproveSender,
+  BotDingTalkBot,
+  BotDingTalkSave,
+  BotDingTalkTest,
+  DingTalkBotCaller,
+  DingTalkPostParams
+} from './bots-dingtalk-params'
 import { BotImportDoneCard, BotImportPlanCard, BotImportSources } from './bots-import-params'
 import {
   BotItemsAdd,
@@ -1327,6 +1342,12 @@ export const RPC_PARAMS_BY_METHOD = {
   'automation.runs': AutomationRuns,
   'automation.show': AutomationId,
   'automation.update': AutomationUpdate,
+  'auxiliary.auto': AuxiliaryAuto,
+  'auxiliary.cancel': AuxiliaryCancel,
+  'auxiliary.generate': AuxiliaryGenerate,
+  'auxiliary.history': AuxiliaryHistory,
+  'auxiliary.resolveLaunch': AuxiliaryResolveLaunch,
+  'auxiliary.route': AuxiliaryAuto,
   'bitbucket.connect': BitbucketConnectParams,
   'bitbucket.disconnect': null,
   'bitbucket.status': null,
@@ -1377,6 +1398,13 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.create': BotCreate,
   'bots.createOffer': BotCreateOfferRequest,
   'bots.delete': BotDelete,
+  'bots.dingtalk.approveSender': BotDingTalkApproveSender,
+  'bots.dingtalk.connect': BotDingTalkBot,
+  'bots.dingtalk.disconnect': BotDingTalkBot,
+  'bots.dingtalk.remove': BotDingTalkBot,
+  'bots.dingtalk.save': BotDingTalkSave,
+  'bots.dingtalk.state': BotDingTalkBot,
+  'bots.dingtalk.test': BotDingTalkTest,
   'bots.github.setDefaultBot': BotGitHubDefaultBot,
   'bots.github.state': null,
   'bots.github.unlink': BotGitHubUnlink,
@@ -1639,7 +1667,12 @@ export const RPC_PARAMS_BY_METHOD = {
   'desktopBrowserBridge.fileRead': DesktopBrowserBridgeFileReadParams,
   'desktopBrowserBridge.result': DesktopBrowserBridgeResultParams,
   'desktopBrowserBridge.resultChunk': DesktopBrowserBridgeResultChunkParams,
+  'dfhisEnvironment.check': null,
+  'dfhisEnvironment.getConfig': null,
   'diagnostics.memory': null,
+  'dingtalk.groups': DingTalkBotCaller,
+  'dingtalk.post': DingTalkPostParams,
+  'dingtalk.status': DingTalkBotCaller,
   'emulator.attach': AttachParamsOfEmulatorParams,
   'emulator.availability': EmulatorAvailabilityParams,
   'emulator.ax': AxParams,
@@ -2403,15 +2436,26 @@ export const RPC_PARAMS_BY_METHOD = {
   'worktree.set': WorktreeSet,
   'worktree.show': WorktreeShow,
   'worktree.sleep': WorktreeSleepParams,
-  'worktree.teardownMissingTerminals': WorktreeTeardownMissingTerminalsParams
+  'worktree.teardownMissingTerminals': WorktreeTeardownMissingTerminalsParams,
+  'yunxiao.listRequirementFieldOptions': null,
+  'yunxiao.listTodoPool': null
 } as const
 
 // Why: these methods bind a schema the shared contract cannot hold because its value
 // graph reaches into src/main. Listing them keeps the gap visible instead of absent.
 export const RPC_METHODS_WITHOUT_SHARED_PARAMS: readonly string[] = [
+  'dfhisEnvironment.install',
   'emulator.install',
   'orchestration.send',
-  'orchestration.taskUpdate'
+  'orchestration.taskUpdate',
+  'yunxiao.addTodoPoolItems',
+  'yunxiao.archiveRequirement',
+  'yunxiao.createRequirement',
+  'yunxiao.getWorkItemDetail',
+  'yunxiao.listWorkItems',
+  'yunxiao.removeTodoPoolItem',
+  'yunxiao.updateTodoPoolItem',
+  'yunxiao.updateWorkItemDescription'
 ]
 
 export type RpcMethodName = keyof typeof RPC_PARAMS_BY_METHOD

@@ -1,6 +1,12 @@
 import type { RuntimeGitCommands } from './orca-runtime-git'
 
 type RuntimeGitCommandName =
+  | 'generateRuntimeAuxiliaryTask'
+  | 'resolveRuntimeAuxiliaryLaunch'
+  | 'cancelRuntimeAuxiliaryTask'
+  | 'routeRuntimeAuxiliaryTask'
+  | 'listRuntimeAuxiliaryRoutes'
+  | 'runRuntimeAuxiliaryAuto'
   | 'getRuntimeGitStatus'
   | 'getRuntimeGitSubmoduleStatus'
   | 'checkRuntimeGitIgnoredPaths'
@@ -61,6 +67,12 @@ export function installRuntimeGitCommandSurface(
   commands: RuntimeGitCommands
 ): void {
   Object.assign(target, {
+    cancelRuntimeAuxiliaryTask: commands.cancelRuntimeAuxiliaryTask.bind(commands),
+    generateRuntimeAuxiliaryTask: commands.generateRuntimeAuxiliaryTask.bind(commands),
+    resolveRuntimeAuxiliaryLaunch: commands.resolveRuntimeAuxiliaryLaunch.bind(commands),
+    routeRuntimeAuxiliaryTask: commands.routeRuntimeAuxiliaryTask.bind(commands),
+    listRuntimeAuxiliaryRoutes: commands.listRuntimeAuxiliaryRoutes.bind(commands),
+    runRuntimeAuxiliaryAuto: commands.runRuntimeAuxiliaryAuto.bind(commands),
     getRuntimeGitStatus: commands.getRuntimeGitStatus.bind(commands),
     getRuntimeGitSubmoduleStatus: commands.getRuntimeGitSubmoduleStatus.bind(commands),
     checkRuntimeGitIgnoredPaths: commands.checkRuntimeGitIgnoredPaths.bind(commands),

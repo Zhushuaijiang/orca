@@ -6,6 +6,7 @@ import { type BotConnectorEntry, useBotConnectorEntries } from '../bot-connector
 import { botConnectorTitleText } from '../bot-connector-titles'
 import { ACCOUNT_CONNECTORS } from '../bot-connectors'
 import { BotWhoCanAskList, type BotWhoCanAskService } from '../BotWhoCanAskList'
+import { useDingTalkWhoCanAsk } from '../dingtalk/use-dingtalk-who-can-ask'
 import { useGitHubCard } from '../github/BotGitHubCard'
 import { useLinearCard } from '../linear/BotLinearCard'
 import { useSlackWhoCanAsk } from '../slack/use-slack-who-can-ask'
@@ -13,7 +14,7 @@ import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/ex
 import { BotPairedServersWhoCanAsk } from './BotPairedServersWhoCanAsk'
 import { pairedServerAsksOn } from '../paired-server-asks-on'
 
-type PeopleEntry = Extract<BotConnectorEntry, { kind: 'slack' | 'linear' | 'github' }>
+type PeopleEntry = Extract<BotConnectorEntry, { kind: 'slack' | 'dingtalk' | 'linear' | 'github' }>
 
 function ConnectorPeople({
   bot,
@@ -48,6 +49,16 @@ function SlackPeople({
   return <ConnectorPeople bot={bot} entry={entry} people={useSlackWhoCanAsk(bot, entry.teamId)} />
 }
 
+function DingTalkPeople({
+  bot,
+  entry
+}: {
+  bot: Bot
+  entry: PeopleEntry & { kind: 'dingtalk' }
+}): React.JSX.Element {
+  return <ConnectorPeople bot={bot} entry={entry} people={useDingTalkWhoCanAsk(bot)} />
+}
+
 function LinearPeople({
   bot,
   entry,
@@ -77,7 +88,10 @@ function GitHubPeople({
 export function BotWhoCanAskPage({ bot }: { bot: Bot }): React.JSX.Element {
   const entries = useBotConnectorEntries(bot).filter(
     (entry): entry is PeopleEntry =>
-      entry.kind === 'slack' || entry.kind === 'linear' || entry.kind === 'github'
+      entry.kind === 'slack' ||
+      entry.kind === 'dingtalk' ||
+      entry.kind === 'linear' ||
+      entry.kind === 'github'
   )
   // Paired servers ask agents on this computer once it takes their asks: listed even with no connector.
   const pairedServers =
@@ -98,6 +112,8 @@ export function BotWhoCanAskPage({ bot }: { bot: Bot }): React.JSX.Element {
         switch (entry.kind) {
           case 'slack':
             return <SlackPeople key={entry.key} bot={bot} entry={entry} />
+          case 'dingtalk':
+            return <DingTalkPeople key={entry.key} bot={bot} entry={entry} />
           case 'linear':
             return <LinearPeople key={entry.key} bot={bot} entry={entry} linear={entry.linear} />
           case 'github':

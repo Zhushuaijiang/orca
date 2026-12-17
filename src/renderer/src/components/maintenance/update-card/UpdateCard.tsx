@@ -40,6 +40,7 @@ export function UpdateCard(): React.JSX.Element | null {
   const [autoDismissed, setAutoDismissed] = useState(false)
   const [exiting, setExiting] = useState(false)
   const isLocalBuild = status.source === 'local'
+  const isDfhis = status.source === 'dfhis'
   const versionRef = useRef<string | null>(null)
   if ('version' in status && status.version) {
     versionRef.current = status.version
@@ -248,6 +249,7 @@ export function UpdateCard(): React.JSX.Element | null {
       errorCard={errorCard}
       linuxPackageRecovery={linuxPackageRecovery}
       isLocalBuild={isLocalBuild}
+      isDfhis={isDfhis}
       hasStartedDownload={hasStartedDownload.current}
       prefersReducedMotion={prefersReducedMotion}
       mediaFailed={mediaFailed}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "QC-AI 3199 / 178 镜像发布"
+  short_description: "构建、发布并验证 3199 与 192.168.5.178 的 QC-AI 镜像包"
+  default_prompt: "使用 $qc-ai-199-preprod 将已提交版本发布到指定的 3199 或 5.178 环境，并完成回滚准备、接口验证和镜像包交付。"

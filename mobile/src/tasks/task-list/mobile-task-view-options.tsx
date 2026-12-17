@@ -8,7 +8,9 @@ export const PROVIDER_LABELS: Record<TaskProvider, string> = {
   github: 'GitHub',
   gitlab: 'GitLab',
   linear: 'Linear',
-  jira: 'Jira'
+  jira: 'Jira',
+  yunxiao: 'Yunxiao',
+  'code-merge': 'Code Merge'
 }
 
 export function providerEmptyLabel(t: Translate, provider: TaskProvider): string {
@@ -21,6 +23,10 @@ export function providerEmptyLabel(t: Translate, provider: TaskProvider): string
       return t('tasks.taskViewOptions.noLinearTasks', 'No Linear tasks')
     case 'jira':
       return t('tasks.taskViewOptions.noJiraTasks', 'No Jira tasks')
+    case 'yunxiao':
+      return t('tasks.taskViewOptions.noYunxiaoTasks', 'No Yunxiao tasks')
+    case 'code-merge':
+      return t('tasks.taskViewOptions.noCodeMergeTasks', 'No Code Merge tasks')
   }
 }
 

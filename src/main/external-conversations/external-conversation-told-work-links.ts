@@ -22,6 +22,14 @@ export class ToldWorkLinks {
     return links
   }
 
+  clearWhere(predicate: (paneKey: string) => boolean): void {
+    for (const paneKey of this.told.keys()) {
+      if (predicate(paneKey)) {
+        this.told.delete(paneKey)
+      }
+    }
+  }
+
   clear(): void {
     this.told.clear()
   }

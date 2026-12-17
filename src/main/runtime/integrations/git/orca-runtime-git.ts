@@ -1,3 +1,5 @@
+import type { RuntimeAuxiliaryGeneration } from './runtime-auxiliary-generation'
+import type { RuntimeAutomaticTaskRouting } from './runtime-automatic-task-routing'
 import type { RuntimeGitDiffCommands } from './runtime-git-diff-commands'
 import type { RuntimeGitGenerationCommands } from './runtime-git-generation-commands'
 import type { RuntimeGitStagingCommands } from './runtime-git-staging-commands'
@@ -19,6 +21,12 @@ function lazyInstance<T>(factory: () => Promise<T>): () => Promise<T> {
 }
 
 export class RuntimeGitCommands {
+  readonly cancelRuntimeAuxiliaryTask: RuntimeAuxiliaryGeneration['cancelRuntimeAuxiliaryTask']
+  readonly generateRuntimeAuxiliaryTask: RuntimeAuxiliaryGeneration['generateRuntimeAuxiliaryTask']
+  readonly resolveRuntimeAuxiliaryLaunch: RuntimeAuxiliaryGeneration['resolveRuntimeAuxiliaryLaunch']
+  readonly routeRuntimeAuxiliaryTask: RuntimeAutomaticTaskRouting['routeRuntimeAuxiliaryTask']
+  readonly listRuntimeAuxiliaryRoutes: RuntimeAutomaticTaskRouting['listRuntimeAuxiliaryRoutes']
+  readonly runRuntimeAuxiliaryAuto: RuntimeAutomaticTaskRouting['runRuntimeAuxiliaryAuto']
   readonly getRuntimeGitStatus: RuntimeGitStatusCommands['getRuntimeGitStatus']
   readonly getRuntimeGitSubmoduleStatus: RuntimeGitStatusCommands['getRuntimeGitSubmoduleStatus']
   readonly checkRuntimeGitIgnoredPaths: RuntimeGitStatusCommands['checkRuntimeGitIgnoredPaths']
@@ -73,6 +81,18 @@ export class RuntimeGitCommands {
   readonly discardRuntimeGitPath: RuntimeGitStagingCommands['discardRuntimeGitPath']
 
   constructor(host: RuntimeGitCommandHost) {
+    const getAuxiliary = lazyInstance(() =>
+      import('./runtime-auxiliary-generation').then(
+        ({ RuntimeAuxiliaryGeneration: Ctor }) => new Ctor(host)
+      )
+    )
+    const getRouting = lazyInstance(async () => {
+      const [auxiliary, { RuntimeAutomaticTaskRouting: Ctor }] = await Promise.all([
+        getAuxiliary(),
+        import('./runtime-automatic-task-routing')
+      ])
+      return new Ctor(host, auxiliary)
+    })
     const getStatus = lazyInstance(() =>
       import('./runtime-git-status-commands').then(
         ({ RuntimeGitStatusCommands: Ctor }) => new Ctor(host)
@@ -98,6 +118,19 @@ export class RuntimeGitCommands {
         ({ RuntimeGitStagingCommands: Ctor }) => new Ctor(host)
       )
     )
+
+    this.routeRuntimeAuxiliaryTask = async (...args) =>
+      (await getRouting()).routeRuntimeAuxiliaryTask(...args)
+    this.listRuntimeAuxiliaryRoutes = async (...args) =>
+      (await getRouting()).listRuntimeAuxiliaryRoutes(...args)
+    this.runRuntimeAuxiliaryAuto = async (...args) =>
+      (await getRouting()).runRuntimeAuxiliaryAuto(...args)
+    this.cancelRuntimeAuxiliaryTask = async (...args) =>
+      (await getAuxiliary()).cancelRuntimeAuxiliaryTask(...args)
+    this.generateRuntimeAuxiliaryTask = async (...args) =>
+      (await getAuxiliary()).generateRuntimeAuxiliaryTask(...args)
+    this.resolveRuntimeAuxiliaryLaunch = async (...args) =>
+      (await getAuxiliary()).resolveRuntimeAuxiliaryLaunch(...args)
 
     this.getRuntimeGitStatus = async (...args) => (await getStatus()).getRuntimeGitStatus(...args)
     this.getRuntimeGitSubmoduleStatus = async (...args) =>

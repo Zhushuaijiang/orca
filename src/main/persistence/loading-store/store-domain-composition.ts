@@ -20,6 +20,8 @@ import { FolderParentLineagePersistence } from './workspace-lineage/folder-paren
 import { WorktreeIdentityAdoption } from './workspace-lineage/worktree-identity-adoption'
 import { ProjectCollectionOperations } from './project-catalog/project-collection-operations'
 import { AutomationPersistence } from './automation-state/automation-persistence'
+import { YunxiaoTodoPoolOperations } from './yunxiao-todo-pool-operations'
+import { YunxiaoTodoPoolClaimOperations } from './yunxiao-todo-pool-claims'
 import { MobileTabSelectionPersistence } from './profile-preferences/mobile-tab-selection-persistence'
 import { BotPersistence } from './bot-state/bot-persistence'
 import { RemoteLayoutSnapshotPersistence } from '../../remote-layout-snapshot/remote-layout-snapshot-persistence'
@@ -60,6 +62,8 @@ export type StoreDomainOperations = WriteSchedulingOperations &
   SshLeaseRecoveryOperations &
   OrcadSourceExportPersistence &
   OrcadCatalogImportPersistence &
+  YunxiaoTodoPoolOperations &
+  YunxiaoTodoPoolClaimOperations &
   OrcadMigrationBlobInstallPersistence &
   WriteFlushBarrierOperations
 
@@ -82,6 +86,8 @@ export type StoreDomains = {
   worktreeIdentityAdoption: WorktreeIdentityAdoption
   projects: ProjectCollectionOperations
   automations: AutomationPersistence
+  yunxiaoTodoPool: YunxiaoTodoPoolOperations
+  yunxiaoTodoPoolClaims: YunxiaoTodoPoolClaimOperations
   mobileTabSelections: MobileTabSelectionPersistence
   bots: BotPersistence
   remoteLayoutSnapshots: RemoteLayoutSnapshotPersistence
@@ -110,6 +116,8 @@ export const STORE_DOMAIN_OPERATION_CLASSES = [
   PairedPortForwardPersistence,
   SparsePresetPersistence,
   AutomationPersistence,
+  YunxiaoTodoPoolOperations,
+  YunxiaoTodoPoolClaimOperations,
   MetadataLineageOperations,
   CrossStoreLineagePersistence,
   FolderParentLineagePersistence,
@@ -158,7 +166,18 @@ export function createStoreDomains(runtime: StoreRuntimeState): StoreDomains {
   )
   const metadata = new MetadataLineageOperations(runtime, scheduling, sessions)
   const projects = new ProjectCollectionOperations(runtime, repos, scheduling, metadata)
-  const automations = new AutomationPersistence(runtime, flushBarriers, preferences)
+  const yunxiaoTodoPool = new YunxiaoTodoPoolOperations(runtime, scheduling)
+  const yunxiaoTodoPoolClaims = new YunxiaoTodoPoolClaimOperations(
+    runtime,
+    scheduling,
+    yunxiaoTodoPool
+  )
+  const automations = new AutomationPersistence(
+    runtime,
+    flushBarriers,
+    preferences,
+    yunxiaoTodoPoolClaims
+  )
   const mobileTabSelections = new MobileTabSelectionPersistence(runtime, scheduling)
   const remoteLayoutSnapshots = new RemoteLayoutSnapshotPersistence(runtime, scheduling)
   const sparsePresets = new SparsePresetPersistence(runtime, scheduling)
@@ -193,6 +212,8 @@ export function createStoreDomains(runtime: StoreRuntimeState): StoreDomains {
     worktreeIdentityAdoption: new WorktreeIdentityAdoption(runtime, metadata),
     projects,
     automations,
+    yunxiaoTodoPool,
+    yunxiaoTodoPoolClaims,
     mobileTabSelections,
     bots: new BotPersistence(runtime, scheduling),
     remoteLayoutSnapshots,

@@ -24,6 +24,7 @@ const longName: Person = {
 
 const PLACES: Record<BotAccessConnector, { connector: string; workspace: string | null }> = {
   slack: { connector: 'Slack', workspace: 'Acme' },
+  dingtalk: { connector: 'DingTalk', workspace: 'Acme' },
   github: { connector: 'GitHub', workspace: null },
   linear: { connector: 'Linear', workspace: 'Acme' }
 }

@@ -210,6 +210,28 @@ export function installPluginDesktopFrameServices(
       await writeFile(result.filePath, data instanceof ArrayBuffer ? new Uint8Array(data) : data)
       await markPluginSavedFileAsDownloaded(result.filePath)
       return true
+    },
+    async pickFiles(pluginId, input, scope) {
+      const { PLUGIN_PICK_FILE_PATH_MAX_LENGTH, PLUGIN_PICK_FILES_MAX_PATHS } =
+        await import('../../../../shared/plugins/workers/plugin-host-api')
+      const parent = callingWindow(scope)
+      await admit(parent, pluginId)
+      const result = await dialog.showOpenDialog(parent, {
+        title: translateMain('plugins.framePickFiles.title', 'Choose Files'),
+        defaultPath: app.getPath('home'),
+        properties: ['openFile', ...(input.multiple ? (['multiSelections'] as const) : [])]
+      })
+      if (result.canceled) {
+        return { status: 'cancelled', paths: [] }
+      }
+      // The dialog may have stayed open while the plugin was disabled or removed.
+      scope.assertActive()
+      return {
+        status: 'picked',
+        paths: result.filePaths
+          .slice(0, PLUGIN_PICK_FILES_MAX_PATHS)
+          .filter((path) => path.length > 0 && path.length <= PLUGIN_PICK_FILE_PATH_MAX_LENGTH)
+      }
     }
   }
 }

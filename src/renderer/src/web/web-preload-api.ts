@@ -1,3 +1,11 @@
+export {
+  CLIPBOARD_IMAGE_SINGLE_FRAME_FALLBACK_BASE64_CHARS,
+  CLIPBOARD_IMAGE_UPLOAD_CHUNK_BASE64_CHARS,
+  MAX_CLIPBOARD_IMAGE_PIXELS,
+  MAX_CLIPBOARD_IMAGE_SOURCE_BYTES
+} from './preload-api/clipboard/web-clipboard-api'
+export { GITHUB_WEB_RPC_METHODS } from './preload-api/github/web-github-routes'
+export { GITLAB_WEB_RPC_METHODS } from './preload-api/gitlab/web-gitlab-routes'
 import type { PreloadApi } from '../../../preload/api-types'
 import type { StatsSummary } from '../../../shared/diagnostics/process-stats-types'
 import { createWebE2EApi } from './preload-api/app/web-e2e-api'
@@ -23,6 +31,8 @@ import { createGitApi } from './preload-api/git/web-git-api'
 import { createWebGithubCacheApi } from './preload-api/github/web-github-cache-api'
 import { createGitHubApi } from './preload-api/github/web-github-api'
 import { createGitLabApi } from './preload-api/gitlab/web-gitlab-api'
+import { createYunxiaoApi } from './preload-api/web-yunxiao-api'
+import { createDfHisEnvironmentApi } from './preload-api/web-dfhis-environment-api'
 import {
   createComputerUsePermissionsApi,
   createDeveloperPermissionsApi,
@@ -103,6 +113,7 @@ function createWebPreloadApi(): Omit<Partial<PreloadApi>, 'settings' | 'plugins'
     emulator: createEmulatorApi(),
     gh: createGitHubApi(),
     gl: createGitLabApi(),
+    yunxiao: createYunxiaoApi(),
     hostedReview: createRuntimeNamespaceApi('hostedReview'),
     linear: createRuntimeNamespaceApi('linear'),
     jira: createWebJiraApi(),
@@ -151,6 +162,7 @@ function createWebPreloadApi(): Omit<Partial<PreloadApi>, 'settings' | 'plugins'
     updater: createUpdaterApi(),
     shell: createShellApi(),
     skills: createSkillsApi(),
+    dfhisEnvironment: createDfHisEnvironmentApi(),
     pty: createPtyApi(),
     ssh: createSshApi(),
     wsl: {

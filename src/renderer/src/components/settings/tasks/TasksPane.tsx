@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Github, Gitlab } from 'lucide-react'
+import { Cloud, GitMerge, Github, Gitlab } from 'lucide-react'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 
 import {
@@ -92,6 +92,30 @@ const PROVIDER_META: Record<
       )
     },
     Icon: ({ className }) => <JiraIcon className={className} />
+  },
+  yunxiao: {
+    get label() {
+      return translate('auto.components.settings.TasksPane.yunxiao', 'Yunxiao')
+    },
+    get description() {
+      return translate(
+        'auto.components.settings.TasksPane.yunxiaoDescription',
+        'Show Yunxiao requirements in the Tasks source picker and sidebar shortcuts.'
+      )
+    },
+    Icon: ({ className }) => <Cloud className={className} />
+  },
+  'code-merge': {
+    get label() {
+      return translate('auto.components.settings.TasksPane.codeMerge', 'Code merge')
+    },
+    get description() {
+      return translate(
+        'auto.components.settings.TasksPane.codeMergeDescription',
+        'Show the HIS release code merge workspace in the Tasks source picker.'
+      )
+    },
+    Icon: ({ className }) => <GitMerge className={className} />
   }
 }
 

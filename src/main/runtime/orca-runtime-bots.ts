@@ -37,6 +37,7 @@ import { runtimeBotItems } from '../bots/runtime-bot-items'
 import { botItemOfReport } from '../bots/bot-item-report-fact'
 import { botItemOwnerOfMail } from '../bots/bot-item-owner-admission'
 import { UnsettledBotSessions } from '../bots/bot-unsettled-sessions'
+import type { DingTalkHostService } from '../dingtalk/dingtalk-host-service'
 
 export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithLinearCommands {
   /** Set at construction (orcad: as its account installs); a profile switch publishes another
@@ -53,6 +54,16 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithLinearCommands 
 
   private readonly botWriteListeners = new Set<() => void>()
   readonly unsettledBotSessions = new UnsettledBotSessions()
+  private dingtalkService: DingTalkHostService | null = null
+
+  /** Local DingTalk Stream connector service (independent of Orca Cloud). */
+  getDingTalk(): DingTalkHostService | null {
+    return this.dingtalkService
+  }
+
+  setDingTalk(service: DingTalkHostService | null): void {
+    this.dingtalkService = service
+  }
 
   /** Every bot record save or removal on this host, for its own readers (webhooks, avatars, the
    *  connector's hello); clients hear `botsChanged`. */
@@ -105,6 +116,9 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithLinearCommands 
       void this.botWork.forgetBot(botId)
       this.bots.memory.removed(botId)
       void this.bots.slackIcons.forget(botId).catch(() => undefined)
+      void this.getDingTalk()
+        ?.forgetBot(botId)
+        .catch(() => undefined)
     }
   })
 

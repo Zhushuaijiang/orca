@@ -1,3 +1,4 @@
+import type { RuntimeYunxiaoCommandSurface } from './runtime-yunxiao-command-surface'
 import { announceAgentCliUpdatesFinished } from '../agent-cli-update/agent-cli-update-events'
 import type { AgentMessageSource } from '../../shared/agent-session/journal/agent-session-message-source'
 import { chatMailPlace } from '../external-conversations/external-conversation-links'
@@ -8,6 +9,7 @@ import type { SessionOptionValue } from '../../shared/native-chat/input/native-c
 import { botSessionHooks } from '../bots/bot-turn-ended'
 import type { RuntimeLinearCommandSurface } from './integrations/linear/runtime-linear-command-surface'
 import { installRuntimeLinearCommandSurface } from './integrations/linear/runtime-linear-command-surface'
+import { installRuntimeYunxiaoCommandSurface } from './runtime-yunxiao-command-surface'
 import { publishNativeChatPreferenceChanges } from './agent-session/launch/runtime-native-chat-preference-events'
 import { publishSettingsChanges } from './client/settings/runtime-settings-change-events'
 import {
@@ -350,7 +352,7 @@ class OrcaRuntimeService extends OrcaRuntimeWithRelayHostNotices {
 }
 // Linear installs these methods on the final runtime prototype below.
 // oxlint-disable-next-line typescript/consistent-type-definitions -- SAFETY: This merge models the installed Linear API.
-interface OrcaRuntimeService extends RuntimeLinearCommandSurface {}
+interface OrcaRuntimeService extends RuntimeLinearCommandSurface, RuntimeYunxiaoCommandSurface {}
 
 type OrcaRuntimeServiceExport = RuntimeCommandSurfaceHost<OrcaRuntimeService>
 const OrcaRuntimeServiceExport: {
@@ -359,3 +361,4 @@ const OrcaRuntimeServiceExport: {
 } = OrcaRuntimeService
 export { OrcaRuntimeServiceExport as OrcaRuntimeService }
 installRuntimeLinearCommandSurface(OrcaRuntimeServiceExport.prototype)
+installRuntimeYunxiaoCommandSurface(OrcaRuntimeServiceExport.prototype)

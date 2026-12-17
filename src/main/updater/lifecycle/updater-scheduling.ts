@@ -1,3 +1,4 @@
+import { checkDfhisUpdate } from '../../dfhis-updater'
 import { app } from 'electron'
 import { isMacInstallRequested } from '../mac-install/updater-mac-install'
 import { withUpdaterSpan } from '../../observability/instrumentation'
@@ -55,6 +56,14 @@ export abstract class UpdaterScheduling extends UpdaterCheckFailure {
     nudgeId: string | null = this.getPersistedPendingUpdateNudgeId()
   ): boolean {
     if (!this.areBackgroundUpdateChecksEnabled()) {
+      return false
+    }
+    if (this.isReleaseFeedDisabled()) {
+      // DFHIS builds poll their own download server silently on the same cadence.
+      if (app.isPackaged) {
+        this.activeUpdateSource = 'dfhis'
+        void checkDfhisUpdate({ userInitiated: false })
+      }
       return false
     }
     if (

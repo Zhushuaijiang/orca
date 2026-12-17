@@ -1,0 +1,28 @@
+{
+ "perm": "0",
+ "zhuYuanJcCalls": 1,
+ "quXiaoQlCalls": 0,
+ "cheXiaoCalls": 0,
+ "results": [
+  {
+   "name": "预出院弹窗打开(含出院检测问题)",
+   "pass": true
+  },
+  {
+   "name": "负例:未请领药品无[一键取消请领]按钮",
+   "pass": true
+  },
+  {
+   "name": "负例:待撤销医嘱无[确定撤销]按钮",
+   "pass": true
+  },
+  {
+   "name": "负例:未复核医嘱无[复核]按钮",
+   "pass": true
+  },
+  {
+   "name": "负例:检测明细正常渲染(仅无操作控件)",
+   "pass": true
+  }
+ ]
+}

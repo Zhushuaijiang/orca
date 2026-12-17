@@ -1,5 +1,6 @@
 import * as z from 'zod'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
+import { normalizeAuxiliaryModelSettings } from '../../auxiliary-model-settings'
 import { isTaskProvider } from '../../work-items/task-providers'
 import type { TaskProvider } from '../../work-items/task-providers'
 import { isTuiAgent } from '../../agent-launch/catalog/tui-agent-config'
@@ -118,6 +119,7 @@ export const SettingsUpdate = lazyZodSchema(() =>
   z
     .object({
       ...HOST_OWNED_SETTING_UPDATE_SHAPE,
+      auxiliaryModels: z.unknown().transform(normalizeAuxiliaryModelSettings).optional(),
       machineName: z.string().trim().max(MACHINE_NAME_MAX_LENGTH).optional(),
       worktreeVisibilityDefaults: WorktreeVisibilityDefaultsUpdate.optional(),
       defaultTuiAgent: z

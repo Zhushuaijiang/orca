@@ -1,5 +1,5 @@
 import React from 'react'
-import { Github, Gitlab, LayoutGrid, List } from 'lucide-react'
+import { Cloud, GitMerge, Github, Gitlab, LayoutGrid, List } from 'lucide-react'
 
 import { JiraIcon } from '@/components/icons/JiraIcon'
 import { createLocalizedCatalog } from '@/i18n/localized-catalog'
@@ -55,9 +55,9 @@ export function LinearIcon({ className }: { className?: string }): React.JSX.Ele
 
 export const getGitLabMRFilters = createLocalizedCatalog(
   (): { id: GitLabTaskFilter; label: string }[] => [
-    { id: 'opened', label: translate('auto.components.TaskPage.606a85c774', 'Open') },
-    { id: 'merged', label: translate('auto.components.TaskPage.37a82eaaf8', 'Merged') },
-    { id: 'closed', label: translate('auto.components.TaskPage.d09bf34db7', 'Closed') },
+    { id: 'opened', label: translate('auto.components.TaskPage.gitLabMrFilterOpen', 'Open') },
+    { id: 'merged', label: translate('auto.components.TaskPage.gitLabMrFilterMerged', 'Merged') },
+    { id: 'closed', label: translate('auto.components.TaskPage.gitLabMrFilterClosed', 'Closed') },
     { id: 'all', label: translate('auto.components.TaskPage.c2268a9982', 'All') }
   ]
 )
@@ -144,6 +144,16 @@ export const getSourceOptions = createLocalizedCatalog((): SourceOption[] => [
     id: 'jira',
     label: translate('auto.components.TaskPage.9cd11ba218', 'Jira'),
     Icon: ({ className }) => <JiraIcon className={className} />
+  },
+  {
+    id: 'yunxiao',
+    label: translate('auto.components.TaskPage.yunxiaoSource', 'Yunxiao'),
+    Icon: ({ className }) => <Cloud className={className} />
+  },
+  {
+    id: 'code-merge',
+    label: translate('auto.components.TaskPage.codeMergeSource', 'Code merge'),
+    Icon: ({ className }) => <GitMerge className={className} />
   }
 ])
 

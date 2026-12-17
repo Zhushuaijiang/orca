@@ -40,6 +40,7 @@ import {
 } from './normalize-loaded-state-collections'
 import { normalizeRetiredNameRegistryMap } from '../project-catalog/retired-name-registry-normalization'
 import { hydrateWorktreeMetaAliasProjection } from '../worktree-metadata/worktree-meta-alias-projection'
+import { normalizeYunxiaoTodoPool } from '../../scheduling-automations/yunxiao-todo-pool-ordering'
 
 export function normalizeLoadedProfileState(
   parsed: PersistedState,
@@ -198,6 +199,7 @@ export function normalizeLoadedProfileState(
       markNeedsSave
     ),
     automationRuns: normalizeLoadedAutomationRuns(parsed, markNeedsSave),
+    yunxiaoTodoPool: normalizeYunxiaoTodoPool(parsed.yunxiaoTodoPool),
     ...(bots === undefined
       ? {}
       : {

@@ -1,3 +1,4 @@
+import { isTransientWslServiceFailure } from '../../../shared/wsl-service-failure'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -185,7 +186,7 @@ export async function launchWslRelayWithInstall(options: {
         return
       }
       if (
-        /catastrophic failure/i.test(failure.stderr) &&
+        isTransientWslServiceFailure(failure.stderr) &&
         transientRetries < TRANSIENT_RETRY_LIMIT
       ) {
         transientRetries++

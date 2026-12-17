@@ -1,3 +1,4 @@
+import { extractYunxiaoRequirementGateOutcomesFromSnapshot } from '../../../shared/yunxiao-requirement-gate-outcome'
 import type { Automation } from '../../../shared/automations/automation-definition'
 import type {
   AutomationDispatchResult,
@@ -185,17 +186,23 @@ export async function runAutomationLaunch<Target extends RunTarget>(
   } else {
     void launch.completion
       .then(
-        (completion) =>
-          ctx.markDispatchResult({
+        (completion) => {
+          const outputSnapshot = completion.outputSnapshot ?? null
+          return ctx.markDispatchResult({
             runId: run.id,
             status: completion.status,
             ...launchRunTarget,
             precheckResult,
-            outputSnapshot: completion.outputSnapshot ?? null,
+            outputSnapshot,
+            yunxiaoRequirementOutcomes:
+              completion.yunxiaoRequirementOutcomes ??
+              extractYunxiaoRequirementGateOutcomesFromSnapshot(outputSnapshot),
+            yunxiaoRequirementOutcome: completion.yunxiaoRequirementOutcome ?? null,
             error: completion.error ?? null,
             errorCode: completion.errorCode ?? null,
             errorParams: completion.errorParams ?? null
-          }),
+          })
+        },
         (error) =>
           ctx.markDispatchResult({
             runId: run.id,

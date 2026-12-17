@@ -1,3 +1,4 @@
+import { checkDfhisUpdate } from '../../dfhis-updater'
 import { app } from 'electron'
 import { isMacInstallRequested } from '../mac-install/updater-mac-install'
 import type { UpdateCheckOptions } from '../../../shared/updater/update-status-types'
@@ -55,6 +56,14 @@ export abstract class UpdaterMenuChecks extends UpdaterScheduling {
       return
     }
     if (this.activeUpdateSource !== 'release' && this.currentStatus.state === 'checking') {
+      return
+    }
+    if (this.isReleaseFeedDisabled()) {
+      // Why: DFHIS builds ship with the GitHub feed disabled; check the DFHIS download server's latest.json instead of reporting "no updates".
+      this.closeLocalBuildFeed()
+      this.activeUpdateSource = 'dfhis'
+      this.sendStatus({ state: 'checking', userInitiated: true })
+      void checkDfhisUpdate({ userInitiated: true })
       return
     }
     this.restoreReleaseUpdateSource()

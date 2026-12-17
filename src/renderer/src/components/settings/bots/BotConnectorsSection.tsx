@@ -14,6 +14,7 @@ import {
 } from '@/components/bots/composio/BotComposioAppRow'
 import { useWebhooksConnector } from '@/components/bots/webhooks/use-webhooks-connector'
 import { Button } from '@/components/ui/button'
+import { BotDingTalkCard } from '@/components/bots/dingtalk/BotDingTalkCard'
 import { BotGitHubCard } from '@/components/bots/github/BotGitHubCard'
 import { BotGoogleCard } from '@/components/bots/google/BotGoogleCard'
 import { BotLinearCard } from '@/components/bots/linear/BotLinearCard'
@@ -58,6 +59,8 @@ function BotConnectorEntryCard({
   switch (entry.kind) {
     case 'slack':
       return <BotSlackCard bot={bot} teamId={entry.teamId} title={title} />
+    case 'dingtalk':
+      return <BotDingTalkCard bot={bot} title={title} />
     case 'linear':
       return <BotLinearCard bot={bot} linear={entry.linear} title={title} />
     case 'github':

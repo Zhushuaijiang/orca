@@ -62,17 +62,42 @@ export const BOT_CONNECTORS_METHOD = defineMethod({
       places && !(places instanceof Error) && places.ok
         ? PlacesResult.safeParse(places.result).data
         : undefined
-    const workspaces: Workspaces = listed
-      ? { workspaces: listed.workspaces }
-      : {
-          workspaces: [],
-          workspacesNote:
-            places instanceof Error
-              ? places.message
-              : places && !places.ok
-                ? places.message
-                : 'Orca Cloud could not list them.'
-        }
+    const dingtalkService = runtime.getDingTalk?.() ?? null
+    const dingtalkGroups = dingtalkService?.knownGroupsForBot(bot.id) ?? []
+    const localDingTalkWorkspaces =
+      bot.dingtalk || dingtalkGroups.length > 0
+        ? [
+            {
+              source: 'dingtalk',
+              ref: `dingtalk:${bot.dingtalk?.clientId ?? 'local'}:workspace`,
+              label: bot.dingtalk?.appName ?? 'DingTalk',
+              ...(dingtalkGroups.length > 0
+                ? {
+                    places: dingtalkGroups.map((group) => ({
+                      ref: `dingtalk:group:${group.openConversationId}`,
+                      label: group.title ?? group.openConversationId
+                    }))
+                  }
+                : {})
+            }
+          ]
+        : []
+    const cloudWorkspaces = listed?.workspaces ?? []
+    const mergedWorkspaces = [...cloudWorkspaces, ...localDingTalkWorkspaces]
+    const cloudPlacesNote = listed
+      ? undefined
+      : places instanceof Error
+        ? places.message
+        : places && !places.ok
+          ? places.message
+          : 'Orca Cloud could not list them.'
+    const workspaces: Workspaces =
+      mergedWorkspaces.length > 0
+        ? { workspaces: mergedWorkspaces }
+        : {
+            workspaces: [],
+            ...(cloudPlacesNote ? { workspacesNote: cloudPlacesNote } : {})
+          }
     const googleConnect = await resolveGoogleConnect()
     return {
       bot: bot.name,
@@ -90,7 +115,8 @@ export const BOT_CONNECTORS_METHOD = defineMethod({
           linear: (await runtime.linearStatus()).connected,
           google: (await googleConnect?.accounts()) ?? [],
           googleApp: Boolean(await googleConnect?.client()),
-          googleDefault: googleConnect ? await readGoogleDefaultAccount() : { email: null }
+          googleDefault: googleConnect ? await readGoogleDefaultAccount() : { email: null },
+          ...(dingtalkService ? { dingtalk: dingtalkService.cliStatusForBot(bot.id) } : {})
         },
         sources
       ),

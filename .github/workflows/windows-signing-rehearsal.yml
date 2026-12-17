@@ -128,6 +128,28 @@ jobs:
             throw "The sign hook did not export the NSIS uninstaller to $env:ORCA_WIN_UNINSTALLER_EXPORT_PATH"
           }
 
+      - name: Build unsigned Windows installer artifact
+        shell: pwsh
+        run: |
+          pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never --prepackaged "$env:GITHUB_WORKSPACE\dist\win-unpacked"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path 'dist/orca-windows-setup.exe')) {
+            throw 'electron-builder --prepackaged did not produce dist/orca-windows-setup.exe'
+          }
+
+      - name: Install and launch Windows artifact
+        shell: pwsh
+        run: |
+          ./config/scripts/verify-windows-installer-runtime.ps1 `
+            -InstallerPath 'dist/orca-windows-setup.exe' `
+            -EvidencePath 'windows-runtime-evidence.txt'
+
+      - name: Upload unsigned Windows installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: orca-windows-installer-branch-${{ github.run_id }}
+          path: dist/orca-windows-setup.exe
+          if-no-files-found: error
       # Sign only unsigned PE files; retain vendor signatures such as Microsoft OpenConsole.
       - name: Stage unsigned PE files for inner signing
         id: stage-inner
@@ -525,6 +547,13 @@ jobs:
           }
           Write-Host "All checked binaries are signed, including the uninstaller the installer writes to disk ($($advisories.Count) advisory)."
 
+      - name: Install and launch signed Windows artifact
+        shell: pwsh
+        run: |
+          ./config/scripts/verify-windows-installer-runtime.ps1 `
+            -InstallerPath 'dist/orca-windows-setup.exe' `
+            -EvidencePath 'windows-signed-runtime-evidence.txt'
+
       - name: Upload rehearsal evidence and installer
         if: always()
         uses: actions/upload-artifact@v7
@@ -533,6 +562,8 @@ jobs:
           path: |
             signing-evidence.txt
             inner-signing-list.txt
+            windows-runtime-evidence.txt
+            windows-signed-runtime-evidence.txt
             dist/orca-windows-setup.exe
             dist/orca-windows-setup.exe.blockmap
             dist/latest.yml

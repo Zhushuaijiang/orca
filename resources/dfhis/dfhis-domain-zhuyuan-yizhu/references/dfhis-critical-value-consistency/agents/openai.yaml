@@ -1,0 +1,3 @@
+interface:
+  display_name: "DFHIS 危急值闭环一致性"
+  short_description: "核验危急值查看、处理和同报告同步字段一致性"

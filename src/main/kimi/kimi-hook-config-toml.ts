@@ -112,8 +112,9 @@ function findOwnedRegions(
   ]
 }
 
-// Escape Windows fallback paths for TOML basic strings.
-function tomlBasicString(value: string): string {
+// TOML basic (double-quoted) string. The Windows encoded-PowerShell fallback
+// carries a backslashed powershell.exe path, so backslashes and quotes are escaped.
+export function tomlBasicString(value: string): string {
   const escaped = value
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')

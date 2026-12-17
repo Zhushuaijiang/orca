@@ -1,0 +1,4 @@
+interface:
+  display_name: "DFHIS PACS 住院身份边界"
+  short_description: "处理 PACS 科室病区串用其他住院记录问题"
+  default_prompt: "使用 $dfhis-pacs-inpatient-identity 诊断并修复住院检查申请传 PACS 时的科室病区关联错误。"

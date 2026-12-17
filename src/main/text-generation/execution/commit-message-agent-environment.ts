@@ -1,6 +1,6 @@
 import type { ClaudeRuntimeAuthPreparation } from '../../claude-accounts/runtime-auth/runtime-auth-types'
 import { applyClaudeEnvPatch } from '../../claude-accounts/runtime-auth/environment'
-import { readShellStartupEnvVar } from '../../pty/shell-startup/shell-startup-env'
+import { readShellStartupEnvVarAsync } from '../../pty/shell-startup/shell-startup-env'
 import { parseWslUncPath } from '../../../shared/file-access/wsl-paths'
 import {
   processEnvWithoutAgentSession,
@@ -43,24 +43,24 @@ function withoutOrcaCodexHomeOverride(base: Record<string, string>): Record<stri
   return env
 }
 
-function readInheritedOrShellEnvVar(
+async function readInheritedOrShellEnvVar(
   name: string,
   sourceName: string | undefined,
   base: Record<string, string> | undefined
-): string | undefined {
+): Promise<string | undefined> {
   // Prefer saved overlay source, then chat login-shell base, over inherited Orca values.
   return (
     (sourceName ? process.env[sourceName] : undefined) ??
     base?.[name] ??
     process.env[name] ??
-    readShellStartupEnvVar(name, process.env.HOME, process.env.SHELL)
+    (await readShellStartupEnvVarAsync(name, process.env.HOME, process.env.SHELL))
   )
 }
 
-function prepareShellConfigDirEnv(
+async function prepareShellConfigDirEnv(
   agentId: string,
   base: Record<string, string> | undefined
-): { ok: true; env?: NodeJS.ProcessEnv } | null {
+): Promise<{ ok: true; env?: NodeJS.ProcessEnv } | null> {
   const configVar =
     agentId === 'opencode' || agentId === 'opencode2'
       ? 'OPENCODE_CONFIG_DIR'
@@ -82,7 +82,7 @@ function prepareShellConfigDirEnv(
           ? 'ORCA_OMP_SOURCE_AGENT_DIR'
           : undefined
 
-  const value = readInheritedOrShellEnvVar(configVar, sourceVar, base)
+  const value = await readInheritedOrShellEnvVar(configVar, sourceVar, base)
   if (!value) {
     return base ? { ok: true, env: base } : { ok: true }
   }
@@ -114,7 +114,7 @@ export async function prepareLocalCommitMessageAgentEnv(
   const hostBase = target?.runtime === 'wsl' ? undefined : await resolveHostBaseEnv(resolvers)
   // Shell-config agents short-circuit below; never put a Codex/Claude-style resolver agent on this path.
   const shellConfigEnv =
-    target?.runtime === 'wsl' ? null : prepareShellConfigDirEnv(agentId, hostBase)
+    target?.runtime === 'wsl' ? null : await prepareShellConfigDirEnv(agentId, hostBase)
   if (shellConfigEnv) {
     return shellConfigEnv
   }

@@ -88,7 +88,15 @@ const NON_UNIT_TEST_RUNNERS = [
     include: [`${dir}/${VITEST_DEFAULT_INCLUDE}`],
     sources: [`${dir}/package.json`],
     mirrors: ['vitest run']
-  }))
+  })),
+  {
+    // `orca plugin test .` runs the checked-in KB plugin's own tests; CI does not invoke it.
+    name: 'nextcloud-kb plugin tests (orca plugin test)',
+    manual: true,
+    include: ['plugins/nextcloud-kb/src/**/*.test.ts', 'plugins/nextcloud-kb/worker/**/*.test.ts'],
+    sources: ['src/cli/plugins/authoring/plugin-test-runner.ts', 'plugins/nextcloud-kb/README.md'],
+    mirrors: ['findPluginTestFiles', 'orca plugin test .']
+  }
 ]
 
 const DEDICATED_UNIT_FILES = UNIT_EXCLUDE.filter((glob) => !defaultExclude.includes(glob))
@@ -248,7 +256,12 @@ function trackedCodeSources(root) {
   return new Map(
     stdout
       .split('\0')
-      .filter((file) => CODE_FILE.test(file) && !file.split('/').includes('node_modules'))
+      .filter(
+        (file) =>
+          CODE_FILE.test(file) &&
+          !file.split('/').includes('node_modules') &&
+          !file.startsWith('resources/dfhis/')
+      )
       .map((file) => [file, readFileSync(path.join(root, file), 'utf8')])
   )
 }

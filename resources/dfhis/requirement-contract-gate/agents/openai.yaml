@@ -1,0 +1,4 @@
+interface:
+  display_name: "Requirement Contract Gate"
+  short_description: "Contract gate for risky requirements"
+  default_prompt: "Use $requirement-contract-gate to turn this requirement into a concise contract, ask blocking decision questions, and escalate review only when risk triggers are met."

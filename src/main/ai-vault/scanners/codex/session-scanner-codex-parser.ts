@@ -34,6 +34,7 @@ import type {
 import type { TranscriptMessageSink } from '../../transcripts/session-transcript-consumers'
 import {
   addCodexUsage,
+  addCodexUsageBreakdown,
   normalizeCodexUsage,
   subtractCodexUsage
 } from '../../parsing/session-scanner-token-values'
@@ -203,12 +204,12 @@ function consumeCodexRecordLine(state: CodexSessionParseState, line: string): vo
       ? addCodexUsage(state.previousTotals, lastUsage)
       : lastUsage
   }
-  if (delta) {
-    accumulator.totalTokens += delta.totalTokens
-  }
   const model = extractModel(payload)
   if (model) {
     accumulator.model = model
+  }
+  if (delta) {
+    addCodexUsageBreakdown(accumulator, model ?? accumulator.model, delta)
   }
 }
 

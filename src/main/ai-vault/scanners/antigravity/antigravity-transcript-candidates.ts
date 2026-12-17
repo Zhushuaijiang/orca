@@ -81,6 +81,7 @@ export async function completeAntigravityTranscriptPairs(
           mtimeMs: observed.mtimeMs,
           modifiedAt: new Date(observed.mtimeMs).toISOString(),
           sizeBytes: observed.size,
+          ...(file.sidecar === undefined ? {} : { sidecar: file.sidecar }),
           dev: observed.dev,
           ino: observed.ino,
           nlink: observed.nlink

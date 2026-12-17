@@ -1,5 +1,9 @@
 import { completeAntigravityTranscriptPairs } from './antigravity-transcript-candidates'
 import { recordAntigravityArtifactPath } from './antigravity-session-artifacts'
+import {
+  antigravityAcpDependencyPath,
+  attachAntigravityMetadataSidecars
+} from './antigravity-metadata-sidecar'
 import { ANTIGRAVITY_HISTORY_ROOTS } from '../../../../shared/agent-session/lifecycle/provider-handles/antigravity-session-origin'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -63,6 +67,7 @@ export function antigravityDiscoveries(
       issues,
       extensions: [...ANTIGRAVITY_SESSION_SOURCE.extensions],
       filePredicate: ANTIGRAVITY_SESSION_SOURCE.filePredicate,
+      contentDependencyPath: antigravityAcpDependencyPath,
       directoryPredicate: ANTIGRAVITY_SESSION_SOURCE.directoryPredicate,
       onDirectoryEntries: (dirPath, entries) =>
         recordAntigravityArtifactPath(antigravityArtifactPaths, rootDir, dirPath, entries),
@@ -71,6 +76,7 @@ export function antigravityDiscoveries(
       signal: options.signal
     })
       .then((discovery) => completeAntigravityTranscriptPairs(discovery, issues))
+      .then((discovery) => attachAntigravityMetadataSidecars(discovery, issues, options.signal))
       .then((discovery) => ({ ...discovery, antigravityArtifactPaths }))
   })
 }

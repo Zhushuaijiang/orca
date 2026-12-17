@@ -1,3 +1,7 @@
+import {
+  getCommitMessageModelDiscoveryHostKey,
+  getCommitMessageModelDiscoveryHostKeyForLocalRuntime
+} from '../../../../shared/source-control/ai/generation/commit-message-host-key'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import { gitExecFileAsync } from '../../../git/command-runner/git-exec-file'
 import type { getPullRequestDraftContext } from '../../../text-generation/pull-request-context/pull-request-context'
@@ -7,16 +11,31 @@ import type {
   ResolvedSourceControlAiGenerationParams
 } from '../../../../shared/source-control/ai/source-control-ai-operation-resolution'
 import type { SourceControlAiOperation } from '../../../../shared/source-control/ai/settings/source-control-ai-settings-types'
-import type { CommitMessageAgentRuntimeTarget } from '../../../text-generation/execution/commit-message-agent-environment'
+import {
+  prepareLocalCommitMessageAgentEnv,
+  type CommitMessageAgentRuntimeTarget
+} from '../../../text-generation/execution/commit-message-agent-environment'
 import type { CommitMessageGenerationTarget } from '../../../text-generation/source-control-text-generation-types'
 import type { PullRequestLinkedIssueMeta } from '../../../source-control/pull-request-linked-issue'
 import {
   localGitOptionsForTarget,
   type RuntimeGitCommandHost,
+  type RuntimeGitRoute,
   type RuntimeGitTarget
 } from './runtime-git-command-target'
 
 type PullRequestDraftGitExec = Parameters<typeof getPullRequestDraftContext>[0]
+
+export function modelDiscoveryHostKeyForTarget(
+  target: RuntimeGitTarget,
+  route: RuntimeGitRoute
+): string {
+  return route.kind === 'ssh'
+    ? getCommitMessageModelDiscoveryHostKey(route.connectionId)
+    : getCommitMessageModelDiscoveryHostKeyForLocalRuntime(
+        localGitOptionsForTarget(target).wslDistro
+      )
+}
 
 /** Runs the PR draft-context probes on a local target. */
 export function pullRequestDraftGitExec(target: RuntimeGitTarget): PullRequestDraftGitExec {
@@ -70,11 +89,22 @@ export function localAgentRuntimeTargetForTarget(
 
 export function localTextGenerationTargetForTarget(
   target: RuntimeGitTarget,
-  env?: NodeJS.ProcessEnv
+  env?: NodeJS.ProcessEnv,
+  host?: RuntimeGitCommandHost
 ): Extract<CommitMessageGenerationTarget, { kind: 'local' }> {
   const wslDistro = localGitOptionsForTarget(target).wslDistro
   return {
     kind: 'local',
+    ...(host
+      ? {
+          prepareAgentEnv: (agentId: string) =>
+            prepareLocalCommitMessageAgentEnv(
+              agentId,
+              host.getCommitMessageAgentEnvironment?.(),
+              localAgentRuntimeTargetForTarget(target)
+            )
+        }
+      : {}),
     cwd: target.worktree.path,
     ...(wslDistro ? { wslDistro } : {}),
     ...(env ? { env } : {})

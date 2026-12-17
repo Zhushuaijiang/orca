@@ -13,6 +13,7 @@ import {
 import { agentSessionOwners } from '../pane/agent-session-owners'
 import { paneKeyPtyId, paneKeyTeardownListeners, ptyPaneKey } from '../pane/key-state'
 import { getPtyIdsForConnection, ptyIncarnationById, ptyOwnership } from './ownership-state'
+import { forgetPtyLaunchAgent } from './launch-agent-state'
 import { clearBackgroundedDeliverySyncForPty } from './listener-lifecycle'
 import {
   activeRendererPtys,
@@ -56,6 +57,7 @@ export function clearProviderPtyState(
   piTitlebarExtensionService.clearPty(id)
   ptySizes.delete(id)
   ptyIncarnationById.delete(id)
+  forgetPtyLaunchAgent(id)
   lastInputAtByPty.delete(id)
   interactiveOutputCharsByPty.delete(id)
   const activeChanged = activeRendererPtys.delete(id)

@@ -119,7 +119,7 @@ export abstract class OrcaRuntimeWithSplitPaneInMain extends OrcaRuntimeWithSpli
       cwd: opts.cwd ?? workspace.path,
       command: opts.command,
       commandDelivery: 'provider',
-      env: this.buildTerminalWorkspaceEnv(workspace, {
+      env: await this.buildTerminalWorkspaceEnv(workspace, {
         ...(workspace.connectionId ? {} : this.accounts.hostLaunchEnvFor(null)),
         ...opts.env
       }),

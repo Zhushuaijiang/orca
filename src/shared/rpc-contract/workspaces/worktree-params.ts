@@ -14,6 +14,7 @@ import {
   DiffCommentSchema,
   MobileDiffReviewSchema
 } from '../../file-review/diff-comment-schema'
+import { RequirementReviewsSchema } from '../../requirement-review'
 import { TaskSourceContextSchema } from '../../work-items/task-source-context-schema'
 import { CrossStoreParentRefSchema } from './cross-store-parent-params'
 import {
@@ -77,6 +78,7 @@ export const WorktreeSet = lazyZodSchema(() =>
     deliveredDiffCommentSnapshots: z.array(DiffCommentDeliverySnapshotSchema).optional(),
     // Older clients may send unsupported review shapes alongside unrelated metadata edits.
     mobileDiffReview: MobileDiffReviewSchema.optional().catch(undefined),
+    requirementReviews: RequirementReviewsSchema.optional(),
     parentWorktree: OptionalString,
     matchFolderWorkspaces: MatchFolderWorkspaces,
     /** Sent only to hosts advertising worktree.lineage.crossMachine; older hosts strip it. */

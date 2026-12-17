@@ -1,3 +1,5 @@
+import { setYunxiaoRequirementPromptGateEnabled } from '../../shared/yunxiao-requirement-prompt-gate'
+import type { Store } from '../persistence/loading-store/store'
 import type { NativeSettingsProjection } from '../core-desktop/native-settings-projection'
 import type { MainThreadHangWatchdogHandle } from '../hang-watchdog/main-thread-hang-watchdog'
 import { writeHttp1CompatibilityMarker } from './network-compatibility/http1-compatibility-marker'
@@ -10,8 +12,21 @@ export function followNativeSettingChanges(
     canonicalUserDataPath: string
     profileId: string
     hangWatchdog: MainThreadHangWatchdogHandle | null
-  }
+  },
+  store?: Store
 ): void {
+  if (store) {
+    setYunxiaoRequirementPromptGateEnabled(
+      store.getSettings().yunxiaoRequirementPromptGateEnabled === true
+    )
+    store.onSettingsChanged((updates, settings) => {
+      if ('yunxiaoRequirementPromptGateEnabled' in updates) {
+        setYunxiaoRequirementPromptGateEnabled(
+          settings.yunxiaoRequirementPromptGateEnabled === true
+        )
+      }
+    })
+  }
   nativeSettings.onSettingsChanged((updates, settings) => {
     if ('electronHttp1CompatibilityMode' in updates) {
       writeHttp1CompatibilityMarker(

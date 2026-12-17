@@ -79,7 +79,7 @@ export abstract class OrcaRuntimeWithSplitPtyBackedTerminal extends OrcaRuntimeW
       cwd: workspace.path,
       command: opts.command,
       commandDelivery: 'provider',
-      env: this.buildTerminalWorkspaceEnv(
+      env: await this.buildTerminalWorkspaceEnv(
         workspace,
         // A split is a plain shell: it takes the host's account pointer, as every create does.
         {

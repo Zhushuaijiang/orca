@@ -1,3 +1,7 @@
+import {
+  buildYunxiaoFolderTerminalEnv,
+  stripInheritedAgentHookRuntimeEnv
+} from './yunxiao-folder-terminal-env'
 import { OrcaRuntimeWithBrowserWorkspaceRouting } from '../../browser/client-pages/runtime-browser-workspace-routing'
 
 import {
@@ -42,14 +46,6 @@ import { getPtyExecutionHost } from '../../../../shared/terminal/pty/lifecycle/t
 import { WorktreeIdRequiresFullPathError } from '../../workspaces/lineage/worktree-id-requires-full-path-error'
 import { triggerTerminalSpawnPushTargetMaterialization } from './runtime-terminal-spawn-push-target-materialization'
 import { resolveCreatedWorktreeTerminalTarget } from './runtime-created-worktree-terminal-target'
-const AGENT_HOOK_RUNTIME_ENV_KEYS = [
-  'ORCA_AGENT_HOOK_PORT',
-  'ORCA_AGENT_HOOK_TOKEN',
-  'ORCA_AGENT_HOOK_ENV',
-  'ORCA_AGENT_HOOK_VERSION',
-  'ORCA_AGENT_HOOK_TRANSPORT',
-  'ORCA_AGENT_HOOK_ENDPOINT'
-] as const
 
 export type TerminalWorkspaceCreationEvidence = [
   createdWorktree?: Worktree,
@@ -221,18 +217,14 @@ export abstract class OrcaRuntimeWithResolveBrowserNetworkExecutionHostForWorktr
     }
   }
 
-  protected buildTerminalWorkspaceEnv(
+  protected async buildTerminalWorkspaceEnv(
     scope: TerminalWorkspaceLaunchScope,
     baseEnv: Record<string, string>,
     agentTeamsEnv?: Record<string, string>
-  ): Record<string, string> {
-    const cleanBaseEnv = { ...baseEnv }
-    for (const key of AGENT_HOOK_RUNTIME_ENV_KEYS) {
-      delete cleanBaseEnv[key]
-    }
+  ): Promise<Record<string, string>> {
     // Spawn stamps pane ids and jcode dir; match the window's ORCA_WORKSPACE_ID for every workspace kind.
     const env = {
-      ...cleanBaseEnv,
+      ...stripInheritedAgentHookRuntimeEnv(baseEnv),
       ...agentTeamsEnv,
       ...this.buildAgentHookPtyEnv?.(),
       ORCA_WORKSPACE_ID: scope.id
@@ -240,11 +232,13 @@ export abstract class OrcaRuntimeWithResolveBrowserNetworkExecutionHostForWorktr
     if (!scope.folderWorkspace) {
       return env
     }
-    return {
-      ...env,
-      ORCA_PROJECT_GROUP_ID: scope.folderWorkspace.projectGroupId,
-      ORCA_WORKSPACE_ROOT: scope.folderWorkspace.folderPath
-    }
+    return buildYunxiaoFolderTerminalEnv({
+      folderWorkspace: scope.folderWorkspace,
+      scopeId: scope.id,
+      scopePath: scope.path,
+      env,
+      repos: this.store?.getRepos() ?? []
+    })
   }
 
   protected getValidatedExplicitWorktreeIdSelector(selector: string | undefined): string | null {

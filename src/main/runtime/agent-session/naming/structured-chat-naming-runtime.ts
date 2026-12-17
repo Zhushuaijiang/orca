@@ -1,3 +1,4 @@
+import { isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'
 import { normalizeSourceControlAiSettings } from '../../../../shared/source-control/ai/settings/source-control-ai-settings'
 import { resolveSourceControlActionRecipe } from '../../../../shared/source-control/ai/source-control-ai-operation-policy'
 import { normalizeSourceControlActionRecipe } from '../../../../shared/source-control/ai/recipes/source-control-ai-actions'
@@ -155,7 +156,8 @@ export function structuredChatNamingDeps(
           : current,
         LOCAL_COMMIT_MESSAGE_HOST_KEY,
         'conversationName',
-        null
+        null,
+        isTuiAgent(record.provider) ? record.provider : undefined
       )
       if (!settings.ok) {
         logger.warn(settings.error, log)

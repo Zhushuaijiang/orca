@@ -32,8 +32,10 @@ import type { AgentType } from '../../../../../shared/agent-status/contracts/age
 import { resolveAiVaultSessionSurfaceSwitchTargets } from '../../right-sidebar/ai-vault/session-actions/ai-vault-session-surface-switch'
 import { resolveAiVaultHistoryRowResume } from '../../right-sidebar/ai-vault/session-actions/ai-vault-session-resume-in-chat-workspace'
 import { resolveAiVaultTargetWorkspacePath } from '../../right-sidebar/ai-vault/session-actions/ai-vault-session-launch-target'
-import { aiVaultSessionOwnerWorkspaces } from '../../right-sidebar/ai-vault/session-list/ai-vault-session-worktree'
-import { resolveAiVaultSessionWorktreeDisplay } from '../../../../../shared/ai-vault/session-display/ai-vault-session-worktree'
+import {
+  aiVaultSessionOwnerWorkspaces,
+  resolveAiVaultSessionWorktreeDisplay
+} from '../../right-sidebar/ai-vault/session-list/ai-vault-session-worktree'
 import {
   aiVaultSessionListArgs,
   type AiVaultSessionListRequest

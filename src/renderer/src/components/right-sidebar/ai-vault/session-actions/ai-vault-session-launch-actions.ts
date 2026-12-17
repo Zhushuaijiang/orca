@@ -1,3 +1,4 @@
+import { resumeSleepingWorkspaceSession } from '@/lib/sleeping-workspace-session-restore'
 import {
   notifyAiVaultSessionNoContinuationContext,
   notifyAiVaultSessionPreparationFailure,
@@ -116,6 +117,7 @@ export function useAiVaultSessionLaunchActions({
       describeFailure: (message: string) => string = (message) => message
     ): void => {
       const targetId = resolveAiVaultSessionLaunchTargetOrNotify({
+        session,
         sessionFilePath: session.filePath,
         sessionExecutionHostId: session.executionHostId,
         activeWorktreeId: activeWorktreeId ?? activeWorktree?.id ?? null,
@@ -123,6 +125,10 @@ export function useAiVaultSessionLaunchActions({
         targetState
       })
       if (!targetId) {
+        return
+      }
+      // Why: a sleeping requirement workspace session resumes in place instead of a fresh tab.
+      if (resumeSleepingWorkspaceSession(targetId.worktreeId, session)) {
         return
       }
       void prepareStartup(targetId.worktreeId)
@@ -199,29 +205,31 @@ export function useAiVaultSessionLaunchActions({
       if (!adoptsCliConversations(session.agent)) {
         return
       }
-      const worktreeId = targetWorktreeId ?? activeWorktreeId ?? activeWorktree?.id ?? null
-      if (!worktreeId) {
-        toast.error(
-          translate(
-            'auto.components.right.sidebar.AiVaultPanel.openWorkspaceBeforeResuming',
-            'Open a workspace before resuming a session.'
-          )
-        )
+      const target = resolveAiVaultSessionLaunchTargetOrNotify({
+        session,
+        sessionFilePath: session.filePath,
+        sessionExecutionHostId: session.executionHostId,
+        activeWorktreeId: activeWorktreeId ?? activeWorktree?.id ?? null,
+        targetWorktreeId,
+        targetState
+      })
+      if (!target) {
         return
       }
       void resumeAiVaultSessionInNewChat(
         session,
         session.agent,
-        worktreeId,
+        target.worktreeId,
         createNonSecureContextUuid()
       )
     },
-    [activeWorktree?.id, activeWorktreeId]
+    [activeWorktree?.id, activeWorktreeId, targetState]
   )
 
   const handleContinueInNewSession = useCallback(
     (session: AiVaultSession, targetWorktreeId: string): void => {
       const targetId = resolveAiVaultSessionLaunchTargetOrNotify({
+        session,
         sessionFilePath: session.filePath,
         sessionExecutionHostId: session.executionHostId,
         activeWorktreeId: activeWorktreeId ?? activeWorktree?.id ?? null,

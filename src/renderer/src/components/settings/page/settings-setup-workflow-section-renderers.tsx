@@ -1,3 +1,4 @@
+import { DfHisEnvironmentPane } from '../DfHisEnvironmentPane'
 import { useAppStore } from '@/store'
 import { SharedLinksSettingsPane } from '../bots/SharedLinksSettingsPane'
 import { SessionHistorySettingsPane } from '../session-history/SessionHistorySettingsPane'
@@ -122,6 +123,25 @@ export function renderGeneralSettingsSection(
           wslCapabilitiesLoading={terminal.localWindowsRuntimeCapabilities.isLoading}
         />
       ) : null}
+    </SettingsSection>
+  )
+}
+
+export function renderDfHisEnvironmentSettingsSection(
+  context: SettingsRenderContext
+): React.JSX.Element {
+  const { navigation, view } = context
+  return (
+    <SettingsSection
+      id="dfhis-environment"
+      title={translate('auto.components.settings.Settings.dfhisEnvironmentTitle', 'DFHIS Setup')}
+      description={translate(
+        'auto.components.settings.Settings.dfhisEnvironmentDescription',
+        'Check GitLab access, Yunxiao MCP, HIS MCP, local HIS paths, and the DFHIS workflow pack before team workflows start.'
+      )}
+      searchEntries={navigation.getSectionSearchEntries('dfhis-environment')}
+    >
+      {view.isSectionMounted('dfhis-environment') ? <DfHisEnvironmentPane /> : null}
     </SettingsSection>
   )
 }

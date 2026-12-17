@@ -906,6 +906,16 @@
           "updatesCount_one": "{{count}} update",
           "updatesCount_other": "{{count}} updates"
         },
+        "skill-review-setting-copy": {
+          "35f3db57a2": "distill",
+          "79e42a4d16": "review",
+          "86cb0bd866": "When an agent session ends, Orca runs a sandboxed background review that writes reusable lessons into the shared skill library and long-term memory. It follows the session agent and reverts anything outside the skill and memory directories.",
+          "92892a51e6": "skill",
+          "be772d6d7f": "memory",
+          "c7d86b9e8e": "Auto-distill skills after agent sessions",
+          "f86a4e229d": "lesson",
+          "fefaef908d": "session"
+        },
         "sshHostServer": {
           "automationsLeftDisabled_one": "This host’s Orca server took over {{count}} automation but couldn’t turn it back on. Turn it on in Automations.",
           "automationsLeftDisabled_other": "This host’s Orca server took over {{count}} automations but couldn’t turn them back on. Turn them on in Automations.",
@@ -1578,6 +1588,31 @@
       "wslMoveOwnedByHost": "This automation's project now runs on its WSL host, which runs this automation there. Orca no longer runs this local copy."
     }
   },
+  "auxiliary": {
+    "automatic": {
+      "complexDescription": "Architecture, migrations, cross-module debugging and ambiguous requirements.",
+      "simpleDescription": "Wording, extraction, formatting and small mechanical changes.",
+      "standardDescription": "Routine implementation, tests and code review."
+    },
+    "tasks": {
+      "architecture": {
+        "description": "Analyze design choices using the supplied context.",
+        "title": "Architecture"
+      },
+      "implementation": {
+        "description": "Implement scoped changes through a supervised worker.",
+        "title": "Implementation"
+      },
+      "research": {
+        "description": "Analyze supplied evidence and identify missing information.",
+        "title": "Research"
+      },
+      "testing": {
+        "description": "Write and run tests through a supervised worker.",
+        "title": "Testing"
+      }
+    }
+  },
   "bots": {
     "access": {
       "actsAsYou": "They act as you on {{computer}}.",
@@ -1625,6 +1660,7 @@
       "place": "{{connector}} ({{workspace}})",
       "reachComputer": "Your files, commands and accounts on {{computer}}",
       "reachComputerDetail": "As you, as far as the permission below allows.",
+      "reachDingTalk": "Post in DingTalk as {{name}}",
       "reachGitHub": "Comment, review and push on GitHub as you",
       "reachGoogleCalendar": "Use your calendar",
       "reachGoogleDocs": "Read and edit your Docs",
@@ -3625,6 +3661,20 @@
       "tooLargeCount_one": "This view has {{count}} item — too large to render in Orca. Narrow the view's filter on GitHub.",
       "tooLargeCount_other": "This view has {{count}} items — too large to render in Orca. Narrow the view's filter on GitHub."
     }
+  },
+  "requirementDeepening": {
+    "batchFailed": "Failed",
+    "batchLoading": "Deepening",
+    "batchPending": "Pending",
+    "batchReady": "Ready to write",
+    "batchSkipped": "Skipped",
+    "batchWritten": "Written",
+    "delta": "Expert delta",
+    "dropped": "Dropped",
+    "gaps": "Needs evidence",
+    "method": "Methods and tools",
+    "oracle": "Independent judge",
+    "sources": "Primary sources"
   },
   "resourceManager": {
     "endTerminalsWithNoTab_one": "End {{count}} terminal with no tab",

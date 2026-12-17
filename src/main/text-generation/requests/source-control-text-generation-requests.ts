@@ -1,3 +1,4 @@
+export { commandBackslashMode, executeGenerationPlan } from '../source-control-generation-executor'
 import {
   buildCommitMessagePrompt,
   splitGeneratedCommitMessage,

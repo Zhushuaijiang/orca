@@ -110,12 +110,14 @@ export function UpdateDownloadingContent({
 
 export function UpdateReadyToInstallContent({
   version,
+  dfhis = false,
   requiredByTeam,
   requiredByOrca,
   onRestart,
   onClose
 }: {
   version: string
+  dfhis?: boolean
   requiredByTeam?: boolean
   requiredByOrca?: boolean
   onRestart: () => void
@@ -153,14 +155,22 @@ export function UpdateReadyToInstallContent({
                 'Your team requires Orca {{version}}. Restart to update.',
                 { version }
               )
-            : t(
-                'auto.components.UpdateCard.6714206e5a',
-                "Orca v{{value0}} is downloaded. Restart when you're ready.",
-                { value0: version }
-              )}
+            : dfhis
+              ? t(
+                  'auto.components.UpdateCard.dfhisInstallReady',
+                  'Orca v{{value0}} is downloaded and ready to install.',
+                  { value0: version }
+                )
+              : t(
+                  'auto.components.UpdateCard.6714206e5a',
+                  "Orca v{{value0}} is downloaded. Restart when you're ready.",
+                  { value0: version }
+                )}
       </p>
       <Button variant="default" size="sm" onClick={onRestart} className="w-full">
-        {t('auto.components.UpdateCard.68b235d264', 'Restart to Update')}
+        {dfhis
+          ? t('auto.components.UpdateCard.dfhisInstallAction', 'Install Update')
+          : t('auto.components.UpdateCard.68b235d264', 'Restart to Update')}
       </Button>
     </div>
   )

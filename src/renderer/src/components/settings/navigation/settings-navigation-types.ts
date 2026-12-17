@@ -19,6 +19,7 @@ export type SettingsNavInstallStatus =
 
 const SETTINGS_NAV_TARGETS = [
   'general',
+  'dfhis-environment',
   'workspace-cleanup',
   'integrations',
   'accounts',
@@ -44,6 +45,7 @@ const SETTINGS_NAV_TARGETS = [
   'experimental',
   'plugins',
   'agents',
+  'auxiliary-models',
   'mcp-servers',
   'orchestration',
   'artifacts',

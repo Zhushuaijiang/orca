@@ -1,3 +1,4 @@
+import type { TuiAgent } from '../../agent-launch/catalog/tui-agent'
 import { normalizeSourceControlAiActionDefaults } from '../../source-control/ai/recipes/source-control-ai-actions'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
@@ -62,9 +63,9 @@ export const SourceControlAiSettings = lazyZodSchema(() =>
   })
 )
 
-export const ResolvedSourceControlAiGenerationParams = lazyZodSchema(() =>
+const SourceControlAiGenerationCandidate = lazyZodSchema(() =>
   z.object({
-    agentId: z.string(),
+    agentId: z.custom<TuiAgent | 'custom'>((value) => value === 'custom' || isTuiAgent(value)),
     model: z.string(),
     usesOrcaDefaultModel: z.boolean().optional(),
     thinkingLevel: z.string().optional(),
@@ -73,6 +74,12 @@ export const ResolvedSourceControlAiGenerationParams = lazyZodSchema(() =>
     agentArgs: z.string().optional(),
     customAgentCommand: z.string().optional(),
     agentCommandOverride: z.string().optional()
+  })
+)
+
+export const ResolvedSourceControlAiGenerationParams = lazyZodSchema(() =>
+  SourceControlAiGenerationCandidate.extend({
+    fallbackCandidates: z.array(SourceControlAiGenerationCandidate).max(1).optional()
   })
 )
 

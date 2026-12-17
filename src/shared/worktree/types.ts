@@ -4,10 +4,12 @@ import type { AutomationExecutionTargetType } from '../automations/automation-de
 import type { TaskSourceContext } from '../work-items/task-source-context'
 import type { TuiAgent } from '../agent-launch/catalog/tui-agent'
 import type { DiffComment, MobileDiffReviewState } from '../file-review/diff-comment-types'
+import type { ManualYunxiaoRequirementGate } from '../yunxiao-requirement-prompt-gate'
 import type { EphemeralVmCheckoutMode } from '../workspace-setup/orca-yaml-hook-types'
 import type { BuiltInWorktreeVisibilitySourceId } from '../repository/repo-types'
 import type { WorktreeIdentity } from './identity'
 import type { WorktreeScanFailureKind } from './catalog/worktree-scan-failure'
+import type { RequirementReviewRecord } from '../requirement-review'
 import type { SmartTier } from '../sidebar-list/sorting/sort-stamps'
 
 export type WorkspaceAttachmentOrigin = {
@@ -21,7 +23,15 @@ export type WorkspaceAttachmentOrigin = {
 }
 
 export type WorkspaceAttachment = {
-  provider: 'github' | 'gitlab' | 'linear' | 'jira' | 'bitbucket' | 'azure-devops' | 'gitea'
+  provider:
+    | 'github'
+    | 'gitlab'
+    | 'linear'
+    | 'jira'
+    | 'bitbucket'
+    | 'azure-devops'
+    | 'gitea'
+    | 'yunxiao'
   type: 'issue' | 'pr' | 'mr'
   number: number
   identifier?: string
@@ -37,13 +47,14 @@ export type WorkspaceAttachment = {
 }
 
 export type WorkspaceLinkedItem = {
-  provider: 'github' | 'gitlab' | 'linear' | 'jira'
+  provider: 'github' | 'gitlab' | 'linear' | 'jira' | 'yunxiao'
   type: 'issue' | 'pr' | 'mr'
   number: number
   title: string
   url: string
   linearIdentifier?: string
   jiraIdentifier?: string
+  yunxiaoIdentifier?: string
   repoId?: string
 }
 
@@ -164,8 +175,11 @@ export type Worktree = {
   priorWorktreeIds?: string[]
   workspaceStatus?: WorkspaceStatus
   diffComments?: DiffComment[]
+  /** Requirement review state keyed by pane. */
+  requirementReviews?: Record<string, RequirementReviewRecord>
   mobileDiffReview?: MobileDiffReviewState
   automationProvenance?: AutomationWorkspaceProvenance
+  yunxiaoRequirementGate?: ManualYunxiaoRequirementGate
   cliProvenance?: CliWorkspaceProvenance
 } & GitWorktreeInfo
 

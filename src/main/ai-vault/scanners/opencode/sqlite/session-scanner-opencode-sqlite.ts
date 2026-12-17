@@ -13,6 +13,7 @@ import {
   shouldCaptureFullFirstUserPrompt
 } from '../../../prompts/session-scanner-first-user-prompt'
 import { readOpenCodeDatabase } from './session-scanner-opencode-sqlite-open'
+import { addTokenUsage } from '../../../parsing/session-scanner-token-values'
 import { readPartDataRow, readSessionRow } from './session-scanner-opencode-sqlite-rows'
 import {
   canCountOpenCodeMessages,
@@ -277,6 +278,14 @@ export function readOpenCodeSqliteSession(args: {
   accumulator.model = extractModelId(row.model_json)
   accumulator.totalTokens =
     (row.tokens_input ?? 0) + (row.tokens_output ?? 0) + (row.tokens_reasoning ?? 0)
+  addTokenUsage(accumulator, accumulator.model, {
+    input: row.tokens_input ?? 0,
+    cacheRead: row.tokens_cache_read ?? 0,
+    cacheWrite: 0,
+    output: row.tokens_output ?? 0,
+    reasoning: row.tokens_reasoning ?? 0,
+    total: accumulator.totalTokens
+  })
   accumulator.messageCount = row.message_count ?? 0
   updateTimeline(accumulator, row.time_created)
   updateTimeline(accumulator, row.time_updated)

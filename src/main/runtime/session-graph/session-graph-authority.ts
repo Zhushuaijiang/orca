@@ -1,3 +1,5 @@
+import { getYunxiaoRequirementDirectory } from '../../dfhis-environment/terminal-env'
+import { stat } from 'node:fs/promises'
 import { getRuntimeDesktopSurface } from '../construction/runtime-desktop-surface'
 import {
   getRepoExecutionHostId,
@@ -196,9 +198,26 @@ export abstract class OrcaRuntimeWithTransitionGraphReloadToTerminalState extend
         assertFolderWorkspacePathUsable(await readStatus())
       }
     }
+    let launchPath = workspace.folderPath
+    // Why: a linked Yunxiao requirement workspace launches inside its requirement
+    // archive directory when that directory already exists locally.
+    const requirementDirectory = getYunxiaoRequirementDirectory(
+      workspace.folderPath,
+      workspace.linkedTask?.provider === 'yunxiao' ? workspace.linkedTask.yunxiaoIdentifier : null
+    )
+    if (!connectionId && requirementDirectory && requirementDirectory !== workspace.folderPath) {
+      try {
+        const requirementDirectoryStats = await stat(requirementDirectory)
+        if (requirementDirectoryStats.isDirectory()) {
+          launchPath = requirementDirectory
+        }
+      } catch {
+        launchPath = workspace.folderPath
+      }
+    }
     return {
       id: folderWorkspaceKey(workspace.id),
-      path: workspace.folderPath,
+      path: launchPath,
       connectionId,
       repo: null,
       folderWorkspace: workspace

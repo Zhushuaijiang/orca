@@ -15,6 +15,7 @@ export function useComposerSubmitOrchestration(
   source: ComposerSourceState
 ): ComposerSubmitState {
   const folderSubmitOrchestration = useFolderSubmitOrchestration({
+    agentPrompt: target.sourceContextState.agentPrompt,
     groupSetup: target.derivedComposerState.groupSetup,
     revealSetupChoice: target.asyncComposerState.revealSetupChoice,
     clearNewWorkspaceDraft: target.composerTargetStore.clearNewWorkspaceDraft,
@@ -95,6 +96,7 @@ export function useComposerSubmitOrchestration(
     smartNameMode: target.workspaceIdentityState.smartNameMode
   })
   const quickCreationExecution = useQuickCreationExecution({
+    agentPrompt: target.sourceContextState.agentPrompt,
     clearNewWorkspaceDraft: target.composerTargetStore.clearNewWorkspaceDraft,
     createMultiple: target.asyncComposerState.createMultiple,
     effectivePresetId: target.derivedComposerState.effectivePresetId,

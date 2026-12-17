@@ -151,10 +151,13 @@ export function buildPaneTransportOptions(session: ConnectPanePtySession): IpcPt
     ...(session.paneStartup?.resumeSource?.record?.paneKey
       ? { resumeSourcePaneKey: session.paneStartup.resumeSource.record.paneKey }
       : {}),
-    ...((session.paneStartup?.initialAgentStatus?.prompt ?? session.paneStartup?.draftPrompt)
+    // Why: the startup prompt is gated once in sleeping-record-access; spawn must carry that copy.
+    ...(session.startupAgentPrompt
       ? {
-          agentPrompt:
-            session.paneStartup?.initialAgentStatus?.prompt ?? session.paneStartup?.draftPrompt
+          agentPrompt: session.startupAgentPrompt,
+          agentPromptDelivery: session.startupInitialAgentPrompt
+            ? ('auto-submit' as const)
+            : ('draft' as const)
         }
       : {}),
     ...(session.paneStartup?.initialAgentStatus?.prompt

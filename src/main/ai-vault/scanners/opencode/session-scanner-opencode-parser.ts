@@ -28,7 +28,11 @@ import { asRecord } from '../../parsing/session-record-fields'
 import { extractString } from '../../../../shared/text/trimmed-string'
 import { timeObjectValue, timestampMs } from '../../parsing/session-record-time'
 import { normalizeTitleText } from '../../parsing/session-scanner-text-normalization'
-import { tokenTotal } from '../../parsing/session-scanner-token-values'
+import {
+  addTokenUsage,
+  tokenTotal,
+  tokenUsageFromRecord
+} from '../../parsing/session-scanner-token-values'
 import { openCodeToolInput, openCodeToolOutcome } from './session-scanner-opencode-tool-state'
 
 /** Scope discovery reads cwd without opening message files. */
@@ -226,6 +230,7 @@ export async function consumeOpenCodeMessages(
         extractString(message.modelID) ||
         accumulator.model
       accumulator.totalTokens += tokenTotal(message.tokens)
+      addTokenUsage(accumulator, accumulator.model, tokenUsageFromRecord(message.tokens))
     }
   }
 }

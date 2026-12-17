@@ -30,6 +30,7 @@ type Props = {
   item: GitLabWorkItem | null
   onClose: () => void
   onCreateWorkspace?: (item: GitLabWorkItem) => void
+  onOpenFiles?: (item: GitLabWorkItem) => void
   state: GitLabItemDialogState
   detailsEditing: GitLabDetailsEditing
   pipelineActions: GitLabPipelineActions
@@ -43,6 +44,7 @@ export function GitLabItemDialogView({
   item,
   onClose,
   onCreateWorkspace,
+  onOpenFiles,
   state,
   detailsEditing,
   pipelineActions,
@@ -194,7 +196,12 @@ export function GitLabItemDialogView({
                   reviewActions={reviewActions}
                 />
                 <GitLabConversationTab item={item} state={state} reviewActions={reviewActions} />
-                <GitLabFilesTab item={item} state={state} reviewActions={reviewActions} />
+                <GitLabFilesTab
+                  item={item}
+                  state={state}
+                  reviewActions={reviewActions}
+                  onOpenFiles={onOpenFiles}
+                />
                 <GitLabPipelineTab item={item} state={state} pipelineActions={pipelineActions} />
               </div>
             </Tabs>

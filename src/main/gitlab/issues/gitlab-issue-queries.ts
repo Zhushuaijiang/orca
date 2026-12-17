@@ -1,3 +1,4 @@
+import { uploadGitLabIssueBodyImages } from './gitlab-issue-image-upload'
 import type { ClassifiedError } from '../../../shared/errors/classified-error'
 import type {
   GitLabCommentResult,
@@ -157,6 +158,19 @@ export async function createIssue(
   if (!projectRef) {
     return codeHostFailure('gitlab.projectUnresolved')
   }
+  let issueBody = body
+  try {
+    issueBody = await uploadGitLabIssueBodyImages(
+      repoPath,
+      body,
+      projectRef,
+      connectionId,
+      localGitOptions
+    )
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    return { ok: false, error: `Could not upload GitLab issue image: ${message}` }
+  }
   await acquire()
   try {
     const { stdout } = await glabExecFileAsync(
@@ -169,7 +183,7 @@ export async function createIssue(
         '-f',
         `title=${trimmedTitle}`,
         '-f',
-        `description=${body}`
+        `description=${issueBody}`
       ],
       glabRepoExecOptions(repoPath, connectionId, localGitOptions)
     )

@@ -1,3 +1,5 @@
+import { applyMobilePairingCustomAddressUpdates } from './mobile-pairing-settings-update'
+import { normalizeAuxiliaryModelSettings } from '../../../shared/auxiliary-model-settings'
 import { publishSettingsUpdate } from './settings-update-effects'
 import { legacyChatPermissionWrite } from './legacy-chat-permission-write'
 import { stampDefaultOnMigrationGuards } from './default-on-migration-guards'
@@ -30,11 +32,6 @@ import { normalizePRBotAuthorOverrides } from '../../../shared/source-control/re
 import { normalizeMachineName } from '../../../shared/remote-runtime/host-metadata/machine-name'
 import { mergeWorkspaceCleanupRulesInput } from '../../../shared/workspace-cleanup/workspace-cleanup-policy'
 import type { PersistedState } from '../../../shared/orca-profiles/persisted-state-types'
-import {
-  addMobilePairingCustomAddress,
-  normalizeMobilePairingCustomAddress,
-  normalizeMobilePairingCustomAddresses
-} from '../../../shared/remote-runtime/pairing/mobile-pairing-custom-address'
 import { mergeLegacyCommitMessageAiIntoSourceControlAi } from '../../../shared/source-control/ai/settings/source-control-ai-legacy-reconciliation'
 import { normalizeSourceControlAiSettings } from '../../../shared/source-control/ai/settings/source-control-ai-settings'
 import { projectSourceControlAiToLegacyCommitMessageAi } from '../../../shared/source-control/ai/settings/source-control-ai-legacy-projection'
@@ -200,6 +197,8 @@ export function updateSettings(
     sanitizedUpdates.visibleTaskProviders = taskProviderSettings.visibleTaskProviders
     if ('visibleTaskProviders' in updates) {
       sanitizedUpdates.visibleTaskProvidersDefaultedForJira = true
+      sanitizedUpdates.visibleTaskProvidersDefaultedForYunxiao = true
+      sanitizedUpdates.visibleTaskProvidersDefaultedForCodeMerge = true
     }
   }
   stampDefaultOnMigrationGuards(updates, sanitizedUpdates)
@@ -230,33 +229,7 @@ export function updateSettings(
   if ('machineName' in updates) {
     sanitizedUpdates.machineName = normalizeMachineName(updates.machineName)
   }
-  if ('mobilePairingCustomAddress' in updates) {
-    sanitizedUpdates.mobilePairingCustomAddress = normalizeMobilePairingCustomAddress(
-      updates.mobilePairingCustomAddress
-    )
-  }
-  if ('mobilePairingCustomAddresses' in updates) {
-    sanitizedUpdates.mobilePairingCustomAddresses = normalizeMobilePairingCustomAddresses(
-      updates.mobilePairingCustomAddresses
-    )
-  }
-  if (
-    'mobilePairingCustomAddress' in sanitizedUpdates ||
-    'mobilePairingCustomAddresses' in sanitizedUpdates
-  ) {
-    const mobilePairingCustomAddress =
-      'mobilePairingCustomAddress' in sanitizedUpdates
-        ? sanitizedUpdates.mobilePairingCustomAddress
-        : operations.state.settings.mobilePairingCustomAddress
-    if (mobilePairingCustomAddress) {
-      sanitizedUpdates.mobilePairingCustomAddresses = addMobilePairingCustomAddress(
-        sanitizedUpdates.mobilePairingCustomAddresses ??
-          operations.state.settings.mobilePairingCustomAddresses ??
-          [],
-        mobilePairingCustomAddress
-      )
-    }
-  }
+  applyMobilePairingCustomAddressUpdates(operations.state.settings, updates, sanitizedUpdates)
   const historyWithPreviousLayout = buildWorkspaceDirHistoryForUpdate(
     operations.state.settings,
     sanitizedUpdates
@@ -269,6 +242,11 @@ export function updateSettings(
     sanitizedUpdates.telemetry !== undefined
       ? { ...operations.state.settings.telemetry, ...sanitizedUpdates.telemetry }
       : operations.state.settings.telemetry
+  if ('auxiliaryModels' in sanitizedUpdates) {
+    sanitizedUpdates.auxiliaryModels = normalizeAuxiliaryModelSettings(
+      sanitizedUpdates.auxiliaryModels
+    )
+  }
   if ('sourceControlAi' in sanitizedUpdates) {
     sanitizedUpdates.sourceControlAi = retireLegacyInstructionsForClearedTextActionRecipes(
       sanitizedUpdates.sourceControlAi,

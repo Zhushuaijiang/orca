@@ -1,3 +1,4 @@
+import { applyYunxiaoRequirementPromptGate } from '../../../../../../shared/yunxiao-requirement-prompt-gate'
 import { inspectRuntimeTerminalProcess } from '@/runtime/hosted-terminals/inspection/runtime-terminal-process-inspection'
 import { pasteDraftToAgentPtyWhenReady } from '@/lib/agent-session/messaging/paste/agent-paste-draft'
 import type { TuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent'
@@ -12,7 +13,8 @@ export async function sendFollowupPromptWhenAgentReady(args: {
   agent: TuiAgent
   prompt: string
 }): Promise<boolean> {
-  const { ptyId, agent, prompt } = args
+  const { ptyId, agent } = args
+  const prompt = applyYunxiaoRequirementPromptGate(args.prompt)
   if (!(await waitForAgentForeground(ptyId, agent))) {
     return false
   }

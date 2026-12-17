@@ -33,9 +33,12 @@ export async function nameConversationPlace(
   nameChannel: ConversationPlaceNamer | undefined
 ): Promise<string | null> {
   const known = conversationPlaceLabel(source, place)
-  const channel =
-    source === 'slack' && place.kind !== 'direct_message' && place.kind !== 'group_message'
-  return known ?? (channel && nameChannel ? nameChannel(botId, place.id).catch(() => null) : null)
+  const namedByHost =
+    (source === 'slack' && place.kind !== 'direct_message' && place.kind !== 'group_message') ||
+    source === 'dingtalk'
+  return (
+    known ?? (namedByHost && nameChannel ? nameChannel(botId, place.id).catch(() => null) : null)
+  )
 }
 
 /** A bot's conversation keeps where it is, for its sidebar row; looked up once per conversation. */

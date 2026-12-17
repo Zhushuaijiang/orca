@@ -1,3 +1,4 @@
+import { SkillReviewSetting } from '../SkillReviewSetting'
 import { useAppStore } from '@/store/index'
 import {
   getClaudeSubagentNavigationTitle,
@@ -95,6 +96,8 @@ export function AgentsPane({
           wslCapabilitiesLoading={wslCapabilitiesLoading}
         />
         <AgentStatusHooksSetting settings={settings} updateSettings={updateSettings} />
+        <YunxiaoRequirementPromptGateSetting settings={settings} updateSettings={updateSettings} />
+        <SkillReviewSetting settings={settings} updateSettings={updateSettings} />
         <AgentCliUpdateCheckSetting settings={settings} updateSettings={updateSettings} />
         <SettingsSwitchRow
           label={getClaudeSubagentNavigationTitle(t)}
@@ -140,6 +143,36 @@ function AgentStatusHooksSetting({ settings, updateSettings }: AgentSettingProps
       checked={enabled}
       onChange={() => updateSettings({ agentStatusHooksEnabled: !enabled })}
       ariaLabel={getAgentStatusHooksTitle(t)}
+    />
+  )
+}
+
+function YunxiaoRequirementPromptGateSetting({
+  settings,
+  updateSettings
+}: AgentSettingProps): React.JSX.Element {
+  const t = useTranslate()
+  const enabled = settings.yunxiaoRequirementPromptGateEnabled === true
+  return (
+    <SettingsSwitchRow
+      label={t(
+        'auto.components.settings.AgentsPane.yunxiaoRequirementPromptGateTitle',
+        '需求流程提示词注入'
+      )}
+      description={t(
+        'auto.components.settings.AgentsPane.yunxiaoRequirementPromptGateDescription',
+        '粘贴/发送含 DFHIS 或云效需求链接的提示词时，自动追加受控需求流程指令。关闭则只发送原始内容。'
+      )}
+      checked={enabled}
+      onChange={() =>
+        updateSettings({
+          yunxiaoRequirementPromptGateEnabled: !enabled
+        })
+      }
+      ariaLabel={t(
+        'auto.components.settings.AgentsPane.yunxiaoRequirementPromptGateTitle',
+        '需求流程提示词注入'
+      )}
     />
   )
 }

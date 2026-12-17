@@ -1,6 +1,8 @@
+import { getTaskWorkspaceRepoForSourceRepo } from '../../../../../../shared/work-items/task-repo-selection'
 import type { TaskPageGitHubCacheReconciliationModel } from '../cache/use-task-page-github-cache-reconciliation'
 import { useState, useMemo, useEffect } from 'react'
 import type { GitHubAssignableUser } from '../../../../../../shared/github/pull-requests/pull-request-types'
+import type { Repo } from '../../../../../../shared/repository/repo-types'
 import { useAppStore } from '@/store/index'
 import { getGitHubRepoRoutingTarget } from '@/lib/work-items/github/github-source-runtime-context'
 import { useRepoLabels, useRepoAssignees } from '@/lib/work-items/github/useGitHubRepoMetadata'
@@ -9,8 +11,49 @@ import {
   isNewIssueDraftContentful
 } from '@/components/task-page/task-page-new-issue-draft'
 import { getTaskPageRepoSourceContext } from '../../../../lib/work-items/task-repo-source-context'
+
+export type NewIssueProvider = 'github' | 'gitlab' | 'yunxiao'
+
+export function getNewIssueProviderLabel(provider: NewIssueProvider): string {
+  if (provider === 'gitlab') {
+    return 'GitLab'
+  }
+  if (provider === 'yunxiao') {
+    return '云效'
+  }
+  return 'GitHub'
+}
+
+export function buildGitLabIssueBodyWithWorkspaceContext(
+  body: string,
+  context: {
+    issueRepo: Repo
+    workspaceRepo: Repo | null
+    sourceRepos: readonly Repo[]
+  }
+): string {
+  const workspaceRepo = context.workspaceRepo
+  if (!workspaceRepo || workspaceRepo.id === context.issueRepo.id) {
+    return body
+  }
+  const sourceNames = context.sourceRepos
+    .filter((repo) => repo.id !== workspaceRepo.id)
+    .map((repo) => repo.displayName)
+  const details = [
+    '## Orca workspace context',
+    `Code workspace: ${workspaceRepo.displayName}`,
+    `GitLab issue owner: ${context.issueRepo.displayName}`,
+    sourceNames.length > 0 ? `Possible affected repositories: ${sourceNames.join(', ')}` : null
+  ]
+    .filter((line): line is string => Boolean(line))
+    .join('\n')
+  const trimmedBody = body.trim()
+  return trimmedBody ? `${trimmedBody}\n\n---\n\n${details}` : details
+}
+
 export function useTaskPageGitHubIssueDraft(model: TaskPageGitHubCacheReconciliationModel) {
-  const { settings, repos, selectedRepos } = model
+  const { settings, repos, selectedRepos, selectedWorkspaceRepos, eligibleRepos, repoSelection } =
+    model
   const [newIssueOpen, setNewIssueOpen] = useState(false)
   const [newIssueTitle, setNewIssueTitle] = useState('')
   const [newIssueBody, setNewIssueBody] = useState('')
@@ -18,6 +61,9 @@ export function useTaskPageGitHubIssueDraft(model: TaskPageGitHubCacheReconcilia
   const [newIssueAssignees, setNewIssueAssignees] = useState<GitHubAssignableUser[]>([])
   const [newIssueSubmitting, setNewIssueSubmitting] = useState(false)
   const [newIssueRepoId, setNewIssueRepoId] = useState<string | null>(null)
+  const [newIssueProvider, setNewIssueProvider] = useState<NewIssueProvider>('github')
+  const [newIssueLinkYunxiao, setNewIssueLinkYunxiao] = useState(false)
+  const [newIssueArchiveYunxiao, setNewIssueArchiveYunxiao] = useState(true)
   // Read the session draft imperatively so per-keystroke recovery writes cannot rerender all of Tasks.
   const setNewIssueDraft = useAppStore((s) => s.setNewIssueDraft)
   const clearNewIssueDraft = useAppStore((s) => s.clearNewIssueDraft)
@@ -28,9 +74,33 @@ export function useTaskPageGitHubIssueDraft(model: TaskPageGitHubCacheReconcilia
     [selectedRepos, newIssueRepoId]
   )
   const newIssueSourceContext = useMemo(
-    () => getTaskPageRepoSourceContext(newIssueTargetRepo, 'github'),
-    [newIssueTargetRepo]
+    () =>
+      getTaskPageRepoSourceContext(
+        newIssueTargetRepo,
+        newIssueProvider === 'gitlab' ? 'gitlab' : 'github'
+      ),
+    [newIssueProvider, newIssueTargetRepo]
   )
+  const newIssueWorkspaceRepo = useMemo(() => {
+    if (!newIssueTargetRepo) {
+      return selectedWorkspaceRepos[0] ?? null
+    }
+    return (
+      getTaskWorkspaceRepoForSourceRepo(newIssueTargetRepo.id, eligibleRepos, repoSelection) ??
+      selectedWorkspaceRepos[0] ??
+      newIssueTargetRepo
+    )
+  }, [eligibleRepos, newIssueTargetRepo, repoSelection, selectedWorkspaceRepos])
+  const newIssueGitLabBody = useMemo(() => {
+    if (newIssueProvider !== 'gitlab' || !newIssueTargetRepo) {
+      return newIssueBody
+    }
+    return buildGitLabIssueBodyWithWorkspaceContext(newIssueBody, {
+      issueRepo: newIssueTargetRepo,
+      workspaceRepo: newIssueWorkspaceRepo,
+      sourceRepos: selectedRepos
+    })
+  }, [newIssueBody, newIssueProvider, newIssueTargetRepo, newIssueWorkspaceRepo, selectedRepos])
   const newIssueRuntimeTarget = useMemo(() => {
     if (!newIssueTargetRepo?.id) {
       return null
@@ -103,50 +173,37 @@ export function useTaskPageGitHubIssueDraft(model: TaskPageGitHubCacheReconcilia
     setNewIssueDraft,
     clearNewIssueDraft
   ])
-  const nextModel = model as typeof model & {
-    newIssueOpen: typeof newIssueOpen
-    setNewIssueOpen: typeof setNewIssueOpen
-    newIssueTitle: typeof newIssueTitle
-    setNewIssueTitle: typeof setNewIssueTitle
-    newIssueBody: typeof newIssueBody
-    setNewIssueBody: typeof setNewIssueBody
-    newIssueLabels: typeof newIssueLabels
-    setNewIssueLabels: typeof setNewIssueLabels
-    newIssueAssignees: typeof newIssueAssignees
-    setNewIssueAssignees: typeof setNewIssueAssignees
-    newIssueSubmitting: typeof newIssueSubmitting
-    setNewIssueSubmitting: typeof setNewIssueSubmitting
-    newIssueRepoId: typeof newIssueRepoId
-    setNewIssueRepoId: typeof setNewIssueRepoId
-    setNewIssueDraft: typeof setNewIssueDraft
-    clearNewIssueDraft: typeof clearNewIssueDraft
-    newIssueTargetRepo: typeof newIssueTargetRepo
-    newIssueSourceContext: typeof newIssueSourceContext
-    newIssueRuntimeTarget: typeof newIssueRuntimeTarget
-    newIssueRepoLabels: typeof newIssueRepoLabels
-    newIssueRepoAssignees: typeof newIssueRepoAssignees
+  return {
+    ...model,
+    newIssueOpen,
+    setNewIssueOpen,
+    newIssueTitle,
+    setNewIssueTitle,
+    newIssueBody,
+    setNewIssueBody,
+    newIssueLabels,
+    setNewIssueLabels,
+    newIssueAssignees,
+    setNewIssueAssignees,
+    newIssueSubmitting,
+    setNewIssueSubmitting,
+    newIssueRepoId,
+    setNewIssueRepoId,
+    newIssueProvider,
+    setNewIssueProvider,
+    newIssueLinkYunxiao,
+    setNewIssueLinkYunxiao,
+    newIssueArchiveYunxiao,
+    setNewIssueArchiveYunxiao,
+    setNewIssueDraft,
+    clearNewIssueDraft,
+    newIssueTargetRepo,
+    newIssueSourceContext,
+    newIssueWorkspaceRepo,
+    newIssueGitLabBody,
+    newIssueRuntimeTarget,
+    newIssueRepoLabels,
+    newIssueRepoAssignees
   }
-  nextModel.newIssueOpen = newIssueOpen
-  nextModel.setNewIssueOpen = setNewIssueOpen
-  nextModel.newIssueTitle = newIssueTitle
-  nextModel.setNewIssueTitle = setNewIssueTitle
-  nextModel.newIssueBody = newIssueBody
-  nextModel.setNewIssueBody = setNewIssueBody
-  nextModel.newIssueLabels = newIssueLabels
-  nextModel.setNewIssueLabels = setNewIssueLabels
-  nextModel.newIssueAssignees = newIssueAssignees
-  nextModel.setNewIssueAssignees = setNewIssueAssignees
-  nextModel.newIssueSubmitting = newIssueSubmitting
-  nextModel.setNewIssueSubmitting = setNewIssueSubmitting
-  nextModel.newIssueRepoId = newIssueRepoId
-  nextModel.setNewIssueRepoId = setNewIssueRepoId
-  nextModel.setNewIssueDraft = setNewIssueDraft
-  nextModel.clearNewIssueDraft = clearNewIssueDraft
-  nextModel.newIssueTargetRepo = newIssueTargetRepo
-  nextModel.newIssueSourceContext = newIssueSourceContext
-  nextModel.newIssueRuntimeTarget = newIssueRuntimeTarget
-  nextModel.newIssueRepoLabels = newIssueRepoLabels
-  nextModel.newIssueRepoAssignees = newIssueRepoAssignees
-  return nextModel
 }
 export type TaskPageGitHubIssueDraftModel = ReturnType<typeof useTaskPageGitHubIssueDraft>

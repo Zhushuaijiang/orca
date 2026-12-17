@@ -1,3 +1,4 @@
+import { applyYunxiaoRequirementPromptGate } from '../../../../../../shared/yunxiao-requirement-prompt-gate'
 import { installSavedResumeStartupCancellation } from './saved-resume-startup-cancellation'
 import { launchConfigsEqual } from '../../../../../../shared/agent-session/lifecycle/resume/agent-resume-record-equivalence'
 import { useAppStore } from '@/store/index'
@@ -89,8 +90,14 @@ export function installSleepingRecordAccess(session: ConnectPanePtySession): voi
     : null
   session.startupDraftPrompt =
     typeof session.paneStartup?.draftPrompt === 'string' && session.paneStartup.draftPrompt.trim()
-      ? session.paneStartup.draftPrompt
+      ? applyYunxiaoRequirementPromptGate(session.paneStartup.draftPrompt)
       : null
+  session.startupInitialAgentPrompt =
+    typeof session.paneStartup?.initialAgentStatus?.prompt === 'string' &&
+    session.paneStartup.initialAgentStatus.prompt.trim()
+      ? applyYunxiaoRequirementPromptGate(session.paneStartup.initialAgentStatus.prompt)
+      : null
+  session.startupAgentPrompt = session.startupInitialAgentPrompt ?? session.startupDraftPrompt
   session.startupDraftPromptNeedsPaste =
     !(session.runtimeEnvironmentId && session.paneStartup?.freshAgentLaunch) &&
     session.startupDraftPrompt !== null &&

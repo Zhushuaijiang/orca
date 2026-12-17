@@ -1,0 +1,52 @@
+{
+ "perm": "1",
+ "zhuYuanJcCalls": 3,
+ "quXiaoQlCalls": 1,
+ "cheXiaoCalls": 1,
+ "results": [
+  {
+   "name": "预出院弹窗打开(含出院检测问题)",
+   "pass": true
+  },
+  {
+   "name": "正例:未请领药品出现[一键取消请领]",
+   "pass": true
+  },
+  {
+   "name": "正例:取消请领成功提示",
+   "pass": true
+  },
+  {
+   "name": "正例:quXiaoQl 已调用",
+   "pass": true
+  },
+  {
+   "name": "正例:操作后检测列表重查",
+   "pass": true
+  },
+  {
+   "name": "正例:待撤销医嘱出现[确定撤销]",
+   "pass": true
+  },
+  {
+   "name": "正例:撤销成功提示",
+   "pass": true
+  },
+  {
+   "name": "正例:cheXiaoYiZhu 已调用",
+   "pass": true
+  },
+  {
+   "name": "正例:未复核医嘱出现[复核]",
+   "pass": true
+  },
+  {
+   "name": "正例:弹出费用复核界面",
+   "pass": true
+  },
+  {
+   "name": "正例:未停止医嘱无任何操作按钮(分类互斥)",
+   "pass": true
+  }
+ ]
+}

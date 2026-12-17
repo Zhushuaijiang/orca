@@ -1,3 +1,9 @@
+import {
+  DEFAULT_RELEASE_FEED,
+  type GithubReleaseFeedConfig
+} from '../../updater-release-feed-config'
+
+export { DEFAULT_RELEASE_FEED }
 import { net } from 'electron'
 import { compareVersions, isPrereleaseVersion, isValidVersion } from './updater-fallback'
 import { FETCH_TIMEOUT_MS, getPlatformManifestStatus } from './updater-release-readiness'
@@ -13,7 +19,6 @@ import {
 import { listMainRepoReleaseBuildsUntil } from './updater-release-builds'
 import type { ReleaseBuild } from '../../../shared/updater/release-channel'
 
-const ATOM_FEED_URL = 'https://github.com/stablyai/orca/releases.atom'
 const MAX_MANIFEST_PROBE_CANDIDATES = 6
 // Releases past the feed don't change and newer ones come from Atom, so a list that settled the delay stays accurate.
 const OLDER_RELEASES_TTL_MS = 6 * 60 * 60 * 1000
@@ -46,9 +51,13 @@ export function isPerfPrereleaseTag(tag: string): boolean {
   )
 }
 
-async function fetchReleaseFeedTags(): Promise<ReleaseFeedTag[] | null> {
+async function fetchReleaseFeedTags(
+  releaseFeed: GithubReleaseFeedConfig
+): Promise<ReleaseFeedTag[] | null> {
   try {
-    const res = await net.fetch(ATOM_FEED_URL, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+    const res = await net.fetch(releaseFeed.atomUrl, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    })
     if (!res.ok) {
       return null
     }
@@ -78,6 +87,8 @@ async function fetchReleaseFeedTags(): Promise<ReleaseFeedTag[] | null> {
 type FetchNewerReleaseTagOptions = {
   includePrerelease?: boolean
   releaseFilter?: 'perf'
+  /** Custom feed override (DFHIS publishes from its own download server). */
+  releaseFeed?: GithubReleaseFeedConfig
   /** User update delay: only releases public at least this long are offered. */
   minReleaseAgeMs?: number
   minimumVersion?: string
@@ -121,7 +132,9 @@ export async function fetchNewerReleaseTagsWithReadiness(
   if (maxTags <= 0) {
     return { tags: [], state: 'no-newer' }
   }
-  const tags = await fetchReleaseFeedTags()
+  const releaseFeed = options.releaseFeed ?? DEFAULT_RELEASE_FEED
+  const isDefaultFeed = releaseFeed.atomUrl === DEFAULT_RELEASE_FEED.atomUrl
+  const tags = await fetchReleaseFeedTags(releaseFeed)
   if (!tags) {
     return { tags: [], state: 'unavailable', unavailableReason: 'feed' }
   }
@@ -135,8 +148,14 @@ export async function fetchNewerReleaseTagsWithReadiness(
   }
   const channelCandidates = candidates(tags)
   if (!options.minReleaseAgeMs || options.minReleaseAgeMs <= 0) {
-    if (channelCandidates.length || !minimum) {
-      return resolveNewerReleaseTags(channelCandidates, currentVersion, maxTags, runningProtocol)
+    if (channelCandidates.length || !minimum || !isDefaultFeed) {
+      return resolveNewerReleaseTags(
+        channelCandidates,
+        currentVersion,
+        maxTags,
+        runningProtocol,
+        releaseFeed
+      )
     }
     const older = await fetchOlderReleaseTags(
       (list) => candidates(list).length > 0,
@@ -146,7 +165,8 @@ export async function fetchNewerReleaseTagsWithReadiness(
       candidates(mergeReleaseTags(tags, older ?? [])),
       currentVersion,
       maxTags,
-      runningProtocol
+      runningProtocol,
+      releaseFeed
     )
   }
   const now = options.now ?? Date.now()
@@ -163,9 +183,10 @@ export async function fetchNewerReleaseTagsWithReadiness(
       candidates(list).some(({ version }) => compareVersions(version, minimum) === 0))
   // Atom keeps only ~10 entries, so an aged-out release may predate it.
   // Judge REST pages through the merge so Atom's later `updated` time wins, as it does below.
-  const olderTags = settlesDelay(tags)
-    ? null
-    : await fetchOlderReleaseTags((older) => settlesDelay(mergeReleaseTags(tags, older)), now)
+  const olderTags =
+    settlesDelay(tags) || !isDefaultFeed
+      ? null
+      : await fetchOlderReleaseTags((older) => settlesDelay(mergeReleaseTags(tags, older)), now)
   const allTags = olderTags ? mergeReleaseTags(tags, olderTags) : tags
   const allCandidates = candidates(allTags)
   const { eligible, releaseDelay } = applyReleaseDelay(
@@ -180,7 +201,8 @@ export async function fetchNewerReleaseTagsWithReadiness(
     bypassDelayForMinimum ? allCandidates.toReversed() : eligible,
     currentVersion,
     bypassDelayForMinimum ? 1 : maxTags,
-    runningProtocol
+    runningProtocol,
+    releaseFeed
   )
   return { ...result, releaseDelay }
 }
@@ -251,7 +273,8 @@ async function resolveNewerReleaseTags(
   candidates: ReleaseFeedTag[],
   currentVersion: string,
   maxTags: number,
-  runningProtocol: number
+  runningProtocol: number,
+  releaseFeed: GithubReleaseFeedConfig
 ): Promise<FetchNewerReleaseTagsBaseResult> {
   const newestNewerIndex = candidates.findIndex(
     ({ version }) => compareVersions(version, currentVersion) > 0
@@ -267,7 +290,7 @@ async function resolveNewerReleaseTags(
   )
   const probed = await Promise.all(
     probeCandidates.map(async ({ tag, version }) => {
-      const manifest = await getPlatformManifestStatus(tag)
+      const manifest = await getPlatformManifestStatus(tag, releaseFeed)
       const held = isHeldForDaemonProtocol(currentVersion, runningProtocol, version, manifest)
       return { tag, version, readiness: manifest.readiness, held }
     })

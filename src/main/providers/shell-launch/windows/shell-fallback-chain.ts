@@ -1,5 +1,6 @@
 import { win32 as pathWin32 } from 'node:path'
 import { resolveWindowsShellLaunchArgs } from './shell-args'
+import { WindowsCmdStartupCommandError } from '../../windows-cmd-startup-command'
 import type { WindowsShellWslContext } from './shell-args'
 import {
   resolveWindowsPowerShellSpawnChain,
@@ -12,6 +13,7 @@ export type WindowsShellSpawnAttempt = {
   effectiveCwd: string
   validationCwd: string
   startupCommandDeliveredInShellArgs: boolean
+  startupCommandEnv?: string
 }
 
 function toAttempt(
@@ -33,7 +35,10 @@ function toAttempt(
     shellArgs: resolved.shellArgs,
     effectiveCwd: resolved.effectiveCwd,
     validationCwd: resolved.validationCwd,
-    startupCommandDeliveredInShellArgs: resolved.startupCommandDeliveredInShellArgs === true
+    startupCommandDeliveredInShellArgs: resolved.startupCommandDeliveredInShellArgs === true,
+    ...(resolved.startupCommandEnv !== undefined
+      ? { startupCommandEnv: resolved.startupCommandEnv }
+      : {})
   }
 }
 
@@ -52,7 +57,15 @@ export function buildWindowsPowerShellSpawnAttempts(args: {
     return []
   }
   const chain = resolveWindowsPowerShellSpawnChain(basename, args.resolveOptions)
-  return chain.map((candidate) =>
-    toAttempt(candidate, args.cwd, args.defaultCwd, args.wslContext, args.startupCommand)
-  )
+  return chain.flatMap((candidate) => {
+    try {
+      return [toAttempt(candidate, args.cwd, args.defaultCwd, args.wslContext, args.startupCommand)]
+    } catch (error) {
+      // An incompatible cmd fallback must not block a valid PowerShell launch or truncate its prompt.
+      if (error instanceof WindowsCmdStartupCommandError) {
+        return []
+      }
+      throw error
+    }
+  })
 }

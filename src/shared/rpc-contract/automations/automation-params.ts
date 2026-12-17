@@ -1,3 +1,7 @@
+import {
+  DEFAULT_YUNXIAO_TODO_POOL_AUTOMATION_STATUSES,
+  type YunxiaoTodoPoolStatus as SharedYunxiaoTodoPoolStatus
+} from '../../yunxiao-types'
 import * as z from 'zod'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { ChoicePatch, OptionKey } from '../agent-launch/agent-launch-settings-params'
@@ -30,6 +34,58 @@ import {
 } from './automation-selector-params'
 
 export * from './automation-selector-params'
+
+const YunxiaoTodoPoolStatus = lazyZodSchema(() =>
+  z.enum([
+    'queued',
+    'needs-clarification',
+    'ready-to-build',
+    'archived',
+    'running',
+    'dispatched',
+    'workspace-created',
+    'failed',
+    'done',
+    'dismissed'
+  ])
+)
+
+const AutomationYunxiaoReviewHandoff = lazyZodSchema(() =>
+  z
+    .object({
+      enabled: OptionalBoolean,
+      agentId: TuiAgent
+    })
+    .transform((value) => ({
+      enabled: value.enabled !== false,
+      agentId: value.agentId
+    }))
+    .nullable()
+    .optional()
+)
+
+export const AutomationYunxiaoTodoPoolSource = lazyZodSchema(() =>
+  z
+    .object({
+      kind: z.literal('yunxiao-todo-pool'),
+      statuses: z.array(YunxiaoTodoPoolStatus).min(1).optional(),
+      batchSize: OptionalPositiveInt.optional(),
+      reviewHandoff: AutomationYunxiaoReviewHandoff
+    })
+    .transform((value) => {
+      const statuses: SharedYunxiaoTodoPoolStatus[] = value.statuses?.length
+        ? value.statuses
+        : [...DEFAULT_YUNXIAO_TODO_POOL_AUTOMATION_STATUSES]
+      return {
+        kind: value.kind,
+        statuses,
+        batchSize: Math.min(Math.max(value.batchSize ?? 1, 1), 10),
+        reviewHandoff: value.reviewHandoff ?? null
+      }
+    })
+    .nullable()
+    .optional()
+)
 
 // Why strict: null or a non-string must fail rather than fall back to "omitted", which preserves.
 const ExtraAgentArgs = lazyZodSchema(() =>
@@ -109,6 +165,7 @@ export const AutomationCreate = lazyZodSchema(() =>
       name: requiredString('Missing automation name'),
       prompt: requiredString('Missing automation prompt'),
       precheck: AutomationPrecheck,
+      yunxiaoTodoPool: AutomationYunxiaoTodoPoolSource,
       agentId: TuiAgent,
       extraAgentArgs: ExtraAgentArgs,
       launchSetupPatch: AutomationLaunchSetupPatch.optional(),
@@ -147,6 +204,7 @@ export const AutomationUpdateFields = lazyZodSchema(() =>
       name: OptionalString,
       prompt: OptionalString,
       precheck: AutomationPrecheck,
+      yunxiaoTodoPool: AutomationYunxiaoTodoPoolSource,
       agentId: TuiAgent.optional(),
       extraAgentArgs: ExtraAgentArgs,
       launchSetupPatch: AutomationLaunchSetupPatch.optional(),

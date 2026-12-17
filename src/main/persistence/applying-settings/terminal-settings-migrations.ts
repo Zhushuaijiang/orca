@@ -96,7 +96,6 @@ type RetiredGlobalSettings = {
   agentNativeChatPermissionModes?: unknown
   setupScriptLaunchMode?: unknown
   terminalScrollbackBytes?: unknown
-  enableGitHubAttribution?: unknown
   showAgentsSidebar?: unknown
   // Older builds interpret an absent managed-server switch as off.
   experimentalManagedServers?: unknown
@@ -148,11 +147,11 @@ function withoutRetiredAgyCommand(
 export function stripRetiredGlobalSettings(
   settings: Partial<GlobalSettings> | undefined
 ): Partial<GlobalSettings> {
+  // Why kept: this fork still ships enableGitHubAttribution as the GitPane toggle.
   const {
     agentNativeChatPermissionModes: _retiredChatPermissionCopies,
     setupScriptLaunchMode: _legacySetupScriptLaunchMode,
     terminalScrollbackBytes: _legacyScrollbackBytes,
-    enableGitHubAttribution: _legacyGitHubAttribution,
     showAgentsSidebar: _legacyShowAgentsSidebar,
     experimentalManagedServers: _retiredManagedServersExperiment,
     opencodeGoApiKey: _legacyOpenCodeGoApiKey,
@@ -171,7 +170,6 @@ export function stripRetiredGlobalSettings(
   void _retiredChatPermissionCopies
   void _legacySetupScriptLaunchMode
   void _legacyScrollbackBytes
-  void _legacyGitHubAttribution
   void _legacyShowAgentsSidebar
   void _retiredManagedServersExperiment
   void _legacyOpenCodeGoApiKey

@@ -5380,6 +5380,8 @@
       "noGitLabTasks": "暂无 GitLab 任务",
       "noJiraTasks": "暂无 Jira 任务",
       "noLinearTasks": "暂无 Linear 任务",
+      "noYunxiaoTasks": "暂无云效任务",
+      "noCodeMergeTasks": "暂无代码合并任务",
       "reportedSubtitle": "你报告的未解决议题"
     },
     "tasksCreateDrawers": {
@@ -6309,7 +6311,8 @@
       "linear": "通过 @ 提及 bot 或将议题分配给它来移交议题，并在发生 Linear 事件时启动自动化",
       "github": "通过 @ 提及把工作交给 bot，并在发生 GitHub 事件时启动自动化",
       "heading": "连接服务",
-      "connect": "连接 {{service}}"
+      "connect": "连接 {{service}}",
+      "dingtalk": "通过本地 Stream 模式直接在钉钉与机器人对话，请在电脑端 Orca 中完成配置。"
     },
     "workspaces": {
       "show": "显示 {{name}} 的工作区",
@@ -7230,7 +7233,8 @@
       "controlBriefIfAdded": "你添加的人可以在这里以你的身份操作",
       "controlBriefOnHost": "他们可以在{{computer}}上以你的身份操作",
       "controlBriefIfAddedOnHost": "你添加的人可以在{{computer}}上以你的身份操作",
-      "yourComputer": "你的电脑"
+      "yourComputer": "你的电脑",
+      "reachDingTalk": "以 {{name}} 的身份在钉钉中发消息"
     },
     "accessDecide": {
       "expired": "此请求已被回复或已过期",

@@ -193,6 +193,40 @@ const COMMAND_SCOPED_FLAG_HELP: Record<string, Record<string, string>> = {
   download: {
     selector: '--selector <ref>       Element ref or CSS selector of the download link',
     path: '--path <path>          File path to save the download to'
+  },
+  'yunxiao list': {
+    query: '--query <text>         Filter Yunxiao work items by keyword or work item ID',
+    category: '--category <type>      Work item category: Req, Task, Bug, or all',
+    status: '--status <id>          Status ID filter; repeat or comma-separate for several',
+    sprint: '--sprint <id>          Filter by sprint ID',
+    assignee: '--assignee <id|self>   Filter by assignee user ID, or self',
+    participant: '--participant <id|self> Filter by participant user ID, or self',
+    page: '--page <n>             Result page number (1-based)',
+    'per-page': '--per-page <n>         Items per page (1-200)'
+  },
+  'yunxiao show': {
+    id: '--id <id-or-url>       Yunxiao work item ID (e.g. DFHIS-33412) or URL; also accepted positionally'
+  },
+  'yunxiao todo-pool add': {
+    id: '--id <id-or-url>       Yunxiao work item ID or URL; pass positionally or repeat --id',
+    run: '--run                  Trigger an enabled Yunxiao todo pool automation after adding',
+    automation:
+      '--automation <id>      Specific Yunxiao todo pool automation ID to run (requires --run)'
+  },
+  'yunxiao todo-pool update': {
+    id: '--id <id>              Todo pool item ID, serial number, or Yunxiao URL; also accepted positionally',
+    status:
+      '--status <status>      Pool status: queued, needs-clarification, ready-to-build, archived, running, dispatched, workspace-created, failed, done, or dismissed',
+    order: '--order <n>            1-based queue order in the todo pool',
+    notes: '--notes <text>         Pool item notes (pass "" to clear)',
+    'last-error':
+      '--last-error <text|null> Error message on the pool item (pass null or "" to clear)'
+  },
+  'yunxiao todo-pool remove': {
+    id: '--id <id>              Todo pool item ID, serial number, or Yunxiao URL; also accepted positionally'
+  },
+  'yunxiao todo-pool run': {
+    automation: '--automation <id>      Specific Yunxiao todo pool automation ID to trigger'
   }
 }
 

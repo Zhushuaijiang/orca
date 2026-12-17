@@ -51,7 +51,12 @@ export function useTaskPageSourceDisplay<Model extends TaskPageSourceDisplayInpu
         hostLabelById
       })
     }
-    if (taskSource === 'linear' || taskSource === 'jira') {
+    if (
+      taskSource === 'linear' ||
+      taskSource === 'jira' ||
+      taskSource === 'yunxiao' ||
+      taskSource === 'code-merge'
+    ) {
       return getTaskSourceContextSummary({
         provider: taskSource,
         providerLabel,

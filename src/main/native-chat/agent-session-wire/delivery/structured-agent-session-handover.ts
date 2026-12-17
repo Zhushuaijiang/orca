@@ -76,7 +76,11 @@ export async function beginSubmissionHandover(
   let providerHandoffPending = false
   const rideAlong = structuredAgentSessionRideAlong(ctx, submission, body)
   const outgoing = (): AgentJournalMessageItem => {
-    const withRide = rideAlong.outgoing(carried ? withStoppedHistory(body, carried.messages) : body)
+    const record = ctx.record?.()
+    const prepared = record && ctx.prepareUserMessage ? ctx.prepareUserMessage(record, body) : body
+    const withRide = rideAlong.outgoing(
+      carried ? withStoppedHistory(prepared, carried.messages) : prepared
+    )
     return providerHandoffText
       ? withProviderHandoffContext(withRide, providerHandoffText)
       : withRide

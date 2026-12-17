@@ -1,3 +1,4 @@
+import { makePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
 import type {
   TerminalPaneAgentIdCopy,
   UseTerminalPaneContextMenuDeps
@@ -24,6 +25,7 @@ type TerminalMenuState = {
   paneCount: number
   menuPaneId: number | null
   menuPane: ManagedPane | null
+  reviewPaneKey: string | null
   onRestoreTerminalFocus: () => void
   onContextMenuCapture: (event: React.MouseEvent<HTMLDivElement>) => void
   onMouseDownCapture: (event: React.MouseEvent<HTMLDivElement>) => void
@@ -207,6 +209,7 @@ export function useTerminalPaneContextMenu({
     paneCount,
     menuPaneId,
     menuPane,
+    reviewPaneKey: menuPane ? makePaneKey(tabId, menuPane.leafId) : null,
     // Escape or an item that skips refocus (e.g. an empty paste) unmounts the focused menu onto <body>.
     onRestoreTerminalFocus: () => focusPaneIfFocusUnclaimed(resolveMenuPane()),
     onContextMenuCapture,

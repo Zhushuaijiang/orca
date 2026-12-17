@@ -1,3 +1,4 @@
+import { startConfiguredAgentSkillServices } from '../configured-agent-skill-services'
 import type { BrowserWindow } from 'electron'
 import { registerCoreHandlers } from '../../ipc/register-core-handlers/register-core-handlers'
 import { attachMainWindowServices } from '../../window/attach-main-window-services'
@@ -146,6 +147,7 @@ async function installMainWindowCoreServices(
     throw new Error('Main window closed while preparing services')
   }
   automations.start()
+  startConfiguredAgentSkillServices(() => state.store?.getSettings())
   await attachMainWindowServices(
     window,
     store,

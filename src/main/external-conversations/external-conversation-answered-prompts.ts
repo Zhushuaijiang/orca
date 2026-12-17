@@ -40,6 +40,11 @@ function answeredWith(item: AgentJournalRenderItem | null): string | undefined {
 export class AnsweredPrompts {
   private readonly shown = new Map<string, ShownPrompt>()
   private generation = 0
+  private readonly paneGenerations = new Map<string, number>()
+
+  private paneGenerationOf(paneKey: string): number {
+    return this.paneGenerations.get(paneKey) ?? 0
+  }
 
   constructor(
     private readonly deps: {
@@ -89,8 +94,10 @@ export class AnsweredPrompts {
     if (shown && this.deps.working(paneKey)) {
       this.shown.delete(paneKey)
       const generation = this.generation
+      const paneGen = this.paneGenerationOf(paneKey)
+      this.paneGenerations.set(paneKey, paneGen)
       const emit = (item: AgentJournalRenderItem | null) => {
-        if (generation !== this.generation) {
+        if (generation !== this.generation || paneGen !== this.paneGenerationOf(paneKey)) {
           return
         }
         const label = answeredWith(item)
@@ -108,8 +115,19 @@ export class AnsweredPrompts {
     }
   }
 
+  clearWhere(predicate: (paneKey: string) => boolean): void {
+    const paneKeys = new Set<string>([...this.shown.keys(), ...this.paneGenerations.keys()])
+    for (const paneKey of paneKeys) {
+      if (predicate(paneKey)) {
+        this.shown.delete(paneKey)
+        this.paneGenerations.set(paneKey, this.paneGenerationOf(paneKey) + 1)
+      }
+    }
+  }
+
   clear(): void {
     this.generation += 1
+    this.paneGenerations.clear()
     this.shown.clear()
   }
 }

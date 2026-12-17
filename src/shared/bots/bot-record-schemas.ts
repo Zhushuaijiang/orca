@@ -124,6 +124,20 @@ export const BotGitHubSchema = lazyZodSchema(() =>
   })
 )
 
+/** Non-sensitive metadata for a bot's local DingTalk Stream enterprise robot; Client Secret lives in DingTalkCredentialStore. */
+export const BotDingTalkSchema = lazyZodSchema(() =>
+  z.object({
+    clientId: z.string().min(1).max(128),
+    appName: z.string().trim().min(1).max(100),
+    robotCode: z.string().min(1).max(128).optional(),
+    ownerStaffId: z.string().trim().min(1).max(128).optional(),
+    accessMode: z.enum(['allowlist', 'any_member']).default('allowlist'),
+    allowedGroupIds: z.array(z.string().min(1).max(256)).max(100).optional(),
+    disconnected: z.boolean().optional(),
+    connectedAt: z.number().int().positive()
+  })
+)
+
 /** The account a link was made under; absent on links made before owners were recorded. */
 const createBotLinkOwner = () => ({ ownerUserId: z.string().min(1).optional() })
 
@@ -180,6 +194,8 @@ export const BotSchema = lazyZodSchema(() =>
     linear: BotLinearLinkSchema.nullable().default(null),
     linearWorkspaces: z.array(BotLinearLinkSchema).max(BOT_MAX_CONNECTOR_WORKSPACES).optional(),
     github: BotGitHubSchema.extend(createBotLinkOwner()).nullable().default(null),
+    /** Local DingTalk Stream robot metadata (no Orca Cloud dependency; Client Secret stored separately). */
+    dingtalk: BotDingTalkSchema.nullable().optional().catch(undefined),
     /** Whether a new Slack thread's chat posts the owner's Orca messages back to it; absent is on.
      *  Teammates' DMs and group DMs start off whatever this says. */
     slackMirror: z.boolean().optional().catch(undefined),
@@ -251,6 +267,7 @@ export type BotNotifications = z.infer<typeof BotNotificationsSchema>
 export type BotSlackApp = z.infer<typeof BotSlackAppSchema>
 export type BotLinear = z.infer<typeof BotLinearSchema>
 export type BotGitHub = z.infer<typeof BotGitHubSchema>
+export type BotDingTalk = z.infer<typeof BotDingTalkSchema>
 export type Bot = z.infer<typeof BotSchema>
 export type BotSlackLink = z.infer<typeof BotSlackLinkSchema>
 export type BotLinearLink = z.infer<typeof BotLinearLinkSchema>

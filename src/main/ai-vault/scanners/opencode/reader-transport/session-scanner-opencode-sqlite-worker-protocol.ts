@@ -8,6 +8,8 @@ import type {
 } from '../../../../../shared/ai-vault/contracts/ai-vault-types'
 import type { NativeChatMessage } from '../../../../../shared/native-chat/native-chat-types'
 import type { SqliteSessionAgent } from '../../../../../shared/agent-session/lifecycle/provider-handles/opencode-sqlite-session-path'
+import type { AntigravityConversationSummaryRow } from '../../antigravity/antigravity-summaries-db'
+import type { YunxiaoSqliteSearchResult } from '../../../yunxiao-requirement-sqlite'
 import type { SessionFileCandidate } from '../../../session-scanner-types'
 import type { TranscriptMessage } from '../../../transcripts/session-transcript-consumers'
 
@@ -72,6 +74,26 @@ export type OpenCodeStoredSessionIdsRequest = {
   sessionIds: readonly string[]
 }
 
+export type AntigravitySummariesRequest = {
+  id: number
+  kind: 'antigravity-summaries'
+  dbPath: string
+}
+
+export type YunxiaoSqliteSearchRequest = {
+  id: number
+  kind: 'yunxiao-search'
+  codexDb: string | null
+  opencodeDb: string
+  normalized: string
+  compact: string
+  dirs: readonly string[]
+  platform: NodeJS.Platform
+}
+
+export type AntigravitySummariesValue = [string, AntigravityConversationSummaryRow][]
+export type { YunxiaoSqliteSearchResult }
+
 export type OpenCodeNativeChatReadValue =
   | OpenCodeTranscriptPage
   | OpenCodeTranscriptSignal
@@ -86,6 +108,8 @@ export type OpenCodeSqliteWorkerRequest = (
   | OpenCodeNativeChatReadRequest
   | OpenCodeForkCoverageRequest
   | OpenCodeStoredSessionIdsRequest
+  | AntigravitySummariesRequest
+  | YunxiaoSqliteSearchRequest
 ) & { timeoutMs?: number }
 
 export type OpenCodeSqliteListValue = {

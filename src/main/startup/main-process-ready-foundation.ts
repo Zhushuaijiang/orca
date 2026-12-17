@@ -182,10 +182,8 @@ export async function initializeReadyFoundation(): Promise<void> {
     runtime: 'desktop',
     migrated: profileState.migrated
   }
-  const store = profileState.store
-  state.store = store
-  const nativeSettings = createStoreNativeSettingsProjection(store)
-  state.nativeSettings = nativeSettings
+  const store = (state.store = profileState.store)
+  const nativeSettings = (state.nativeSettings = createStoreNativeSettingsProjection(store))
   hangWatchdog?.setMenuBarIconSetting(nativeSettings.getSettings().showMenuBarIcon !== false)
   // SSH users keep ssh2 loaded before interactive use, as before #35731; others load it on first connect.
   if (store.getSshTargets().length > 0) {
@@ -265,11 +263,11 @@ export async function initializeReadyFoundation(): Promise<void> {
     profile.profile.id
   )
   setDefaultWslDistroOverride(store.getSettings().terminalWindowsWslDistro ?? null)
-  followNativeSettingChanges(nativeSettings, {
-    canonicalUserDataPath,
-    profileId: profile.profile.id,
-    hangWatchdog
-  })
+  followNativeSettingChanges(
+    nativeSettings,
+    { canonicalUserDataPath, profileId: profile.profile.id, hangWatchdog },
+    store
+  )
   store.onSettingsChanged((updates, settings) => {
     if ('terminalWindowsWslDistro' in updates) {
       setDefaultWslDistroOverride(settings.terminalWindowsWslDistro ?? null)

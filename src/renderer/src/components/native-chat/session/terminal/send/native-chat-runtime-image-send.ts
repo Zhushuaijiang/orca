@@ -1,3 +1,4 @@
+import { applyYunxiaoRequirementPromptGate } from '../../../../../../../shared/yunxiao-requirement-prompt-gate'
 import {
   sendNativeChatObservedWrites,
   type NativeChatObservedWrite
@@ -41,7 +42,8 @@ export function sendNativeChatMessageWithImageAttachments(
   if (imagePaths.length === 0) {
     return sendNativeChatMessage(ptyId, text, options)
   }
-  const trimmedText = text.trim()
+  const gatedText = applyYunxiaoRequirementPromptGate(text)
+  const trimmedText = gatedText.trim()
   if (options?.onWriteRejected) {
     const writes: NativeChatObservedWrite[] = agentImagePasteWrites(
       agent,
@@ -51,14 +53,14 @@ export function sendNativeChatMessageWithImageAttachments(
     const mentions = typedImageMentions(agent, writes)
     if (trimmedText) {
       writes.push({
-        data: buildNativeChatPasteBytes(text),
+        data: buildNativeChatPasteBytes(gatedText),
         delayBeforeMs: NATIVE_CHAT_IMAGE_ATTACHMENT_SETTLE_MS
       })
     }
     writes.push({
       data: NATIVE_CHAT_SUBMIT,
       delayBeforeMs: NATIVE_CHAT_SUBMIT_DELAY_MS,
-      afterPasteOf: mentions + text
+      afterPasteOf: mentions + gatedText
     })
     return sendNativeChatObservedWrites(ptyId, writes, options)
   }
@@ -98,7 +100,7 @@ export function sendNativeChatMessageWithImageAttachments(
                 typedImageMentions(
                   agent,
                   imageWrites.map((data) => ({ data }))
-                ) + text,
+                ) + gatedText,
               delay,
               submit: () => {
                 sendRuntimePtyInput(ptyId, NATIVE_CHAT_SUBMIT, 'driving')
@@ -110,7 +112,7 @@ export function sendNativeChatMessageWithImageAttachments(
           }
           if (trimmedText.length > 0) {
             delay(NATIVE_CHAT_IMAGE_ATTACHMENT_SETTLE_MS, () => {
-              sendRuntimePtyInput(ptyId, buildNativeChatPasteBytes(text), 'driving')
+              sendRuntimePtyInput(ptyId, buildNativeChatPasteBytes(gatedText), 'driving')
               delay(NATIVE_CHAT_SUBMIT_DELAY_MS, submitAfterPasteLands)
             })
             return

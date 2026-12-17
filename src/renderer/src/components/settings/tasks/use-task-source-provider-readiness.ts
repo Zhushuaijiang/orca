@@ -98,6 +98,16 @@ export function useTaskSourceProviderReadiness(
         connected: jiraConnected,
         checking: jiraChecking,
         visible: visible.has('jira')
+      },
+      yunxiao: {
+        connected: true,
+        checking: false,
+        visible: visible.has('yunxiao')
+      },
+      'code-merge': {
+        connected: true,
+        checking: false,
+        visible: visible.has('code-merge')
       }
     }
   }, [

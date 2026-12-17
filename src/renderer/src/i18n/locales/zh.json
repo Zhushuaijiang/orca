@@ -1343,7 +1343,10 @@
       "soulEmpty": "还没有指令。双击或选择“编辑”开始撰写",
       "muteNotifications": "静音通知",
       "muteNotificationsDescription": "不再发送系统通知。未读圆点仍会显示",
-      "teamDisabled": "你的团队已关闭 Bots"
+      "teamDisabled": "你的团队已关闭 Bots",
+      "noDingTalkBots": "暂无绑定钉钉的机器人",
+      "dingTalkConnectedOne": "1 个机器人 · {{appName}}",
+      "dingTalkConnectedMany": "{{count}} 个机器人"
     },
     "automaticUpdates": {
       "title": "自动更新",
@@ -2859,7 +2862,9 @@
         "automationsTitle": "自动化",
         "automationsDescription": "安排代理工作，并控制侧边栏是否显示自动化",
         "shareSkillsTitle": "分享技能",
-        "shareSkillsDescription": "通过非公开链接分享技能，任何拥有链接的人都可以安装"
+        "shareSkillsDescription": "通过非公开链接分享技能，任何拥有链接的人都可以安装",
+        "dfhisEnvironmentDescription": "在团队工作流开始前检查 GitLab、云效 MCP、HIS MCP、本地 HIS 路径和 DFHIS 工作流包。",
+        "dfhisEnvironmentTitle": "DFHIS 设置"
       },
       "useAppMenuPaste": {
         "pasteTooLarge": "粘贴内容过大"
@@ -3184,7 +3189,9 @@
         "commentTooLarge": "评论过长，无法安全提交，",
         "gitlabActionFailed": "GitLab 操作失败",
         "approvalsRemainingOfRequired_other": "共需 {{required}} 个批准，还差 {{count}} 个",
-        "approvalsRemaining_other": "还需 {{count}} 个批准"
+        "approvalsRemaining_other": "还需 {{count}} 个批准",
+        "openFilesDialog": "Open file viewer",
+        "filesUnavailable": "Couldn't load changed files."
       },
       "JiraIssueWorkspace": {
         "b0b92666c9": "评论",
@@ -3920,7 +3927,124 @@
           "linearViewNotFound": "未找到已保存的 Linear 视图",
           "linearViewRestoreFailed": "恢复已保存的 Linear 视图失败"
         },
-        "gitlabLoadFailed": "无法加载 GitLab 工作项，请刷新重试"
+        "gitlabLoadFailed": "无法加载 GitLab 工作项，请刷新重试",
+        "4f6c2a9b1d": "隐藏 {{value0}}",
+        "b7b01ed849": "Loading…",
+        "yunxiaoTodoPoolRunning": "Running",
+        "c5769a85fd": "Code workspace",
+        "yunxiaoConfigureAutomation": "配置自动化",
+        "yunxiaoContractOwnerDevelopment": "开发",
+        "a4498dc284": "Filing GitLab issue in",
+        "yunxiaoTodoPoolAutomationName": "云效待办池",
+        "f14f60f39e": "已打开 GitLab 议题 #{{value0}}",
+        "viewGitLabMRFiles": "View files",
+        "yunxiaoRemoveFromTodoPool": "Remove from pool",
+        "yunxiaoTodoPoolWorkspaceCreated": "Workspace",
+        "e8b1e0a2c1": "Refresh",
+        "yunxiaoMarkWorkspaceCreated": "Mark workspace",
+        "yunxiaoTodoPoolAutomationNoTarget": "配置云效待办池自动化前，请先选择一个工作区。",
+        "yunxiaoWorkItemsView": "Work items",
+        "yunxiaoFieldCustomer": "客户",
+        "yunxiaoStartWorkspaceFrom": "Start workspace from {{value0}}",
+        "yunxiaoFieldOptionEmpty": "无匹配项",
+        "7dd5845268": "Used for code changes after creation",
+        "c8604b1bf2": "New GitLab issue",
+        "yunxiaoSelectedStatuses": "{{value0}} statuses",
+        "yunxiaoAddSelected": "Add selected",
+        "yunxiaoTodoPoolAdded": "Added to todo pool.",
+        "yunxiaoOpen": "Open in Yunxiao",
+        "72c283c5e8": "创建后归档并派发给云效需求技能",
+        "yunxiaoArchive": "Archive requirement",
+        "yunxiaoTodoPoolReadyToBuild": "可开发",
+        "fc0d8a1fa4": "提交。",
+        "yunxiaoTodoPoolOrderInput": "待办池顺序",
+        "yunxiaoMarkNeedsClarification": "标记为需澄清",
+        "yunxiaoTodoPoolEmptyTitle": "No todo pool items",
+        "yunxiaoLoadedCount": "{{value0}} loaded",
+        "yunxiaoOpenPoolStatuses": "未完成状态",
+        "yunxiaoAnswerDecision": "回答决策",
+        "yunxiaoTodoPoolNeedsClarification": "需澄清",
+        "yunxiaoAssignedToMe": "Assigned to me",
+        "yunxiaoTodoPoolEmptyDescription": "Add Yunxiao work items from the list.",
+        "gitLabMrFilterOpen": "待合并",
+        "yunxiaoFieldSystem": "系统",
+        "yunxiaoCustomer": "Customer",
+        "yunxiaoRunNextAutomation": "立即运行",
+        "yunxiaoSource": "Yunxiao",
+        "yunxiaoContractOwnerAgent": "智能体",
+        "yunxiaoBugs": "Bugs",
+        "yunxiaoMarkFailed": "Mark failed",
+        "yunxiaoDefaultStatuses": "默认：{{value0}}",
+        "yunxiaoSprint": "Sprint",
+        "yunxiaoMarkQueued": "Mark queued",
+        "yunxiaoDragTodoPoolItem": "拖拽调整顺序",
+        "e65804f357": "Create and link a Yunxiao requirement",
+        "yunxiaoSearch": "Search Yunxiao",
+        "yunxiaoSelectPage": "Select page",
+        "codeMergeSource": "代码合并",
+        "yunxiaoContractNext": "下一步：{{value0}} · 负责人：{{value1}}",
+        "yunxiaoFieldOptionSearch": "搜索选项",
+        "yunxiaoMarkReadyToBuild": "标记为可开发",
+        "yunxiaoEmptyDescription": "Adjust filters or refresh the Yunxiao source.",
+        "yunxiaoShownCount": "{{value0}} shown",
+        "yunxiaoTodoPoolView": "Todo pool",
+        "c57bf5f830": "通过官方云效 MCP 提交。创建后，Orca 可以归档并派发给云效需求技能。",
+        "yunxiaoAllStatuses": "All statuses",
+        "yunxiaoContractOwnerExternal": "外部",
+        "gitLabMrFilterClosed": "已关闭",
+        "1d4de0491e": "目标",
+        "yunxiaoTodoPoolDispatched": "Dispatched",
+        "yunxiaoContractNeedsDecision": "需决策：{{value0}} · 负责人：{{value1}}",
+        "yunxiaoContractOwnerProduct": "产品",
+        "yunxiaoMarkDone": "Mark done",
+        "yunxiaoContractAnswerNext": "回答 {{value0}}。",
+        "yunxiaoTodoPoolArchived": "Archived",
+        "yunxiaoEmptyTitle": "No Yunxiao work items",
+        "yunxiaoMarkArchived": "Mark archived",
+        "yunxiaoParticipants": "Participants",
+        "yunxiaoAddToTodoPool": "Add to todo pool",
+        "yunxiaoContractOwnerQa": "QA",
+        "yunxiaoMarkDispatched": "Mark dispatched",
+        "yunxiaoParticipating": "Participating",
+        "yunxiaoSelectedPoolStatuses": "{{value0}} states",
+        "c4e4b59344": ", code changes in",
+        "633c9bd347": "已创建 {{value0}}",
+        "yunxiaoDecisionNoOptions": "这个阻塞问题没有生成可选答案。",
+        "yunxiaoSelectWorkItem": "Select {{value0}}",
+        "56851d859e": "创建需求",
+        "f1a03a62c3": "已归档并派发给云效需求技能。",
+        "yunxiaoArchiveStarted": "Yunxiao archive started.",
+        "357ed17b2b": "Created the GitLab issue, but failed to create the linked Yunxiao requirement.",
+        "ae3894e891": "创建云效需求失败。",
+        "yunxiaoAllSprints": "All sprints",
+        "yunxiaoFieldBusinessPriority": "事务优先级",
+        "yunxiaoPoolState": "Pool state",
+        "yunxiaoRequirements": "Requirements",
+        "yunxiaoTodoPoolQueued": "Queued",
+        "14cb2e282f": "云效需求",
+        "yunxiaoTasks": "Tasks",
+        "2fc21cc61c": "新的 {{value0}} 议题",
+        "yunxiaoMarkRunning": "Mark running",
+        "yunxiaoMarkDismissed": "Mark dismissed",
+        "yunxiaoNewRequirement": "新建需求",
+        "d2f9f4a4de": "Linked Yunxiao requirement {{value0}}.",
+        "yunxiaoFieldPriority": "优先级",
+        "yunxiaoContractLocalUser": "本地用户",
+        "3b86ec0b27": "GitLab 议题",
+        "c7759fab5d": "GitHub 议题",
+        "yunxiaoContractRunNext": "运行云效待办池自动化。",
+        "yunxiaoTodoPoolFailed": "Failed",
+        "yunxiaoTodoPoolDone": "Done",
+        "yunxiaoTodoPoolUpdateMissing": "未找到待办池条目。",
+        "gitLabMrFilterMerged": "已合并",
+        "yunxiaoPoolOrder": "顺序",
+        "yunxiaoTodoPoolAutomationRunStarted": "已启动云效待办池自动化运行。",
+        "yunxiaoTodoPoolDismissed": "Dismissed",
+        "yunxiaoPageSummary": "Page {{value0}}",
+        "f6a4d3f9bc": "More actions",
+        "b87e7c39ef": "Created the Yunxiao requirement, but failed to link it back to GitLab.",
+        "7c80f6a313": "新的云效需求",
+        "yunxiaoTodoPoolAutomationConfigured": "已配置云效待办池自动化，点“立即运行”开始捞取下一条。"
       },
       "Terminal": {
         "73768427cf": "关闭",
@@ -4010,7 +4134,9 @@
           "statusDownloaded": "更新已准备就绪，可安装",
           "statusError": "更新错误"
         },
-        "2d6c3703a9": "更新期间，你的终端会话和大多数聊天不会中断。"
+        "2d6c3703a9": "更新期间，你的终端会话和大多数聊天不会中断。",
+        "dfhisInstallReady": "Orca v{{value0}} 已下载，可以安装。",
+        "dfhisInstallAction": "安装更新"
       },
       "WorktreeJumpPalette": {
         "ac037cfac2": "移动",
@@ -6968,7 +7094,9 @@
           "fee535205b": "任务",
           "d599269755": "从侧边栏隐藏",
           "artifacts": "产物",
-          "skills": "技能"
+          "skills": "技能",
+          "yunxiaoTasks": "Open Yunxiao tasks",
+          "codeMergeTasks": "打开代码合并任务"
         },
         "SidebarRepositoryFilterSection": {
           "d3a9c4cea1": "清除",
@@ -7230,7 +7358,8 @@
           "newChildWorktree": "新建子工作树...",
           "muteNotifications": "静音通知",
           "unmuteNotifications": "取消静音通知",
-          "copyAutoNameError": "自动命名错误"
+          "copyAutoNameError": "自动命名错误",
+          "restoreSession": "恢复会话"
         },
         "WorktreeList": {
           "d880ea0744": "创建一个组并将该项目移入其中",
@@ -9667,7 +9796,9 @@
           "742ca66ea6": "隐私与遥测",
           "c2bb9fc528": "浮动工作区",
           "f1fddf7764": "输入与编辑",
-          "d60b7f0e58": "快捷命令"
+          "d60b7f0e58": "快捷命令",
+          "dfhisEnvironmentTitle": "DFHIS Setup",
+          "dfhisEnvironmentDescription": "Check GitLab access, Yunxiao MCP, HIS MCP, local HIS paths, and the DFHIS workflow pack before team workflows start."
         },
         "SettingsFormControls": {
           "42a4d15a30": "没有匹配的字体",
@@ -9906,7 +10037,11 @@
           "integrationsLink": "集成",
           "skillHint": " 中管理，连接 Linear 后，可到设置 → Linear 查看使用示例",
           "incompleteBannerBodyWithLinear": "隐藏不用的提供商，或展开卡片完成其中的步骤，Linear 需要 API 访问权限、代理技能，并在任务中显示",
-          "30255b39dc": "任务提供者"
+          "30255b39dc": "任务提供者",
+          "yunxiao": "Yunxiao",
+          "codeMergeDescription": "在任务源选择器中显示 HIS 发布代码合并工作区。",
+          "yunxiaoDescription": "Show Yunxiao requirements in the Tasks source picker and sidebar shortcuts.",
+          "codeMerge": "代码合并"
         },
         "TerminalAppearanceSection": {
           "a14a427ae4": "窗格分隔线的厚度",
@@ -14383,6 +14518,77 @@
           "cancel": "取消",
           "confirm": "移除",
           "unknownHost": "未知主机"
+        },
+        "DfHisEnvironmentPane": {
+          "gitlabTokenPlaceholder": "glpat-...",
+          "installFailed": "DFHIS setup repair failed.",
+          "checkAll": "Check all",
+          "searchKeywordPrerequisites": "prerequisites",
+          "searchKeywordHis": "his",
+          "magicApiVersionPlaceholder": "2.2.2 / magic-script 1.9.0",
+          "searchTitle": "DFHIS setup",
+          "magicApiPasswordPlaceholder": "MAGIC_PASSWORD",
+          "gitlabHost": "GitLab host",
+          "searchKeywordMcp": "mcp",
+          "loading": "Checking prerequisites...",
+          "magicApiVersion": "已验证 MagicAPI 版本",
+          "searchKeywordGitLab": "gitlab",
+          "yunxiaoTokenPlaceholder": "YUNXIAO_ACCESS_TOKEN",
+          "statusReady": "Ready",
+          "magicApiBaseUrl": "MagicAPI 发布地址",
+          "copyCommand": "Copy command",
+          "hisToken": "HIS MCP token",
+          "searchKeywordDfHis": "dfhis",
+          "commandCopied": "Command copied",
+          "autoFixable": "Auto-fixable",
+          "hisMcpUrl": "HIS MCP URL",
+          "statusNeedsAttention": "Needs attention",
+          "magicApiSkillPackUrl": "MagicAPI 技能包 URL",
+          "installRepair": "Install / repair",
+          "gitlabToken": "GitLab access token",
+          "magicApiEnvironmentsPlaceholder": "一行一个：站点名 = http://host:port/magic/web",
+          "description": "Run a local readiness check before teammates use GitLab, Yunxiao, HIS, local code, and DFHIS requirement workflows in Orca.",
+          "magicApiPassword": "MagicAPI 密码",
+          "magicApiSkillPackUrlPlaceholder": "https://.../magic-api-skill-pack.json",
+          "summary": "{{value0}} of {{value1}} prerequisites ready",
+          "checkFailed": "DFHIS setup check failed.",
+          "searchKeywordYgt": "ygt",
+          "statusNeedsLogin": "Needs login",
+          "searchKeywordGlab": "glab",
+          "magicApiBaseUrlPlaceholder": "http://192.168.1.152:9059/magic/web",
+          "magicApiEnvironments": "MagicAPI 站点清单",
+          "searchKeywordYunxiao": "yunxiao",
+          "yunxiaoToken": "Yunxiao access token",
+          "magicApiUsername": "MagicAPI 账号",
+          "gitlabHostPlaceholder": "gitlab.df-mic.com",
+          "searchKeywordMagicApi": "magicapi",
+          "searchDescription": "Check GitLab access, Yunxiao MCP, HIS MCP, local HIS paths, and the DFHIS workflow pack.",
+          "magicApiUsernamePlaceholder": "admin",
+          "statusMissing": "Missing",
+          "magicApiSectionTitle": "MagicAPI 发布",
+          "hisTokenPlaceholder": "HIS_MCP_TOKEN",
+          "configStorageNote": "Token 和云效兜底路径只保存在本机 Orca 用户数据中。",
+          "statusNeedsRepair": "Needs repair",
+          "yunxiaoMcpUrl": "Yunxiao MCP URL"
+        },
+        "skill-review-setting-copy": {
+          "92892a51e6": "技能",
+          "fefaef908d": "会话",
+          "f86a4e229d": "经验",
+          "79e42a4d16": "评审",
+          "86cb0bd866": "智能体会话结束后，Orca 会在沙箱中运行后台评审，把可复用的经验写入共享技能库和长期记忆。评审跟随原会话的智能体，技能与记忆目录之外的改动一律还原。",
+          "be772d6d7f": "记忆",
+          "35f3db57a2": "沉淀",
+          "c7d86b9e8e": "智能体会话结束后自动沉淀技能"
+        },
+        "DfHisWorkflowGateDialog": {
+          "rcE2eGate": "是否走 RC 验收流程（合并到 RC → Jenkins 152 编译 → Docker 沙箱 e2e → 上传截图/视频证据）",
+          "button": "需求交付工作流",
+          "cancel": "取消",
+          "description": "HIS 需求交付的流程开关。保存为 dfhis-environment.json 中的 hisWorkflow。",
+          "save": "保存",
+          "title": "需求交付工作流",
+          "rcE2eGateHint": "开启后，交付必须合并到最新 RC 分支、在 Jenkins 152 上编译、运行 Docker 沙箱 e2e，并将截图/视频上传到云效附件。"
         }
       },
       "right": {
@@ -15640,7 +15846,9 @@
             "resumeInNewCliUnavailable": "无法在 CLI 中打开此会话",
             "resumeInNewCliHostTooOld": "请更新运行此聊天的主机上的 Orca，才能在新的 CLI 中恢复它",
             "folderWorkspaceUnavailable": "文件夹工作区不再可用",
-            "transcriptsSkippedCount_other": "已跳过 {{count}} 份对话记录"
+            "transcriptsSkippedCount_other": "已跳过 {{count}} 份对话记录",
+            "oversizedRecordSessions": "{{count}} 个会话存在超过 10 MiB 的转录记录被跳过（只读前 10 MiB）",
+            "moreNotices": "…还有 {{count}} 条通知"
           },
           "AiVaultPanelControls": {
             "scanningSessions": "正在扫描会话",
@@ -15665,7 +15873,9 @@
             "currentProjectLower": "当前项目",
             "project": "项目",
             "hostScopeAriaLabel": "会话历史主机：{{value0}}",
-            "host": "主机"
+            "host": "主机",
+            "yunxiaoSessionsLower": "云效会话",
+            "yunxiaoScope": "云效"
           },
           "AiVaultSessionDetails": {
             "resumeInWorktree": "在工作树中恢复",
@@ -15704,7 +15914,14 @@
             "resumeInFolder": "在文件夹中恢复",
             "recoverableEmptyDetailCount_other": "此会话没有已保存的对话，但仍有 {{count}} 个可恢复项",
             "queuedMessageCount_other": "{{count}} 条排队消息",
-            "subagentTranscriptCount_other": "{{count}} 份子智能体对话记录"
+            "subagentTranscriptCount_other": "{{count}} 份子智能体对话记录",
+            "tokenTotal": "总计",
+            "tokenOutput": "输出",
+            "tokenInput": "输入",
+            "tokenCacheRead": "缓存读",
+            "tokenCacheWrite": "缓存写",
+            "tokenReasoning": "推理",
+            "tokenUsage": "Token 用量"
           },
           "AiVaultSessionRow": {
             "resumeInNewTab": "在新标签页中恢复",
@@ -20089,6 +20306,20 @@
         "noWslDistros": "没有找到 WSL 发行版",
         "wslDistro": "WSL 发行版",
         "wslDistroHint": "这台电脑上的 Linux 发行版"
+      },
+      "GitLabMRFilesDialog": {
+        "from": "from",
+        "diffUnavailable": "Diff content unavailable.",
+        "filesUnavailable": "Couldn't load changed files.",
+        "exitFullScreen": "Exit full screen",
+        "notFound": "MR not found.",
+        "renamed": "renamed",
+        "filesCount": "{{value0}} files",
+        "fullScreen": "Full screen",
+        "refresh": "Refresh",
+        "noFiles": "No changed files.",
+        "openGitLab": "Open in GitLab",
+        "description": "Review changed files for this GitLab merge request."
       }
     },
     "i18n": {
@@ -27655,7 +27886,8 @@
       "emptyNote": "让大家在 Slack、GitHub 和 Linear 中联系 {{name}}，并让它在你的 Google 及其他应用中工作",
       "add": "添加",
       "needYou_one": "{{count}} 个需要你",
-      "needYou_other": "{{count}} 个需要你"
+      "needYou_other": "{{count}} 个需要你",
+      "dingtalk": "通过本地 Stream 模式直接在钉钉群聊与私信中与机器人对话。"
     },
     "files": {
       "tab": "文件"
@@ -28447,7 +28679,8 @@
         "todoist": "添加、整理和完成任务",
         "zapier": "在你于 Zapier 中设置的应用里执行操作",
         "granola": "搜索会议笔记和转录",
-        "intercom": "搜索对话、联系人和文章"
+        "intercom": "搜索对话、联系人和文章",
+        "dingtalk": "本地 Stream 直连消息与 @提及"
       },
       "mcp": {
         "adding": "正在添加 {{app}}…",
@@ -28636,7 +28869,8 @@
       "open": "打开",
       "actions": "聊天操作",
       "hideOlder": "隐藏更早的",
-      "needsYouCount": "{{count}} 项需要你"
+      "needsYouCount": "{{count}} 项需要你",
+      "kindDingtalk": "钉钉对话"
     },
     "items": {
       "view": {
@@ -30163,7 +30397,8 @@
       "there": "那里",
       "executionComputer": "运行此智能体的电脑",
       "yourComputer": "你的电脑",
-      "actsAsYou": "他们会以你的身份在 {{computer}} 上操作"
+      "actsAsYou": "他们会以你的身份在 {{computer}} 上操作",
+      "reachDingTalk": "以 {{name}} 的身份在钉钉中发消息"
     },
     "import": {
       "nudgeOne": "在 {{app}} 中发现了一个 bot",
@@ -30845,6 +31080,97 @@
       "removeServer": "移除 {{server}}",
       "search": "搜索已配对的服务器",
       "tooltip": "这些服务器上的 bot 和智能体可以向 {{name}} 提问，无需每次征得你的同意"
+    },
+    "dingtalk": {
+      "name": "钉钉",
+      "card": {
+        "removeTitle": "要从 {{name}} 移除钉钉连接吗？",
+        "removeDescription": "这将断开本地 Stream 连接并删除本机保存的 Client Secret，不会删除钉钉开放平台上的应用。",
+        "removeConfirm": "移除",
+        "retry": "重试",
+        "updateCredentials": "更新凭据",
+        "connect": "连接",
+        "howToAsk": "在钉钉群聊中 <code>@{{name}}</code>，或直接给机器人发送私信。",
+        "editConfig": "编辑配置",
+        "ownerSetToast": "已将 {{person}} 设为钉钉老板。",
+        "memberApprovedToast": "已允许 {{person}} 向 {{name}} 提问。",
+        "fileAclWarning": "当前主机无法使用系统钥匙串加密，Client Secret 已降级为仅当前用户可读的文件权限保存。",
+        "disconnect": "断开连接",
+        "recentUnauthorizedHeading": "最近未授权来访",
+        "recentUnauthorizedNote": "以下钉钉用户曾向机器人发消息并被静默拦截，可一键放行信任的成员。",
+        "setAsOwner": "设为老板",
+        "allowSender": "允许提问",
+        "groupAllowlistHeading": "群白名单",
+        "groupAllowlistConfiguredCount": "当前已限制为 {{count}} 个指定群 ID，可在编辑配置中修改。",
+        "noKnownGroups": "暂未记录到钉钉群聊。在钉钉群中 @机器人后，该群会自动出现在此处供勾选过滤。",
+        "allGroupsAllowed": "当前响应所有被 @提及的群聊；勾选下方特定群聊可限制仅在选中群中响应。",
+        "onlyCheckedGroups": "当前仅在下方已勾选的群聊中响应。",
+        "subtitle": "{{appName}} · Client ID: {{clientId}} · Stream 本地直连"
+      },
+      "setup": {
+        "anyMemberConfirmTitle": "允许企业内全员向机器人提问？",
+        "anyMemberConfirmDescription": "企业内任何同事都将可以通过钉钉要求 {{name}} 在本机调用工具、读取文件并执行命令。除非明确信任全员，否则请保持「仅授权成员（推荐）」。",
+        "anyMemberConfirmAction": "确认对企业全员开放",
+        "savedToast": "钉钉 Stream 连接已保存，正在建立连接。",
+        "editTitle": "编辑钉钉连接",
+        "title": "连接钉钉（Stream 模式）",
+        "subtitle": "从本机直接连接钉钉 Stream 网关，无需登录 Orca Cloud，也无需公网回调地址。",
+        "guideTitle": "钉钉开放平台 3 步快速配置",
+        "guideStep1": "登录钉钉开放平台 → 企业内部应用 → 创建应用并添加「机器人」能力。",
+        "guideStep2": "在机器人配置中将消息接收模式选为「Stream 模式」，并发布应用版本。",
+        "guideStep3": "在「凭证与基础信息」中复制 Client ID (AppKey) 与 Client Secret (AppSecret) 填入下方。",
+        "appNameLabel": "应用 / 机器人名称",
+        "clientIdLabel": "Client ID (AppKey)",
+        "clientSecretLabel": "Client Secret (AppSecret)",
+        "keepSavedSecretPlaceholder": "留空则沿用已保存的 Client Secret",
+        "clientSecretPlaceholder": "粘贴 Client Secret",
+        "hideSecret": "隐藏 Client Secret",
+        "showSecret": "显示 Client Secret",
+        "accessPolicyLabel": "访问权限策略",
+        "policyAllowlistTitle": "仅授权成员（推荐）",
+        "policyAllowlistDesc": "默认推荐。未授权来访将被静默忽略。",
+        "policyAnyMemberTitle": "企业内全员",
+        "policyAnyMemberDesc": "高风险：企业内任何同事均可触发本机工具。",
+        "ownerStaffIdLabel": "老板 staffId（可选）",
+        "ownerStaffIdPlaceholder": "例如 0123456789",
+        "ownerStaffIdHint": "不清楚 staffId？可先留空，连接后在钉钉发一句消息，卡片会自动浮现一键「设为老板」。",
+        "groupAllowlistLabel": "群白名单 ID（可选，每行一个）",
+        "groupAllowlistPlaceholder": "留空表示响应所有被 @提及的群聊",
+        "testButton": "测试连接",
+        "saveButton": "保存并连接",
+        "clientIdPlaceholder": "例如 dingxxxxxxxxxxxxxxxx"
+      },
+      "test": {
+        "success": "连接测试通过：钉钉 Stream 网关与 Access Token 校验均成功。",
+        "errorAuthFailed": "鉴权失败，请检查 Client ID (AppKey) 与 Client Secret (AppSecret) 是否与企业内部应用一致。",
+        "errorStreamNotEnabled": "该钉钉机器人尚未开启 Stream 模式，请在钉钉开放平台机器人配置中开启并发布。",
+        "errorNetwork": "无法连接到钉钉开放平台接口，请检查本机网络或代理设置后重试。",
+        "errorCredentialMissing": "未找到已保存的 Client Secret，请重新输入后再测试。",
+        "errorInvalidInput": "凭据格式无效，请检查后重试。"
+      },
+      "status": {
+        "connecting": "连接中…",
+        "unavailable": "状态不可用",
+        "connected": "已连接",
+        "reconnecting": "重连中…",
+        "authFailed": "鉴权失败",
+        "error": "连接异常",
+        "disconnected": "已断开"
+      },
+      "whoCanAsk": {
+        "searchPlaceholder": "输入 staffId 或「staffId 姓名」",
+        "peopleHeading": "钉钉成员",
+        "noMatchTitle": "未找到匹配「{{query}}」的成员",
+        "noMatchDetail": "直接输入钉钉 staffId（可空格加姓名）即可添加到授权列表。",
+        "idleTitle": "按钉钉 staffId 添加成员",
+        "idleDetail": "输入 staffId 或「staffId 姓名」（如 012345 张三），或直接在卡片下方一键放行最近来访者。",
+        "outsidersAnyMember": "当前已对企业内全员开放，企业内任意成员均可向此机器人提问。",
+        "outsidersAllowlist": "未授权的钉钉用户会被静默忽略，并记录在卡片下方供一键放行。",
+        "notYet": "请先连接钉钉后再管理授权成员。"
+      },
+      "offer": {
+        "connectedDetail": "已通过本地钉钉 Stream 直连（无需登录 Orca Cloud）。"
+      }
     }
   },
   "speechModelUpdate": {
@@ -31226,5 +31552,127 @@
     "itemNeedsYou": "需要你",
     "accessContextExpires": "访问请求 · {{source}} · {{left}} 后过期",
     "toDo": "待办"
+  },
+  "auxiliary": {
+    "tasks": {
+      "architecture": {
+        "title": "架构分析",
+        "description": "根据提供的上下文分析设计方案。"
+      },
+      "implementation": {
+        "title": "功能实现",
+        "description": "通过受监督的 worker 实现指定范围的修改。"
+      },
+      "testing": {
+        "title": "测试",
+        "description": "通过受监督的 worker 编写和运行测试。"
+      },
+      "research": {
+        "title": "资料分析",
+        "description": "分析提供的证据并指出缺少的信息。"
+      }
+    },
+    "usedFallback": "已使用原任务模型回退",
+    "description": "为不同任务选择独立的 agent 和模型。",
+    "default": "默认辅助模型",
+    "try": "试运行辅助任务",
+    "saving": "保存中…",
+    "all": "所有 Agent",
+    "automatic": {
+      "loading": "加载中…",
+      "standard": "常规任务",
+      "historyDescription": "显示当前工作区最近的路由决策。Worker 进度和结果在 Orca 编排中查看。",
+      "standardDescription": "常规功能开发、测试和代码评审。",
+      "description": "主智能体根据需求选择任务与难度，并按配置委派。分类不确定时由主智能体处理，文件修改使用受监督的 worker。",
+      "primary": "主智能体",
+      "keepComplex": "复杂任务保留主智能体",
+      "preview": "试运行自动路由",
+      "classifying": "分类中…",
+      "history": "自动路由决策记录",
+      "textAnswer": "辅助分析",
+      "complex": "复杂任务",
+      "unknownHost": "无法确定此工作区的执行主机。",
+      "disabled": "请先启用自动路由并保存配置。",
+      "complexDescription": "架构取舍、迁移、跨模块排障和不明确的需求。",
+      "previewRun": "查看路由",
+      "enabled": "自动路由编码任务",
+      "classifier": "使用“任务分类”的辅助模型判断任务与难度，可为它配置快速模型。此处难度配置适用于所有主智能体。",
+      "simpleDescription": "文案、信息提取、格式调整和明确的小改动。",
+      "previewDescription": "使用已保存的配置和当前工作区，查看任务类型、难度、模型选择和原因。",
+      "worker": "受监督的 worker",
+      "simple": "简单任务",
+      "refresh": "刷新"
+    },
+    "image": "执行主机上的图片路径",
+    "model": "模型",
+    "resetAll": "重置所有任务",
+    "task": "任务",
+    "customModel": "精确模型 ID（可选）",
+    "explanation": "为每项任务指定 agent 和模型。仓库级配置优先，模型选择按执行主机分别保存。",
+    "running": "运行中…",
+    "reset": "重置",
+    "fallback": "生成失败时使用原任务模型重试",
+    "run": "执行任务",
+    "prompt": "任务输入",
+    "tryDescription": "使用当前编辑的配置和当前工作区，实际调用 Agent，可能产生模型用量。",
+    "title": "辅助模型",
+    "save": "保存",
+    "discard": "放弃修改",
+    "collapse": "收起",
+    "profile": "应用于主 Agent",
+    "inherit": "使用默认配置",
+    "host": "执行主机",
+    "needWorkspace": "请先打开工作区再执行任务。",
+    "noAgent": "请选择支持辅助任务的默认 Agent。",
+    "requestedModel": "请求的 Agent 与模型",
+    "thinking": "推理强度",
+    "agent": "Agent",
+    "cancel": "取消",
+    "change": "更改"
+  },
+  "requirementDeepening": {
+    "batchWritePartial": "写回 {{value0}} 条，失败 {{value1}} 条",
+    "batchWritten": "已写回",
+    "retry": "重新深化",
+    "batchFailed": "失败",
+    "noAgent": "先在设置里选择一个可用的辅助智能体。",
+    "cancel": "取消",
+    "delta": "领域增量",
+    "rewrite": "重写稿（可编辑）",
+    "splitToPool": "拆分写入待办池",
+    "batchSkipped": "已跳过",
+    "batchLoading": "深化中",
+    "missingRewrite": "模型没有返回重写稿，换一个辅助模型重试。",
+    "batchOverLimit": "一次最多深化 {{value0}} 条，当前勾选 {{value1}} 条。请减少勾选后重试。",
+    "gaps": "待取证",
+    "batchWriteAll": "全部写回云效",
+    "method": "方法与工具",
+    "growth": "长度 {{value0}}%（上限 {{value1}}%）",
+    "splitDone": "已写入 {{value0}} 个执行包到待办池（按 数据变更 → 后端 → 前端 → 测试 顺序）。",
+    "dropped": "删除清单",
+    "sources": "一手素材",
+    "packages": "工作包（按模块标签确定性拆分）",
+    "title": "需求深化",
+    "description": "先把需求改写成更深入、而不是更大的执行提示词：四问分析、重写稿、删除清单、待取证。确认后才采用。",
+    "noWorkspace": "深化需要在一个已打开的工作区里调用辅助模型。",
+    "writeBackDone": "已写回云效描述",
+    "untaggedWarning": "有 {{value0}} 条验收标准缺模块标签，拆分不可用：请补标后重新拆分，或采用整单模式。",
+    "trigger": "深化需求",
+    "batchDescription": "逐条读取云效描述并深化，确认后统一写回。写回会覆盖描述，原文保留在末尾。",
+    "batchWriteDone": "已写回 {{value0}} 条",
+    "batchPending": "待处理",
+    "batchReady": "待写回",
+    "oracle": "独立裁判",
+    "running": "正在深化…",
+    "emptyBody": "先填写需求正文。",
+    "batchClose": "关闭",
+    "batchTitle": "批量深化需求",
+    "accept": "采用",
+    "noDescription": "该工作项没有可深化的描述。",
+    "writeBackNotice": "采用后会覆盖云效工作项的描述；深化前的原文会保留在描述末尾。",
+    "menuItem": "深化需求",
+    "batchSummary": "待写回 {{value0}} · 已写回 {{value1}} · 跳过 {{value2}} · 失败 {{value3}} · 平均长度 {{value4}}% · 待取证 {{value5}} 条",
+    "writeBack": "写回云效",
+    "batchAction": "批量深化"
   }
 }

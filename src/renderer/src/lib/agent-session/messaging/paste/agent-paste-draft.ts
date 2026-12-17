@@ -1,3 +1,4 @@
+import { applyYunxiaoRequirementPromptGate } from '../../../../../../shared/yunxiao-requirement-prompt-gate'
 import type { TuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent'
 import type { TerminalInputKind } from '../../../../../../shared/terminal/input/terminal-input-kind'
 import { TUI_AGENT_CONFIG } from '../../../../../../shared/agent-launch/catalog/tui-agent-config'
@@ -5,7 +6,6 @@ import { AGENT_PROMPT_POST_PASTE_SUBMIT_DELAY_MS } from '../../../../../../share
 import { resolveDraftPasteReadyTimeoutMs } from '../../../../../../shared/agent-launch/startup/readiness/draft-paste-ready-timeout'
 import { resolvePasteReadySignal } from '../../../../../../shared/agent-launch/startup/readiness/draft-paste-ready-scanner'
 import { useAppStore } from '@/store/index'
-import { inspectRuntimeTerminalProcess } from '@/runtime/hosted-terminals/inspection/runtime-terminal-process-inspection'
 import { sendRuntimePtyInputVerified } from '@/runtime/hosted-terminals/input/runtime-terminal-verified-input'
 import '@/components/terminal-pane/input/paste/terminal-bracketed-paste'
 import '../../../../../../shared/terminal/input/terminal-bracketed-paste-text'
@@ -14,8 +14,16 @@ import { waitForAgentReady } from './agent-ready-wait'
 import { sendAgentDraftPasteContentNow } from './agent-draft-paste-content'
 import { agentDeliversDraftViaNativePrefill } from './agent-native-draft-prefill'
 import { waitForAgentDraftInputReady } from './agent-draft-readiness'
-import { isAgentForegroundProcess } from '../../../../../../shared/agent-status/process/agent-process-recognition'
 import { shellReplacedAgentInPty } from './agent-exited-shell-check'
+import { waitForAgentOnPty, withDeadline } from './wait-for-agent-on-pty'
+export {
+  AGENT_DRAFT_PASTE_CHUNK_MAX_BYTES,
+  AGENT_DRAFT_PASTE_DIRECT_MAX_BYTES,
+  AGENT_DRAFT_PASTE_MAX_BYTES,
+  chunkAgentDraftPasteContent,
+  iterateAgentDraftPasteContentChunks,
+  sendAgentDraftPasteContent
+} from './agent-draft-paste-content'
 
 // Bracketed paste keeps prompt insertion atomic; callers separately choose whether to submit with Enter.
 
@@ -159,6 +167,33 @@ export async function submitPromptToAgentPty(args: {
   })
 }
 
+export async function submitPromptToAgentPtyWhenReady(args: {
+  tabId: string
+  ptyId: string
+  content: string
+  agent: TuiAgent
+  timeoutMs?: number
+}): Promise<boolean> {
+  const { ptyId, content, agent, timeoutMs } = args
+  const agentConfig = TUI_AGENT_CONFIG[agent]
+  const budget = timeoutMs ?? PTY_SPAWN_TIMEOUT_MS
+  const readySignal = agentConfig.draftPasteReadySignal ?? 'render-quiet-after-bracketed-paste'
+  const ready = await waitForAgentDraftInputReady(ptyId, budget, readySignal)
+  if (!ready) {
+    const fallbackReady = await waitForAgentOnPty(ptyId, agent, 1000)
+    if (!fallbackReady) {
+      return false
+    }
+  }
+
+  return await sendBracketedPasteToAgent({
+    ptyId,
+    content,
+    submit: true,
+    inputKind: 'driving'
+  })
+}
+
 export async function sendBracketedPasteToRunningAgent(args: {
   ptyId: string
   content: string
@@ -174,8 +209,9 @@ async function sendBracketedPasteToAgent(args: {
   inputKind: TerminalInputKind
   beforePaste?: () => boolean
 }): Promise<boolean> {
-  const { ptyId, content, submit, agent } = args
+  const { ptyId, submit, agent } = args
   const { inputKind } = args
+  const content = applyYunxiaoRequirementPromptGate(args.content)
   const submitRetryDelayMs = agent ? TUI_AGENT_CONFIG[agent]?.submitRetryDelayMs : undefined
   try {
     // Keep paste, Enter and retry under one PTY lock or another paste could submit a half-written prompt.
@@ -275,54 +311,5 @@ function waitForAgentDraftInputReadyOnTab(args: {
     }
     unsubscribeStore = useAppStore.subscribe(bindFromState)
     bindFromState(useAppStore.getState())
-  })
-}
-
-async function waitForAgentOnPty(
-  ptyId: string,
-  agent: TuiAgent,
-  timeoutMs: number
-): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    try {
-      const process = await withDeadline(
-        inspectRuntimeTerminalProcess(ptyId),
-        Math.max(0, deadline - Date.now())
-      )
-      if (!process) {
-        return false
-      }
-      const foreground = process.foregroundProcess?.toLowerCase() ?? ''
-      if (isAgentForegroundProcess(foreground, agent)) {
-        return true
-      }
-    } catch {
-      // Ignore transient PTY inspection failures and keep polling.
-    }
-    const delayMs = Math.min(120, Math.max(0, deadline - Date.now()))
-    if (delayMs > 0) {
-      await new Promise<void>((resolve) => window.setTimeout(resolve, delayMs))
-    }
-  }
-  return false
-}
-
-function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T | null> {
-  if (timeoutMs <= 0) {
-    return Promise.resolve(null)
-  }
-  return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => resolve(null), timeoutMs)
-    promise.then(
-      (value) => {
-        window.clearTimeout(timer)
-        resolve(value)
-      },
-      (error) => {
-        window.clearTimeout(timer)
-        reject(error)
-      }
-    )
   })
 }

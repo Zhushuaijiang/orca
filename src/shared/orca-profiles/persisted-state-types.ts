@@ -1,3 +1,4 @@
+import type { YunxiaoTodoPoolItem } from '../yunxiao-types'
 import type { ExecutionHostId } from '../execution-host/execution-host'
 import type {
   RemovedSshTargetTombstone,
@@ -67,6 +68,7 @@ export type PersistedState = {
   projectHostSetups: ProjectHostSetup[]
   projectGroups: ProjectGroup[]
   folderWorkspaces: FolderWorkspace[]
+  yunxiaoTodoPool: YunxiaoTodoPoolItem[]
   /** Keep folder review notes top-level: older normalizers strip nested fields but round-trip unknown top-level keys.
    * Write-only projection: load hydrates FolderWorkspace.diffComments and deletes this key from Store state;
    * only buildStateToSave produces it. Never read Store.state.folderWorkspaceDiffComments outside load. */

@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
 import { posix } from 'node:path'
 
 // Scan only the active shell family; mixing files lets unused config override the real startup value.
@@ -74,6 +75,14 @@ function readStartupFile(path: string): string | null {
   }
 }
 
+async function readStartupFileAsync(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch {
+    return null
+  }
+}
+
 function shellStartupFiles(
   home: string,
   shell: string | undefined,
@@ -104,31 +113,73 @@ function shellStartupFiles(
   return { paths: [], syntax: 'export' }
 }
 
+function selectFishSnippets(snippetDir: string, entries: readonly string[]): readonly string[] {
+  return entries
+    .filter((entry) => entry.endsWith(FISH_SNIPPET_SUFFIX))
+    .sort()
+    .map((entry) => posix.join(snippetDir, entry))
+}
+
+function zshPathsFromEnv(
+  home: string,
+  zshEnvPath: string,
+  zshEnv: string | null
+): readonly string[] {
+  const zshDir = zshEnv ? (parseExportedValue(zshEnv, 'ZDOTDIR', home) ?? home) : home
+  return [zshEnvPath, ...ZSH_AFTER_ENV_FILES.map((file) => posix.join(zshDir, file))]
+}
+
+function fishDirFor(home: string, configHome: string | undefined): string {
+  return posix.join(configHome?.trim() || posix.join(home, '.config'), 'fish')
+}
+
+function fishSnippetPaths(snippetDir: string): readonly string[] {
+  try {
+    return selectFishSnippets(snippetDir, readdirSync(snippetDir))
+  } catch {
+    return []
+  }
+}
+
+async function shellStartupFilesAsync(
+  home: string,
+  shell: string | undefined,
+  configHome: string | undefined
+): Promise<ShellStartupFiles> {
+  const name = shell ? posix.basename(shell).toLowerCase() : 'zsh'
+  if (name === 'zsh') {
+    const zshEnvPath = posix.join(home, ZSH_ENV_FILE)
+    return {
+      paths: zshPathsFromEnv(home, zshEnvPath, await readStartupFileAsync(zshEnvPath)),
+      syntax: 'export'
+    }
+  }
+  if (name === 'bash') {
+    return { paths: BASH_LOGIN_FILES.map((file) => posix.join(home, file)), syntax: 'export' }
+  }
+  if (name === 'fish') {
+    const fishDir = fishDirFor(home, configHome)
+    const snippetDir = posix.join(fishDir, FISH_SNIPPET_DIR)
+    const entries = await readdir(snippetDir).catch((): string[] => [])
+    return {
+      paths: [...selectFishSnippets(snippetDir, entries), posix.join(fishDir, FISH_CONFIG_FILE)],
+      syntax: 'fish-set'
+    }
+  }
+  return { paths: [], syntax: 'export' }
+}
+
 function fishStartupFilePaths(home: string, configHome: string | undefined): readonly string[] {
-  const fishDir = posix.join(configHome?.trim() || posix.join(home, '.config'), 'fish')
+  const fishDir = fishDirFor(home, configHome)
   return [
     ...fishSnippetPaths(posix.join(fishDir, FISH_SNIPPET_DIR)),
     posix.join(fishDir, FISH_CONFIG_FILE)
   ]
 }
 
-function fishSnippetPaths(snippetDir: string): readonly string[] {
-  try {
-    return readdirSync(snippetDir)
-      .filter((entry) => entry.endsWith(FISH_SNIPPET_SUFFIX))
-      .sort()
-      .map((entry) => posix.join(snippetDir, entry))
-  } catch {
-    return []
-  }
-}
-
 function zshStartupFilePaths(home: string): readonly string[] {
   const zshEnvPath = posix.join(home, ZSH_ENV_FILE)
-  const zshEnv = readStartupFile(zshEnvPath)
-  // .zshenv can redirect later startup files through ZDOTDIR.
-  const zshDir = zshEnv ? (parseExportedValue(zshEnv, 'ZDOTDIR', home) ?? home) : home
-  return [zshEnvPath, ...ZSH_AFTER_ENV_FILES.map((file) => posix.join(zshDir, file))]
+  return zshPathsFromEnv(home, zshEnvPath, readStartupFile(zshEnvPath))
 }
 
 function unquoteShellValue(value: string): { text: string; quoted: '"' | "'" | null } {
@@ -190,6 +241,53 @@ export function readShellStartupEnvVar(
     : readStartupFilesEnvVar(name, home, shell, configHome)
 }
 
+function getCachedEnv(cacheKey: string): { hit: true; value: string | undefined } | { hit: false } {
+  if (!cache.has(cacheKey)) {
+    return { hit: false }
+  }
+  const cached = cache.get(cacheKey)
+  cache.delete(cacheKey)
+  cache.set(cacheKey, cached)
+  return { hit: true, value: cached }
+}
+
+function setCachedEnv(cacheKey: string, value: string | undefined): string | undefined {
+  cache.set(cacheKey, value)
+  while (cache.size > SHELL_STARTUP_ENV_CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next()
+    if (oldest.done) {
+      break
+    }
+    cache.delete(oldest.value)
+  }
+  return value
+}
+
+export async function readShellStartupEnvVarAsync(
+  name: string,
+  home = process.env.HOME,
+  shell = process.env.SHELL,
+  configHome = process.env.XDG_CONFIG_HOME
+): Promise<string | undefined> {
+  if (process.platform === 'win32' || !home || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+    return undefined
+  }
+  const cacheKey = `${name}\0${home}\0${shell ?? ''}\0${configHome ?? ''}`
+  const cached = getCachedEnv(cacheKey)
+  if (cached.hit) {
+    return cached.value
+  }
+  let lastMatch: string | undefined
+  const { paths, syntax } = await shellStartupFilesAsync(home, shell, configHome)
+  for (const filePath of paths) {
+    const content = await readStartupFileAsync(filePath)
+    if (content !== null) {
+      lastMatch = parseAssignedValue(content, name, home, syntax) ?? lastMatch
+    }
+  }
+  return setCachedEnv(cacheKey, lastMatch)
+}
+
 /** The same probe over bash login files, for a Windows pane running Git Bash. */
 export function readBashStartupEnvVar(name: string, home: string): string | undefined {
   return readStartupFilesEnvVar(name, home, 'bash', undefined)
@@ -201,47 +299,23 @@ function readStartupFilesEnvVar(
   shell: string | undefined,
   configHome: string | undefined
 ): string | undefined {
-  if (!home) {
+  if (!home || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
     return undefined
   }
-  // Validate names before interpolating into assignment regexes.
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-    return undefined
-  }
-
   const cacheKey = `${name}\0${home}\0${shell ?? ''}\0${configHome ?? ''}`
-  const cached = cache.get(cacheKey)
-  if (cache.has(cacheKey)) {
-    // Keep frequently used homes warm when historical homes churn.
-    cache.delete(cacheKey)
-    cache.set(cacheKey, cached)
-    return cached
+  const cached = getCachedEnv(cacheKey)
+  if (cached.hit) {
+    return cached.value
   }
-
   let lastMatch: string | undefined
-
   const { paths, syntax } = shellStartupFiles(home, shell, configHome)
   for (const path of paths) {
     const content = readStartupFile(path)
-    if (content === null) {
-      continue
-    }
-
-    const match = parseAssignedValue(content, name, home, syntax)
-    if (match !== undefined) {
-      lastMatch = match
+    if (content !== null) {
+      lastMatch = parseAssignedValue(content, name, home, syntax) ?? lastMatch
     }
   }
-
-  cache.set(cacheKey, lastMatch)
-  while (cache.size > SHELL_STARTUP_ENV_CACHE_MAX_ENTRIES) {
-    const oldest = cache.keys().next()
-    if (oldest.done) {
-      break
-    }
-    cache.delete(oldest.value)
-  }
-  return lastMatch
+  return setCachedEnv(cacheKey, lastMatch)
 }
 
 export type ShellStartupEnvSource = {

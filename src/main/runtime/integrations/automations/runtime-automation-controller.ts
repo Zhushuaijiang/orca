@@ -92,10 +92,9 @@ export class RuntimeAutomationController {
   }
 
   listRunsPage(automationId?: string, limit?: number, cursor?: string) {
-    if (this.store?.listAutomationRunsPage) {
-      return this.store.listAutomationRunsPage(automationId, limit, cursor)
-    }
-    return paginateAutomationRuns(this.listRuns(automationId), limit, cursor)
+    return this.store?.listAutomationRunsPage
+      ? this.store.listAutomationRunsPage(automationId, limit, cursor)
+      : paginateAutomationRuns(this.listRuns(automationId), limit, cursor)
   }
 
   listForScope(params: AutomationListParams = {}): AutomationListResult {
@@ -165,6 +164,7 @@ export class RuntimeAutomationController {
           name: input.name,
           prompt: input.prompt,
           precheck: input.precheck,
+          yunxiaoTodoPool: input.yunxiaoTodoPool,
           agentId: bot ? botAutomationAgent(botTarget, bot) : input.agentId,
           extraAgentArgs: input.extraAgentArgs,
           launchSetupPatch: input.launchSetupPatch,
@@ -204,7 +204,6 @@ export class RuntimeAutomationController {
     if (!store?.updateAutomation) {
       throw new Error('runtime_unavailable')
     }
-    const updateAutomation = store.updateAutomation.bind(store)
     const current = this.show(id)
     const [
       { copyRuntimeAutomationPatchValues, hasRuntimeAutomationUpdateValue },
@@ -270,7 +269,7 @@ export class RuntimeAutomationController {
       // Checked with the write, so a pass that read it earlier never overwrites a newer edit.
       assertBotPlacesUnchanged(this.show(id), options?.unchangedSince)
       assertAutomationBotAtWrite(store, updates.bot)
-      const automation = updateAutomation(id, on ? { ...patch, on } : patch, {
+      const automation = store.updateAutomation!(id, on ? { ...patch, on } : patch, {
         ...options,
         resolvedRepo
       })

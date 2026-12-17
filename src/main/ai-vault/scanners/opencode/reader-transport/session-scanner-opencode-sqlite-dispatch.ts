@@ -35,6 +35,8 @@ import type {
   OpenCodeSqliteWorkerResponse
 } from './session-scanner-opencode-sqlite-worker-protocol'
 
+import { queryAntigravitySummariesEntries } from '../../antigravity/antigravity-summaries-sqlite'
+import { searchYunxiaoSqliteSessions } from '../../../yunxiao-requirement-sqlite'
 import { withFullFirstUserPromptCapture } from '../../../prompts/session-scanner-first-user-prompt-capture'
 
 const historyReaders = {
@@ -73,6 +75,14 @@ export async function handleOpenCodeSqliteRequest(
     }
     if (request.kind === 'stored-session-ids') {
       const value = readStoredOpenCodeSessionIds(request.dbPath, request.sessionIds)
+      return { id: request.id, ok: true, value }
+    }
+    if (request.kind === 'antigravity-summaries') {
+      const value = queryAntigravitySummariesEntries(request.dbPath)
+      return { id: request.id, ok: true, value }
+    }
+    if (request.kind === 'yunxiao-search') {
+      const value = await searchYunxiaoSqliteSessions(request)
       return { id: request.id, ok: true, value }
     }
     if (request.kind === 'hermes-history') {

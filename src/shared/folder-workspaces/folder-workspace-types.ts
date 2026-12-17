@@ -1,3 +1,4 @@
+import type { RequirementReviewRecord } from '../requirement-review'
 import type { ExecutionHostId } from '../execution-host/execution-host'
 import type { TaskSourceContext } from '../work-items/task-source-context'
 import type { TuiAgent } from '../agent-launch/catalog/tui-agent'
@@ -44,6 +45,8 @@ export type FolderWorkspace = {
   createdAt: number
   updatedAt: number
   diffComments?: DiffComment[]
+  /** Requirement review state keyed by pane. */
+  requirementReviews?: Record<string, RequirementReviewRecord>
   /** Local row a WSL host now owns, kept for a downgrade; set only by the mover's retention pass. */
   orcadRetained?: OrcadRetainedMarker
   /** See {@link WorktreeMeta.externalConversations}. */

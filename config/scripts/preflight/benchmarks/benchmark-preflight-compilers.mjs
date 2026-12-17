@@ -23,7 +23,15 @@ const output = path.join(root, '.build/preflight-benchmark')
 const reportName = parityOnly ? 'compiler-parity' : 'compilers'
 mkdirSync(output, { recursive: true })
 const bun = process.env.ORCA_BENCHMARK_BUN ?? 'bun'
-const env = { ...process.env, ORCA_BACKGROUND_LAUNCH: '1', GOMAXPROCS: '4' }
+const gomemlimit =
+  process.env.GOMEMLIMIT ??
+  (totalmem() < 12 * 1024 ** 3 ? String(Math.floor(totalmem() * 0.7)) : undefined)
+const env = {
+  ...process.env,
+  ORCA_BACKGROUND_LAUNCH: '1',
+  GOMAXPROCS: String(Math.min(4, availableParallelism())),
+  ...(gomemlimit ? { GOMEMLIMIT: gomemlimit } : {})
+}
 const report = {
   sourceSha: process.env.GITHUB_SHA ?? null,
   host: {
@@ -50,7 +58,7 @@ const command = (program, args, label) =>
     root,
     output,
     env,
-    ...(process.platform === 'win32' ? { timeoutMs: 900_000 } : {})
+    ...(process.platform === 'win32' ? { timeoutMs: 1_500_000 } : {})
   })
 const version = await command(bun, ['--version'], 'bun-version')
 if (version.code !== 0 || version.stdout.trim() !== readPinnedBunVersion(root)) {

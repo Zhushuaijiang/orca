@@ -1,3 +1,4 @@
+import { applyYunxiaoRequirementPromptGate } from '../../../../../../shared/yunxiao-requirement-prompt-gate'
 import { refuseAgentTabLaunch, refuseUnavailableAgentTabLaunch } from './launch-agent-tab-refusal'
 import {
   launchNewTabPromptThroughHost,
@@ -83,7 +84,8 @@ function openAgentInNewTab(
   } = args
   const store = agentTabLaunchStore(useAppStore.getState(), args)
   const trimmedPrompt = prompt?.trim() ?? ''
-  const hasPrompt = trimmedPrompt.length > 0
+  const gatedPrompt = applyYunxiaoRequirementPromptGate(trimmedPrompt)
+  const hasPrompt = gatedPrompt.trim().length > 0
   const isFollowupPath = TUI_AGENT_CONFIG[agent].promptInjectionMode === 'stdin-after-start'
   // Why: a followup-path agent gets its prompt pasted unsubmitted after start, so route it as a draft.
   const routePromptDelivery =
@@ -95,7 +97,7 @@ function openAgentInNewTab(
     preferredSurface: args.preferredSurface,
     selectedExecutionHostId: args.selectedExecutionHostId,
     workspace: { kind: workspaceKindForWorktreeId(worktreeId), worktreeId },
-    prompt: trimmedPrompt,
+    prompt: gatedPrompt,
     promptDelivery: routePromptDelivery,
     tuiCustomization: { cwd: initialCwd },
     ...(sessionOptions ? { launchOptions: sessionOptions } : {}),
@@ -173,7 +175,7 @@ function openAgentInNewTab(
         shell: queuedShell,
         isRemote
       }),
-      prompt: trimmedPrompt,
+      prompt: gatedPrompt,
       promptDelivery,
       isFollowupPath
     })
@@ -192,7 +194,7 @@ function openAgentInNewTab(
       cwd: initialCwd,
       ...(trustWorktreeId ? { trustWorktreeId } : {}),
       sessionOptions,
-      prompt: trimmedPrompt,
+      prompt: gatedPrompt,
       promptDelivery,
       agentArgs: args.actionAgentArgs === undefined ? agentArgs : undefined,
       actionAgentArgs: args.actionAgentArgs,
@@ -227,7 +229,7 @@ function openAgentInNewTab(
       agent,
       worktreeId,
       ...(groupId ? { groupId } : {}),
-      prompt: trimmedPrompt,
+      prompt: gatedPrompt,
       ...(agentArgs !== undefined ? { agentArgs } : {}),
       ...(sessionOptions ? { sessionOptions } : {}),
       ...(initialCwd?.trim() ? { cwd: initialCwd } : {}),
@@ -265,7 +267,7 @@ function openAgentInNewTab(
         ? { startupCommandDelivery: startupPlan.startupCommandDelivery }
         : {}),
       ...(agent === 'command-code' && hasPrompt && promptDelivery === 'auto-submit'
-        ? { initialAgentStatus: { agent, prompt: trimmedPrompt } }
+        ? { initialAgentStatus: { agent, prompt: gatedPrompt } }
         : {}),
       telemetry: {
         agent_kind: tuiAgentToAgentKind(agent),
@@ -277,7 +279,7 @@ function openAgentInNewTab(
   // Safe for native-prefill agents: delivery skips paste when their draft already arrived at launch.
   if (hasPrompt && promptDelivery === 'draft' && pasteDraftAfterLaunch === null) {
     // Native argv prefill skips the paste callback, so seed the chat composer here.
-    seedNativeChatLaunchDraftForAgentTab({ tabId: tab.id, agent, text: trimmedPrompt })
+    seedNativeChatLaunchDraftForAgentTab({ tabId: tab.id, agent, text: gatedPrompt })
   }
   if (pasteDraftAfterLaunch !== null) {
     const deliveryPromise = pasteAgentLaunchPromptOnceReady({
@@ -286,7 +288,7 @@ function openAgentInNewTab(
       agent,
       content: pasteDraftAfterLaunch,
       submit: submitPastedPrompt,
-      prompt: trimmedPrompt,
+      prompt: gatedPrompt,
       ...(onPromptDelivered ? { onPromptDelivered } : {}),
       ...(onPromptDeliveryUnconfirmed ? { onPromptDeliveryUnconfirmed } : {})
     })

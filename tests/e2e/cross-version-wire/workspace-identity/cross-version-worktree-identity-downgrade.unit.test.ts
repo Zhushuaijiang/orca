@@ -1,12 +1,28 @@
+import { execFileSync } from 'node:child_process'
 import { beforeAll, describe, expect, it } from 'vitest'
 import {
+  REPO_ROOT,
   importReleaseCheckoutModule,
   materializeReleaseCheckout
 } from '../release-checkouts/release-checkout'
 
 // Pin the pre-change reader: renamed session rows written by a new build must survive rollback and further renames.
 const PRE_STACK_REF = 'v1.4.199'
+// Forks without upstream release tags still carry the exact pre-#20057 parent commit in history.
+const PRE_STACK_FALLBACK_COMMIT = 'd139760c06290ae2274e090cbf618b50a9bb9450'
 const SUITE_TIMEOUT_MS = 180_000
+
+function resolvePreStackRef(): string {
+  try {
+    execFileSync('git', ['rev-parse', '--verify', '--quiet', `${PRE_STACK_REF}^{commit}`], {
+      cwd: REPO_ROOT,
+      stdio: 'ignore'
+    })
+    return PRE_STACK_REF
+  } catch {
+    return PRE_STACK_FALLBACK_COMMIT
+  }
+}
 
 const OLD_ID = 'repo::/worktrees/before'
 const NEW_ID = 'repo::/worktrees/after'
@@ -92,7 +108,7 @@ let preStackMigrate: Migrate
 let stackMigrate: Migrate
 
 beforeAll(async () => {
-  const checkout = await materializeReleaseCheckout(PRE_STACK_REF)
+  const checkout = await materializeReleaseCheckout(resolvePreStackRef())
   const [oldModule, newModule] = await Promise.all([
     importReleaseCheckoutModule(
       checkout,

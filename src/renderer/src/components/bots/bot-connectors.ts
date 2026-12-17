@@ -10,6 +10,7 @@ import { translate } from '@/i18n/i18n'
 import { useBotGitHub } from '@/lib/bot-github-state'
 import { useBotLinear } from '@/lib/bot-linear-state'
 import { botLinearWorkspaces, botSlackApps, type Bot } from '../../../../shared/bot-types'
+import { DingTalkIcon } from '../icons/DingTalkIcon'
 import { DiscordIcon } from '../icons/DiscordIcon'
 import { GitHubIcon } from '../icons/GitHubIcon'
 import { GoogleIcon } from '../icons/GoogleIcon'
@@ -18,7 +19,7 @@ import { SlackIcon } from '../icons/SlackIcon'
 import { useWebhooksConnector } from './webhooks/use-webhooks-connector'
 
 export type BotConnector = {
-  id: 'slack' | 'discord' | 'google' | 'linear' | 'github' | 'webhooks'
+  id: 'slack' | 'dingtalk' | 'discord' | 'google' | 'linear' | 'github' | 'webhooks'
   label: string
   Icon: ComponentType<{ className?: string }>
   /** False shows the connector as "Coming soon"; see useBotConnectorAvailable for Linear and GitHub. */
@@ -30,6 +31,15 @@ export type BotConnector = {
 /** Where people can reach a bot, in the order every connector list shows them. */
 export const BOT_CONNECTORS: readonly BotConnector[] = [
   { id: 'slack', label: 'Slack', Icon: SlackIcon, available: true, add: 'link' },
+  {
+    id: 'dingtalk',
+    get label() {
+      return translate('bots.dingtalk.name', 'DingTalk')
+    },
+    Icon: DingTalkIcon,
+    available: true,
+    add: 'link'
+  },
   { id: 'discord', label: 'Discord', Icon: DiscordIcon, available: false, add: 'link' },
   { id: 'google', label: 'Google', Icon: GoogleIcon, available: true, add: 'link' },
   { id: 'linear', label: 'Linear', Icon: LinearIcon, available: true, add: 'link' },
@@ -65,6 +75,7 @@ export function useBotConnectorAvailable(
 export function connectorAdded(bot: Bot, id: BotConnector['id']): boolean {
   return (
     (id === 'slack' && botSlackApps(bot).length > 0) ||
+    (id === 'dingtalk' && Boolean(bot.dingtalk)) ||
     (id === 'linear' && botLinearWorkspaces(bot).length > 0) ||
     (id === 'github' && bot.github !== null) ||
     (id === 'google' && bot.google === true)
@@ -90,7 +101,8 @@ export function useBotConnectorState(bot: Bot): {
     available: (connector) =>
       connector.id === 'webhooks'
         ? webhooks !== null
-        : accountAvailable(connector) && (setUpHere || connector.id === 'google'),
+        : accountAvailable(connector) &&
+          (setUpHere || connector.id === 'google' || connector.id === 'dingtalk'),
     added: (connector) =>
       connector.id === 'webhooks' ? webhooks === 'added' : connectorAdded(bot, connector.id)
   }

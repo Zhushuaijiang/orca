@@ -13,7 +13,7 @@ import {
 import { mapGitLabUser, type GitLabRawUser } from '../projects/gitlab-assignable-user-mapping'
 import { encodedProject } from '../projects/project-path-encoding'
 import { fetchDiscussionComments } from '../merge-requests/mr-discussion-notes'
-import { fetchMRFiles } from '../merge-requests/mr-file-diffs'
+import { fetchMRFiles, type GitLabMRFilesResult } from '../mr-changed-files'
 import {
   fetchMRApprovalState,
   fetchMRReviewers
@@ -46,6 +46,7 @@ type GitLabRawPipeline = {
 type GitLabRawMR = Parameters<typeof mapMRToWorkItem>[0] & {
   description?: string | null
   sha?: string
+  changes_count?: string | null
   diff_refs?: { base_sha?: string; head_sha?: string; start_sha?: string } | null
   head_pipeline?: GitLabRawPipeline | null
   pipeline?: GitLabRawPipeline | null
@@ -142,6 +143,14 @@ async function fetchIssueDetails(
   }
 }
 
+function emptyMRFiles(): GitLabMRFilesResult {
+  return { files: [] }
+}
+
+function unavailableMRFiles(): GitLabMRFilesResult {
+  return { files: [], filesUnavailable: true }
+}
+
 async function fetchMRDetails(
   repoPath: string,
   projectRef: ProjectRef,
@@ -197,7 +206,7 @@ async function fetchMRDetails(
       : undefined
   // Checks needs pipeline/discussion data without the dialog's optional review enrichment.
   const includeReviewDetails = options.includeReviewDetails !== false
-  const [reviewers, approvalState, files] = await Promise.all([
+  const [reviewers, approvalState, filesResult] = await Promise.all([
     includeReviewDetails
       ? fetchMRReviewers(repoPath, projectRef, iid, connectionId, localGitOptions).catch(() =>
           (mrRaw.reviewers ?? []).map(mapGitLabUser).filter((u): u is GitLabAssignableUser => !!u)
@@ -209,8 +218,15 @@ async function fetchMRDetails(
         )
       : undefined,
     includeReviewDetails
-      ? fetchMRFiles(repoPath, projectRef, iid, connectionId, localGitOptions).catch(() => [])
-      : []
+      ? fetchMRFiles(
+          repoPath,
+          projectRef,
+          iid,
+          mrRaw.changes_count,
+          connectionId,
+          localGitOptions
+        ).catch(unavailableMRFiles)
+      : emptyMRFiles()
   ])
   return {
     item,
@@ -219,7 +235,8 @@ async function fetchMRDetails(
     headSha: mrRaw.sha,
     baseSha: mrRaw.diff_refs?.base_sha,
     startSha: mrRaw.diff_refs?.start_sha,
-    files,
+    files: filesResult.files,
+    ...(filesResult.filesUnavailable ? { filesUnavailable: true } : {}),
     ...(typeof pipelineId === 'number'
       ? {
           pipeline: {

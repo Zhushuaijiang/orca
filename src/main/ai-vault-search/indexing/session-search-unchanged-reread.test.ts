@@ -62,7 +62,7 @@ it('keeps the indexed rows when a transcript is reread with only its mtime chang
 
   // Something outside Orca bumps the mtime without changing a byte; the reader must reread it.
   const { mtimeMs } = await stat(transcript)
-  const later = new Date(mtimeMs + 3_600_000)
+  const later = new Date(Math.trunc(mtimeMs / 1000) * 1000 + 3_600_000)
   await utimes(transcript, later, later)
   await pass()
 

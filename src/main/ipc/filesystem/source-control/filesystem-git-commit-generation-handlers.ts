@@ -12,7 +12,10 @@ import {
   resolveCommitMessageSettings
 } from '../../../text-generation/commit-message-text-generation'
 import type { GenerateCommitMessageResult } from '../../../text-generation/source-control-text-generation-types'
-import { getCommitMessageModelDiscoveryHostKey } from '../../../../shared/source-control/ai/generation/commit-message-host-key'
+import {
+  getCommitMessageModelDiscoveryHostKey,
+  getCommitMessageModelDiscoveryHostKeyForLocalRuntime
+} from '../../../../shared/source-control/ai/generation/commit-message-host-key'
 import { getStagedCommitContext } from '../../../git/source-control/mutations/staged-commit-context'
 import { SSH_HOST_NOT_SERVED_MESSAGE } from '../../../providers/ssh-host-not-served-error'
 import { resolveRegisteredWorktreePath } from '../../worktrees/removal/registered-worktree-roots-cache'
@@ -51,7 +54,15 @@ export function registerFilesystemGitCommitGenerationHandlers(
         agentCmdOverrides?: GlobalSettings['agentCmdOverrides']
       }
     ): Promise<GenerateCommitMessageResult> => {
-      const discoveryHostKey = getCommitMessageModelDiscoveryHostKey(args.connectionId ?? null)
+      const localPath = args.connectionId
+        ? undefined
+        : await resolveRegisteredWorktreePath(args.worktreePath, store)
+      const localOptions = localPath
+        ? getLocalGitOptionsForRegisteredWorktree(store, args.worktreePath, localPath)
+        : undefined
+      const discoveryHostKey = args.connectionId
+        ? getCommitMessageModelDiscoveryHostKey(args.connectionId)
+        : getCommitMessageModelDiscoveryHostKeyForLocalRuntime(localOptions?.wslDistro)
       const baseSettings = store.getSettings()
       const requestSettings = {
         ...baseSettings,
@@ -78,12 +89,11 @@ export function registerFilesystemGitCommitGenerationHandlers(
       if (args.connectionId) {
         return { success: false, error: SSH_HOST_NOT_SERVED_MESSAGE }
       }
-      const worktreePath = await resolveRegisteredWorktreePath(args.worktreePath, store)
-      const gitOptions = getLocalGitOptionsForRegisteredWorktree(
-        store,
-        args.worktreePath,
-        worktreePath
-      )
+      const worktreePath =
+        localPath ?? (await resolveRegisteredWorktreePath(args.worktreePath, store))
+      const gitOptions =
+        localOptions ??
+        getLocalGitOptionsForRegisteredWorktree(store, args.worktreePath, worktreePath)
       return runCancelableLocalGeneration<GenerateCommitMessageResult>(
         'commit-message',
         worktreePath,
@@ -122,7 +132,12 @@ export function registerFilesystemGitCommitGenerationHandlers(
           return generateCommitMessageFromContext(
             context,
             resolvedSettings.params,
-            getLocalTextGenerationTarget(worktreePath, gitOptions, localEnv.env)
+            getLocalTextGenerationTarget(
+              worktreePath,
+              gitOptions,
+              localEnv.env,
+              commitMessageAgentEnv
+            )
           )
         }
       )

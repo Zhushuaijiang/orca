@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import type { Worktree } from '../../../../../../shared/worktree/types'
 import {
   getWorktreeParentPickerAnchor,
@@ -18,6 +18,18 @@ export function useWorktreeParentPickerTransition(args: {
   unmountTimerRef: React.MutableRefObject<number | null>
   worktree: Worktree
 }) {
+  const { fallbackTimerRef, unmountTimerRef } = args
+  useEffect(
+    () => () => {
+      if (fallbackTimerRef.current != null) {
+        window.clearTimeout(fallbackTimerRef.current)
+      }
+      if (unmountTimerRef.current != null) {
+        window.clearTimeout(unmountTimerRef.current)
+      }
+    },
+    [fallbackTimerRef, unmountTimerRef]
+  )
   const openPendingParentPicker = useCallback(() => {
     const pending = args.pendingRef.current
     if (!pending) {

@@ -46,7 +46,13 @@ export type SettingsInteractionModel = Pick<
   | 'setSourceControlAiPromptDiscardSignal'
   | 'settings'
   | 'updateSettingsOrThrow'
->
+> &
+  Partial<
+    Pick<
+      SettingsStoreModel,
+      'hasUnsavedAuxiliaryModelChanges' | 'setHasUnsavedAuxiliaryModelChanges'
+    >
+  >
 
 const SETTINGS_REVEAL_SETTLE_MS = 250
 
@@ -62,11 +68,13 @@ export function useSettingsInteractionController(model: SettingsInteractionModel
     confirm,
     hasUnsavedBranchPromptChanges,
     hasUnsavedChatPromptChanges,
+    hasUnsavedAuxiliaryModelChanges,
     hasUnsavedCommitPromptChanges,
     highlightedSettingsTarget,
     setFontSuggestions,
     setHasUnsavedBranchPromptChanges,
     setHasUnsavedChatPromptChanges,
+    setHasUnsavedAuxiliaryModelChanges,
     setHasUnsavedCommitPromptChanges,
     setHighlightedSettingsTarget,
     setSettingsSearchQuery,
@@ -93,7 +101,10 @@ export function useSettingsInteractionController(model: SettingsInteractionModel
   const sourceControlAiWriteQueueRef = useRef<Promise<void>>(RESOLVED_WRITE_QUEUE)
 
   const hasUnsavedSourceControlAiPromptChanges =
-    hasUnsavedCommitPromptChanges || hasUnsavedBranchPromptChanges || hasUnsavedChatPromptChanges
+    hasUnsavedCommitPromptChanges ||
+    hasUnsavedBranchPromptChanges ||
+    hasUnsavedChatPromptChanges ||
+    hasUnsavedAuxiliaryModelChanges === true
   // The once-registered close guard reads current dirty state through a ref.
   const hasUnsavedSourceControlAiPromptChangesRef = useRef(hasUnsavedSourceControlAiPromptChanges)
   hasUnsavedSourceControlAiPromptChangesRef.current = hasUnsavedSourceControlAiPromptChanges
@@ -254,6 +265,7 @@ export function useSettingsInteractionController(model: SettingsInteractionModel
         setHasUnsavedCommitPromptChanges(false)
         setHasUnsavedBranchPromptChanges(false)
         setHasUnsavedChatPromptChanges(false)
+        setHasUnsavedAuxiliaryModelChanges?.(false)
       }
       return shouldDiscard
     },
@@ -263,7 +275,8 @@ export function useSettingsInteractionController(model: SettingsInteractionModel
       setSourceControlAiPromptDiscardSignal,
       setHasUnsavedCommitPromptChanges,
       setHasUnsavedBranchPromptChanges,
-      setHasUnsavedChatPromptChanges
+      setHasUnsavedChatPromptChanges,
+      setHasUnsavedAuxiliaryModelChanges
     ]
   )
 

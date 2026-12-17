@@ -1,3 +1,4 @@
+import { getTaskWorkspaceRepoForSourceRepo } from '../../../../shared/work-items/task-repo-selection'
 import type { TaskPageSearchActionsModel } from './use-task-page-search-actions'
 import { useCallback } from 'react'
 import type { GitHubWorkItem } from '../../../../shared/github/work-items/work-item-types'
@@ -14,12 +15,13 @@ import {
   getGitLabWorkItemWorkspaceSeed
 } from './task-page-source-context'
 import { getTaskPageRepoSourceContext } from '../../lib/work-items/task-repo-source-context'
-type TaskPageWorkspaceActionsInput = Pick<TaskPageSearchActionsModel, 'repos' | 'openModal'>
+type TaskPageWorkspaceActionsInput = Pick<TaskPageSearchActionsModel, 'repos' | 'openModal'> &
+  Partial<Pick<TaskPageSearchActionsModel, 'repoMap' | 'eligibleRepos' | 'repoSelection'>>
 
 export function useTaskPageWorkspaceActions<Model extends TaskPageWorkspaceActionsInput>(
   model: Model
 ) {
-  const { repos, openModal } = model
+  const { repos, openModal, repoMap, eligibleRepos = repos, repoSelection } = model
   const openComposerForItem = useCallback(
     (item: GitHubWorkItem): void => {
       const linkedWorkItem: LinkedWorkItemSummary = {
@@ -109,11 +111,18 @@ export function useTaskPageWorkspaceActions<Model extends TaskPageWorkspaceActio
           item.projectRef
         ),
         prefilledName: getGitLabWorkItemWorkspaceSeed(item),
-        initialRepoId: item.repoId,
+        initialRepoId:
+          getTaskWorkspaceRepoForSourceRepo(
+            item.repoId,
+            eligibleRepos,
+            repoSelection ?? new Set<string>()
+          )?.id ??
+          repoMap?.get(item.repoId)?.id ??
+          item.repoId,
         telemetrySource: 'sidebar'
       })
     },
-    [openModal, repos]
+    [eligibleRepos, openModal, repos, repoMap, repoSelection]
   )
   const handleUseGitLabItem = useCallback(
     (item: GitLabWorkItem): void => {

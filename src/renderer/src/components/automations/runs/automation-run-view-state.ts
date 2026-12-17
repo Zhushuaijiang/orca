@@ -118,10 +118,11 @@ export function getAutomationRunViewState({
     }
   }
 
+  // Why: a run whose exact terminal cannot be resolved opens the workspace, never a stale terminal.
   if (run.workspaceId && workspaceExists && hasTerminalIdentity) {
     return {
-      availability: 'terminal',
-      actionLabel: translate('auto.components.automations.runViewState.viewRun', 'View run'),
+      availability: 'workspace',
+      actionLabel: 'Resume workspace',
       statusLabel: translate(
         'auto.components.automations.runViewState.terminalUnavailable',
         'Run terminal is unavailable.'

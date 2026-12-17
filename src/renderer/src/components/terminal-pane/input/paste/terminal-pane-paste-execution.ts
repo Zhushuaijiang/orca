@@ -1,3 +1,4 @@
+import { applyYunxiaoRequirementTerminalPasteGate } from '../../yunxiao-terminal-paste-gate'
 import { recordRecentTerminalImage } from '../recent-terminal-images'
 import { useAppStore } from '../../../../store/index'
 import { readRuntimeStatuses } from '@/store/slices/runtime-status/views/runtime-status-owner'
@@ -76,9 +77,14 @@ export function createTerminalPanePasteExecution(
     const ptyId = transport?.getPtyId() ?? null
     const keyboardOwnedPaste =
       source === 'keyboard' || source === 'paste-event' || source === 'app-menu'
+    const gatedText = applyYunxiaoRequirementTerminalPasteGate(text, {
+      tabId,
+      leafId: pane.leafId,
+      agentStatusByPaneKey: useAppStore.getState().agentStatusByPaneKey
+    })
     const execution = await pasteTextIntoTerminalPane({
       pane,
-      text,
+      text: gatedText,
       source,
       ptyId,
       runtime: resolveTerminalPasteRuntime({
@@ -106,7 +112,7 @@ export function createTerminalPanePasteExecution(
       setTerminalError(formatTerminalPasteExecutionError(execution.reason))
       return false
     }
-    if (text) {
+    if (gatedText) {
       recordTerminalUserInputForLeaf(tabId, pane.leafId)
     }
     if (options?.recoverImagePasteWebglAtlas) {

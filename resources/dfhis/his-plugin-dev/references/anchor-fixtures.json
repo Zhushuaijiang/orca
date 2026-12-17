@@ -1,0 +1,183 @@
+{
+  "_notice": "全脱敏合成夹具，不含任何真实患者/职工 PHI 数据，用于本机 44 成员 node:vm 沙箱调试。",
+  "default": {
+    "maoDianDm": "2",
+    "xiTongId": "04",
+    "recordSet": {
+      "bingRenXx": {
+        "bingRenId": "SIM_PAT_001",
+        "jiuZhenId": "SIM_MZ_001",
+        "brxm": "测试患者甲",
+        "xb": "男",
+        "nianLing": "34",
+        "zs": "发热伴咳嗽2天",
+        "jiuZhenZt": "0"
+      },
+      "zhenDuanList": [
+        { "zdmc": "急性上呼吸道感染", "icdBm": "J06.900" }
+      ],
+      "mzChuFangList": [
+        {
+          "chuFangId": "SIM_CF_001",
+          "dtoMzYiZhuKlList": [
+            { "ypmc": "模拟解热片", "ypgg": "0.5g*12片", "sl": 1 }
+          ]
+        }
+      ],
+      "jianChaSqdList": [{ "sqdId": "SIM_JC_001", "sqdmc": "胸部正位DR" }],
+      "jianYanSqdList": [{ "sqdId": "SIM_JY_001", "sqdmc": "血常规" }],
+      "tiZhenXx": { "ksdm": "SIM_KS_01", "ksmc": "模拟全科门诊" }
+    }
+  },
+  "menzhen": {
+    "maoDianDm": "2",
+    "xiTongId": "04",
+    "recordSet": {
+      "bingRenXx": {
+        "bingRenId": "SIM_PAT_001",
+        "jiuZhenId": "SIM_MZ_001",
+        "brxm": "测试患者甲",
+        "xb": "男",
+        "nianLing": "34",
+        "zs": "头痛2天",
+        "jiuZhenZt": "0"
+      },
+      "zhenDuanList": [
+        { "zdmc": "原发性高血压", "icdBm": "I10.x00" }
+      ],
+      "mzChuFangList": [
+        {
+          "chuFangId": "SIM_CF_001",
+          "dtoMzYiZhuKlList": [
+            { "ypmc": "模拟降压片", "ypgg": "5mg*14片", "sl": 2 }
+          ]
+        }
+      ],
+      "tiZhenXx": { "ksdm": "SIM_KS_01", "ksmc": "模拟内科门诊" }
+    }
+  },
+  "zhuyuan": {
+    "maoDianDm": "199",
+    "xiTongId": "10",
+    "bingRenId": "SIM_PAT_002",
+    "bingRenZyId": "SIM_ZY_002",
+    "recordSet": {
+      "bingRenXx": {
+        "bingRenId": "SIM_PAT_002",
+        "bingRenZyId": "SIM_ZY_002",
+        "brxm": "测试患者乙",
+        "xb": "女",
+        "nianLing": "56"
+      },
+      "zhenDuanList": [
+        { "zdmc": "社区获得性肺炎", "icdBm": "J18.900" }
+      ],
+      "zyYiZhuList": [
+        { "yiZhuId": "SIM_YZ_001", "yzmc": "模拟抗菌注射液", "yzlx": "西药" }
+      ]
+    }
+  },
+  "fayao": {
+    "maoDianDm": "20",
+    "xiTongId": "05",
+    "recordSet": {
+      "bingRenXx": { "bingRenId": "SIM_PAT_003", "jiuZhenId": "SIM_MZ_003", "brxm": "测试患者丙" },
+      "faYaoDan": { "faYaoDh": "SIM_FY_001", "chuFangId": "SIM_CF_003", "yaoFangId": "SIM_YF_01" }
+    }
+  },
+  "shoufei": {
+    "maoDianDm": "15",
+    "xiTongId": "03",
+    "recordSet": {
+      "bingRenXx": { "bingRenId": "SIM_PAT_004", "jiuZhenId": "SIM_MZ_004", "brxm": "测试患者丁" },
+      "jieSuanXx": { "yuJieSuanId": "SIM_YJS_001", "zongJinE": 120.5 }
+    }
+  },
+  "jiancha": {
+    "maoDianDm": "42",
+    "xiTongId": "08",
+    "recordSet": {
+      "bingRenXx": { "bingRenId": "SIM_PAT_005", "jiuZhenId": "SIM_MZ_005", "brxm": "测试患者戊" },
+      "jianChaSqd": { "sqdId": "SIM_JC_005", "xiangMuMc": "头颅CT平扫", "buWei": "头颅" }
+    }
+  },
+  "login": {
+    "maoDianDm": "65",
+    "xiTongId": "00",
+    "recordSet": {
+      "user": { "yongHuId": "SIM_DOC_01", "zhiGongXm": "模拟医师", "keShiId": "SIM_KS_01", "yuanQuId": "1" }
+    }
+  },
+  "bingansy": {
+    "maoDianDm": "188",
+    "xiTongId": "10",
+    "bingRenId": "SIM_PAT_006",
+    "bingRenZyId": "SIM_ZY_006",
+    "recordSet": {
+      "bingRenXx": { "bingRenId": "SIM_PAT_006", "bingRenZyId": "SIM_ZY_006", "brxm": "测试患者己" },
+      "bingAnSyInfo": { "zhuZhenDuanIcd": "I10.x00", "zhuZhenDuanMc": "原发性高血压", "zhuYuanTs": 5 }
+    }
+  },
+  "byAnchorCode": {
+    "2": {
+      "maoDianDm": "2",
+      "xiTongId": "04",
+      "recordSet": {
+        "bingRenXx": { "bingRenId": "SIM_PAT_001", "jiuZhenId": "SIM_MZ_001", "brxm": "测试患者甲", "xb": "男", "nianLing": "34" },
+        "zhenDuanList": [{ "zdmc": "原发性高血压", "icdBm": "I10.x00" }],
+        "mzChuFangList": [{ "chuFangId": "SIM_CF_001", "dtoMzYiZhuKlList": [{ "ypmc": "模拟降压片" }] }]
+      }
+    },
+    "15": {
+      "maoDianDm": "15",
+      "xiTongId": "03",
+      "recordSet": {
+        "bingRenXx": { "bingRenId": "SIM_PAT_004", "jiuZhenId": "SIM_MZ_004", "brxm": "测试患者丁" },
+        "jieSuanXx": { "yuJieSuanId": "SIM_YJS_001", "zongJinE": 120.5 }
+      }
+    },
+    "20": {
+      "maoDianDm": "20",
+      "xiTongId": "05",
+      "recordSet": {
+        "bingRenXx": { "bingRenId": "SIM_PAT_003", "jiuZhenId": "SIM_MZ_003", "brxm": "测试患者丙" },
+        "faYaoDan": { "faYaoDh": "SIM_FY_001", "chuFangId": "SIM_CF_003", "yaoFangId": "SIM_YF_01" }
+      }
+    },
+    "42": {
+      "maoDianDm": "42",
+      "xiTongId": "08",
+      "recordSet": {
+        "bingRenXx": { "bingRenId": "SIM_PAT_005", "jiuZhenId": "SIM_MZ_005", "brxm": "测试患者戊" },
+        "jianChaSqd": { "sqdId": "SIM_JC_005", "xiangMuMc": "头颅CT平扫", "buWei": "头颅" }
+      }
+    },
+    "65": {
+      "maoDianDm": "65",
+      "xiTongId": "00",
+      "recordSet": {
+        "user": { "yongHuId": "SIM_DOC_01", "zhiGongXm": "模拟医师", "keShiId": "SIM_KS_01", "yuanQuId": "1" }
+      }
+    },
+    "188": {
+      "maoDianDm": "188",
+      "xiTongId": "10",
+      "bingRenId": "SIM_PAT_006",
+      "bingRenZyId": "SIM_ZY_006",
+      "recordSet": {
+        "bingRenXx": { "bingRenId": "SIM_PAT_006", "bingRenZyId": "SIM_ZY_006", "brxm": "测试患者己" },
+        "bingAnSyInfo": { "zhuZhenDuanIcd": "I10.x00", "zhuZhenDuanMc": "原发性高血压", "zhuYuanTs": 5 }
+      }
+    },
+    "199": {
+      "maoDianDm": "199",
+      "xiTongId": "10",
+      "bingRenId": "SIM_PAT_002",
+      "bingRenZyId": "SIM_ZY_002",
+      "recordSet": {
+        "bingRenXx": { "bingRenId": "SIM_PAT_002", "bingRenZyId": "SIM_ZY_002", "brxm": "测试患者乙", "xb": "女", "nianLing": "56" },
+        "zhenDuanList": [{ "zdmc": "社区获得性肺炎", "icdBm": "J18.900" }]
+      }
+    }
+  }
+}

@@ -33,9 +33,17 @@ function usableInheritedZdotdir(value: string | undefined): string | null {
 
 /** Keep absent ZDOTDIR absent: assigning HOME would change the environment inherited by child processes. */
 export function resolveInheritedZdotdir(env: EnvLike): string | null {
-  return (
-    usableInheritedZdotdir(env.ZDOTDIR) ?? usableInheritedZdotdir(env.ORCA_ORIG_ZDOTDIR) ?? null
-  )
+  const candidates =
+    env.ZDOTDIR !== undefined || env.ORCA_ORIG_ZDOTDIR !== undefined
+      ? [env.ZDOTDIR, env.ORCA_ORIG_ZDOTDIR]
+      : [env.HOME]
+  for (const candidate of candidates) {
+    const usable = usableInheritedZdotdir(candidate)
+    if (usable) {
+      return usable
+    }
+  }
+  return null
 }
 
 export function inheritedZdotdirEnv(inherited: string | null): Record<string, string> {

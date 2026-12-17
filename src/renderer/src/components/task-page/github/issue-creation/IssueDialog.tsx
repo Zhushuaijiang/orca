@@ -27,8 +27,15 @@ import RepoBadgeLabel from '@/components/repo/RepoBadgeLabel'
 import { Input } from '@/components/ui/input'
 import { GitHubMarkdownComposer } from '@/components/github/GitHubMarkdownComposer'
 import { GitHubIssueLabelSelector, GitHubIssueAssigneeSelector } from './IssueSelectors'
+import { IssueDialogYunxiaoOptions } from './IssueDialogYunxiaoOptions'
 import { Button } from '@/components/ui/button'
 import { LoaderCircle } from 'lucide-react'
+import { getNewIssueProviderLabel, type NewIssueProvider } from './use-task-page-github-issue-draft'
+
+function isNewIssueProvider(value: string): value is NewIssueProvider {
+  return value === 'github' || value === 'gitlab' || value === 'yunxiao'
+}
+
 export function TaskPageGitHubIssueDialog({
   model
 }: {
@@ -58,6 +65,13 @@ export function TaskPageGitHubIssueDialog({
     newIssueSourceContext,
     newIssueRepoLabels,
     newIssueRepoAssignees,
+    newIssueProvider,
+    setNewIssueProvider,
+    newIssueWorkspaceRepo,
+    newIssueLinkYunxiao,
+    setNewIssueLinkYunxiao,
+    newIssueArchiveYunxiao,
+    setNewIssueArchiveYunxiao,
     handleCreateNewIssue
   } = model
   const [uploading, setUploading] = useState(false)
@@ -86,8 +100,24 @@ export function TaskPageGitHubIssueDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{t('auto.components.TaskPage.d3d0998b7d', 'New GitHub issue')}</DialogTitle>
+          <DialogTitle>
+            {newIssueProvider === 'yunxiao'
+              ? t('auto.components.TaskPage.7c80f6a313', 'New Yunxiao requirement')
+              : t('auto.components.TaskPage.2fc21cc61c', 'New {{value0}} issue', {
+                  value0: getNewIssueProviderLabel(newIssueProvider)
+                })}
+          </DialogTitle>
           {(() => {
+            if (newIssueProvider === 'yunxiao') {
+              return (
+                <DialogDescription>
+                  {t(
+                    'auto.components.TaskPage.c57bf5f830',
+                    'Submits through official Yunxiao MCP. After creation, Orca can archive it and dispatch it to the Yunxiao requirement skill.'
+                  )}
+                </DialogDescription>
+              )
+            }
             // Use the resolved slug as the source indicator, falling back to displayName.
             const entry = newIssueTargetRepo
               ? githubSourceDisplayState.find((s) =>
@@ -98,6 +128,25 @@ export function TaskPageGitHubIssueDialog({
               ? `${entry.sources.issues.owner}/${entry.sources.issues.repo}`
               : null
             const target = issuesSlug ?? newIssueTargetRepo?.displayName
+            if (
+              newIssueProvider === 'gitlab' &&
+              newIssueWorkspaceRepo &&
+              newIssueTargetRepo &&
+              newIssueWorkspaceRepo.id !== newIssueTargetRepo.id
+            ) {
+              return (
+                <DialogDescription>
+                  {t('auto.components.TaskPage.a4498dc284', 'Filing GitLab issue in')}{' '}
+                  {target ??
+                    t(
+                      'auto.components.TaskPage.filingInThisRepository',
+                      'Filing in this repository'
+                    )}
+                  {t('auto.components.TaskPage.c4e4b59344', ', code changes in')}{' '}
+                  {newIssueWorkspaceRepo.displayName}
+                </DialogDescription>
+              )
+            }
             return (
               <DialogDescription>
                 {target
@@ -112,6 +161,9 @@ export function TaskPageGitHubIssueDialog({
             )
           })()}
           {(() => {
+            if (newIssueProvider !== 'github') {
+              return null
+            }
             // Keep the fork target selector beside DialogDescription; its div cannot nest inside the description’s p.
             if (!newIssueTargetRepo) {
               return null
@@ -150,6 +202,63 @@ export function TaskPageGitHubIssueDialog({
           })()}
         </DialogHeader>
         <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <label className="text-[11px] font-medium text-muted-foreground">
+              {t('auto.components.TaskPage.1d4de0491e', 'Target')}
+            </label>
+            <Select
+              value={newIssueProvider}
+              onValueChange={(value) => {
+                if (!isNewIssueProvider(value)) {
+                  return
+                }
+                setNewIssueProvider(value)
+                setNewIssueLinkYunxiao(value === 'gitlab')
+                if (value !== 'github') {
+                  setNewIssueLabels([])
+                  setNewIssueAssignees([])
+                }
+              }}
+              disabled={newIssueSubmitting}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="github">
+                  {t('auto.components.TaskPage.c7759fab5d', 'GitHub issue')}
+                </SelectItem>
+                <SelectItem value="gitlab">
+                  {t('auto.components.TaskPage.3b86ec0b27', 'GitLab issue')}
+                </SelectItem>
+                <SelectItem value="yunxiao">
+                  {t('auto.components.TaskPage.14cb2e282f', 'Yunxiao requirement')}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {newIssueProvider === 'gitlab' && newIssueWorkspaceRepo ? (
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-medium text-muted-foreground">
+                {t('auto.components.TaskPage.c5769a85fd', 'Code workspace')}
+              </label>
+              <div className="flex min-h-9 items-center justify-between gap-3 rounded-md border border-border/50 bg-muted/30 px-3 py-2 text-sm">
+                <RepoBadgeLabel
+                  name={newIssueWorkspaceRepo.displayName}
+                  color={newIssueWorkspaceRepo.badgeColor}
+                  repo={newIssueWorkspaceRepo}
+                />
+                {newIssueTargetRepo && newIssueWorkspaceRepo.id !== newIssueTargetRepo.id ? (
+                  <span className="truncate text-xs text-muted-foreground">
+                    {t(
+                      'auto.components.TaskPage.7dd5845268',
+                      'Used for code changes after creation'
+                    )}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           {selectedRepos.length > 1 ? (
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-medium text-muted-foreground">
@@ -227,24 +336,34 @@ export function TaskPageGitHubIssueDialog({
               onSubmitShortcut={submit}
             />
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <GitHubIssueLabelSelector
-              labels={newIssueRepoLabels.data}
-              selectedLabels={newIssueLabels}
-              loading={newIssueRepoLabels.loading}
-              error={newIssueRepoLabels.error}
-              disabled={newIssueSubmitting || !newIssueTargetRepo}
-              onChange={setNewIssueLabels}
-            />
-            <GitHubIssueAssigneeSelector
-              assignees={newIssueRepoAssignees.data}
-              selectedAssignees={newIssueAssignees}
-              loading={newIssueRepoAssignees.loading}
-              error={newIssueRepoAssignees.error}
-              disabled={newIssueSubmitting || !newIssueTargetRepo}
-              onChange={setNewIssueAssignees}
-            />
-          </div>
+          {newIssueProvider === 'github' ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <GitHubIssueLabelSelector
+                labels={newIssueRepoLabels.data}
+                selectedLabels={newIssueLabels}
+                loading={newIssueRepoLabels.loading}
+                error={newIssueRepoLabels.error}
+                disabled={newIssueSubmitting || !newIssueTargetRepo}
+                onChange={setNewIssueLabels}
+              />
+              <GitHubIssueAssigneeSelector
+                assignees={newIssueRepoAssignees.data}
+                selectedAssignees={newIssueAssignees}
+                loading={newIssueRepoAssignees.loading}
+                error={newIssueRepoAssignees.error}
+                disabled={newIssueSubmitting || !newIssueTargetRepo}
+                onChange={setNewIssueAssignees}
+              />
+            </div>
+          ) : null}
+          <IssueDialogYunxiaoOptions
+            newIssueProvider={newIssueProvider}
+            newIssueSubmitting={newIssueSubmitting}
+            newIssueLinkYunxiao={newIssueLinkYunxiao}
+            setNewIssueLinkYunxiao={setNewIssueLinkYunxiao}
+            newIssueArchiveYunxiao={newIssueArchiveYunxiao}
+            setNewIssueArchiveYunxiao={setNewIssueArchiveYunxiao}
+          />
           <p className="text-[10px] text-muted-foreground">
             {t('auto.components.TaskPage.shortcutToSubmit', '{{shortcut}} to submit.', {
               shortcut: submitShortcutLabel
@@ -270,6 +389,8 @@ export function TaskPageGitHubIssueDialog({
                 <LoaderCircle className="size-4 animate-spin" />
                 {t('auto.components.TaskPage.8ff6fdc368', 'Creating…')}
               </>
+            ) : newIssueProvider === 'yunxiao' ? (
+              t('auto.components.TaskPage.56851d859e', 'Create requirement')
             ) : (
               t('auto.components.TaskPage.e15ba2d2eb', 'Create issue')
             )}

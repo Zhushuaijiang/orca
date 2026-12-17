@@ -10,6 +10,7 @@ import { getProvider } from '../provider/registry'
 import { resolvePtySpawnStartupTarget } from '../host-env/spawn-startup-target'
 import type { PtyIpcSpawnState } from './spawn-state'
 import { localPtySpawnCwd } from '../host-env/spawn-cwd'
+import { resolveDfHisFolderWorkspaceStartupCwd } from '../host-env/dfhis-workspace-env'
 import { getConnectionExecutionHostId } from '../../../../shared/execution-host/execution-host'
 
 export async function preparePtyIpcSpawnPreflight(ctx: PtyIpcSpawnState): Promise<void> {
@@ -106,7 +107,12 @@ export async function preparePtyIpcSpawnPreflight(ctx: PtyIpcSpawnState): Promis
         }
       : {})
   })
-  ctx.cwd = target.cwd
+  ctx.cwd = await resolveDfHisFolderWorkspaceStartupCwd(
+    ctx.deps.store,
+    args.worktreeId,
+    args.cwd,
+    target.cwd
+  )
   ctx.prevalidatedCwd = target.prevalidatedCwd
   ctx.requestedCwd = target.requestedCwd
   ctx.correctStartupCwd = target.correctStartupCwd

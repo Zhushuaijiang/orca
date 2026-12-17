@@ -8,6 +8,7 @@ import cloudflareLogo from '@/assets/connector-brands/cloudflare.svg'
 import context7Logo from '@/assets/connector-brands/context7.svg'
 import datadogLogo from '@/assets/connector-brands/datadog.svg'
 import datadogDarkLogo from '@/assets/connector-brands/datadog-dark.svg'
+import dingtalkLogo from '@/assets/connector-brands/dingtalk.svg'
 import gitlabLogo from '@/assets/connector-brands/gitlab.svg'
 import googleLogo from '@/assets/connector-brands/google.svg'
 import granolaLogo from '@/assets/connector-brands/granola.svg'
@@ -27,6 +28,7 @@ import supabaseLogo from '@/assets/connector-brands/supabase.svg'
 import todoistLogo from '@/assets/connector-brands/todoist.svg'
 import vercelLogo from '@/assets/connector-brands/vercel.svg'
 import zapierLogo from '@/assets/connector-brands/zapier.svg'
+import { DingTalkIcon } from '../../icons/DingTalkIcon'
 import { GitHubIcon } from '../../icons/GitHubIcon'
 import { GoogleIcon } from '../../icons/GoogleIcon'
 import { SlackIcon } from '../../icons/SlackIcon'
@@ -49,6 +51,7 @@ type BotAppBrand = {
 /** By connector id or BOT_MCP_APPS id; a new MCP app adds its logo here, and its tile to LOGO_TILES.brand. */
 const BRANDS: Readonly<Record<string, BotAppBrand>> = {
   slack: { logo: slackLogo, Icon: SlackIcon },
+  dingtalk: { logo: dingtalkLogo, Icon: DingTalkIcon },
   google: { logo: googleLogo, Icon: GoogleIcon },
   linear: { Icon: LinearIcon },
   github: { Icon: GitHubIcon },

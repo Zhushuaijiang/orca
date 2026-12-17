@@ -45,6 +45,7 @@ import { CopyOrcaIdMenuItem } from '../../native-chat/pane/actions/NativeChatCop
 
 type TerminalContextMenuProps = {
   open: boolean
+  reviewTarget?: { worktreeId: string; paneKey: string } | null
   onOpenChange: (open: boolean) => void
   menuPoint: { x: number; y: number }
   menuOpenedAtRef: React.RefObject<number>

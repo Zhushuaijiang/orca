@@ -8,7 +8,7 @@ import { classifyGlabError } from '../requests/glab-error-classification'
 import { extractExecError } from '../../git/command-runner/process-capture/exec-error'
 
 /** Count unified hunks only; header-less agent diffs need the separate shared/native-chat-diff parser. */
-function countDiffLines(diff: string): { additions: number; deletions: number } {
+export function countDiffLines(diff: string): { additions: number; deletions: number } {
   let additions = 0
   let deletions = 0
   // Inside a hunk ---/+++ are content prefixes, not file headers.

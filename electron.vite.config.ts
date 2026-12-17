@@ -272,7 +272,11 @@ export const electronViteConfig: UserConfig = {
           'node_modules/@xterm/addon-ligatures/lib/addon-ligatures.js'
         ),
         '@renderer': resolve('src/renderer/src'),
-        '@': resolve('src/renderer/src')
+        '@': resolve('src/renderer/src'),
+        diagnostics_channel: resolve('src/renderer/src/browser-polyfills/diagnostics-channel.ts'),
+        'node:diagnostics_channel': resolve(
+          'src/renderer/src/browser-polyfills/diagnostics-channel.ts'
+        )
       }
     },
     plugins: [

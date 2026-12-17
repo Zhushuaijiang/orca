@@ -1,3 +1,4 @@
+import { applyYunxiaoRequirementPromptGate } from '../../../../../../shared/yunxiao-requirement-prompt-gate'
 import { agentDeliversDraftViaNativePrefill } from '@/lib/agent-session/messaging/paste/agent-native-draft-prefill'
 import { pasteDraftWhenAgentReady } from '@/lib/agent-session/messaging/paste/agent-paste-draft'
 import { canMirrorLaunchDraftToNativeChat } from '../../../../../../shared/native-chat/input/composer/native-chat-launch-draft-mirrorability'
@@ -37,8 +38,8 @@ export function deliverLaunchPromptToAgentTab(args: {
   /** The launch pane's PTY once its agent started; the chat copy is seeded only then. */
   launchPty?: Promise<string | null>
 }): Promise<boolean> {
-  const { tabId, agent, content, submit, forcePaste, timeoutMs, onTimeout, onUnconfirmedDelivery } =
-    args
+  const { tabId, agent, submit, forcePaste, timeoutMs, onTimeout, onUnconfirmedDelivery } = args
+  const content = applyYunxiaoRequirementPromptGate(args.content)
   const shouldSeed =
     submit === true && content.trim().length > 0 && isNativeChatSupportedAgent(agent)
   let seeded = false

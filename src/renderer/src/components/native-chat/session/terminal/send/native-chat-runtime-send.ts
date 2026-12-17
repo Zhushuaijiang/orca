@@ -1,3 +1,4 @@
+import { applyYunxiaoRequirementPromptGate } from '../../../../../../../shared/yunxiao-requirement-prompt-gate'
 import {
   type NativeChatPtySubmissionOutcome,
   cancelNativeChatPtySends,
@@ -47,15 +48,16 @@ export function sendNativeChatMessage(
   text: string,
   options?: NativeChatSendOptions
 ): NativeChatSendHandle {
+  const gatedText = applyYunxiaoRequirementPromptGate(text)
   if (options?.onWriteRejected || options?.onDeliverySettled) {
     return sendNativeChatObservedWrites(
       ptyId,
       [
-        { data: buildNativeChatPasteBytes(text), delayBeforeMs: 0 },
+        { data: buildNativeChatPasteBytes(gatedText), delayBeforeMs: 0 },
         {
           data: NATIVE_CHAT_SUBMIT,
           delayBeforeMs: NATIVE_CHAT_SUBMIT_DELAY_MS,
-          afterPasteOf: text
+          afterPasteOf: gatedText
         }
       ],
       options
@@ -78,13 +80,13 @@ export function sendNativeChatMessage(
           }
           markWriteStarted()
           const lineWasEmpty = readNativeChatInputLine(options?.readInputLine) === ''
-          sendRuntimePtyInput(ptyId, buildNativeChatPasteBytes(text), 'driving')
+          sendRuntimePtyInput(ptyId, buildNativeChatPasteBytes(gatedText), 'driving')
           // Measure the Enter delay from the actual body write so renderer stalls cannot collapse the gap.
           delay(NATIVE_CHAT_SUBMIT_DELAY_MS, () =>
             afterNativeChatPasteLands({
               readInputLine: options?.readInputLine,
               lineWasEmpty,
-              text,
+              text: gatedText,
               delay,
               submit: () => {
                 sendRuntimePtyInput(ptyId, NATIVE_CHAT_SUBMIT, 'driving')

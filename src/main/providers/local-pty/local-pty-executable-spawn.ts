@@ -1,3 +1,5 @@
+import { windowsPtyShellArgs } from '../windows-cmd-startup-command'
+import { buildWindowsShellStartupEnvironment } from '../windows-powershell-startup-command'
 import { basename, isAbsolute, join } from 'node:path'
 import { existsSync, accessSync, statSync, chmodSync, constants as fsConstants } from 'node:fs'
 import type * as pty from 'node-pty'
@@ -102,6 +104,7 @@ export type WindowsShellSpawnAttempt = {
   effectiveCwd: string
   validationCwd: string
   startupCommandDeliveredInShellArgs: boolean
+  startupCommandEnv?: string
 }
 
 export type ShellSpawnParams = {
@@ -137,7 +140,7 @@ export type ShellSpawnResult = {
 function spawnWithConpty(
   ptySpawn: ShellSpawnParams['ptySpawn'],
   file: string,
-  args: string[],
+  args: string | string[],
   options: pty.IPtyForkOptions
 ): pty.IPty {
   return spawnWithSystemConptyFallback(
@@ -160,13 +163,18 @@ function spawnWindowsFallbackChain(
   // Skip the first entry: it is the primary that already failed above.
   for (const attempt of attempts.slice(1)) {
     try {
-      const proc = spawnWithConpty(ptySpawn, attempt.shellPath, attempt.shellArgs, {
-        name: termName,
-        cols,
-        rows,
-        cwd: attempt.effectiveCwd,
-        env
-      })
+      const proc = spawnWithConpty(
+        ptySpawn,
+        attempt.shellPath,
+        windowsPtyShellArgs(attempt.shellPath, attempt.shellArgs),
+        {
+          name: termName,
+          cols,
+          rows,
+          cwd: attempt.effectiveCwd,
+          env: buildWindowsShellStartupEnvironment(env, attempt.startupCommandEnv)
+        }
+      )
       console.warn(
         `[pty] Primary shell "${params.shellPath}" failed (${primaryError}), fell back to "${attempt.shellPath}"`
       )
@@ -185,7 +193,7 @@ function spawnWindowsFallbackChain(
 export type PtyExecutableSpawnParams = Pick<
   ShellSpawnParams,
   'termName' | 'cols' | 'rows' | 'cwd' | 'env' | 'ptySpawn'
-> & { file: string; args: string[] }
+> & { file: string; args: string | string[] }
 
 /** One executable with an argv array, no shell and no fallback; throws when it can't start. */
 export function spawnPtyExecutable(params: PtyExecutableSpawnParams): pty.IPty {
@@ -224,12 +232,18 @@ export function spawnShellWithFallback(params: ShellSpawnParams): ShellSpawnResu
       return {
         process: spawnPtyExecutable({
           file: wrapped.file,
-          args: wrapped.args,
+          args: windowsPtyShellArgs(wrapped.file, wrapped.args),
           termName,
           cols,
           rows,
           cwd,
-          env,
+          env:
+            process.platform === 'win32'
+              ? buildWindowsShellStartupEnvironment(
+                  env,
+                  params.windowsFallbackAttempts?.[0]?.startupCommandEnv
+                )
+              : env,
           ptySpawn
         }),
         shellPath,

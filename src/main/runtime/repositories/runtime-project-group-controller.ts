@@ -1,3 +1,6 @@
+import { readDfHisEnvironmentConfig } from '../../dfhis-environment/config'
+import { getYunxiaoRequirementDirectory } from '../../dfhis-environment/terminal-env'
+import { mkdir } from 'node:fs/promises'
 import type {
   RuntimeProjectGroupDependencies,
   FolderWorkspaceUpdates
@@ -178,12 +181,30 @@ export class RuntimeProjectGroupController {
     const createFolder = store.createFolderWorkspace.bind(store)
     const projectGroups = store.getProjectGroups?.() ?? []
     const group = projectGroups.find((entry) => entry.id === input.projectGroupId)
-    const folderPath =
+    const explicitFolderPath =
       typeof input.folderPath === 'string' && input.folderPath.trim().length > 0
-        ? input.folderPath
-        : group?.parentPath
+        ? input.folderPath.trim()
+        : null
+    const connectionId = input.connectionId ?? group?.connectionId ?? null
+    let folderPath = explicitFolderPath ?? group?.parentPath
     if (!group || !folderPath) {
       throw new FolderWorkspaceCreateRefusedError('folder_workspace_project_group_not_found')
+    }
+    if (!explicitFolderPath && input.linkedTask?.provider === 'yunxiao') {
+      // Why: a linked Yunxiao requirement defaults its workspace into the requirement
+      // archive tree so agents operate inside the archived evidence layout.
+      const config = await readDfHisEnvironmentConfig()
+      const archiveRoot = config.archiveWorkspacePath || group.parentPath
+      const requirementDirectory = getYunxiaoRequirementDirectory(
+        archiveRoot,
+        input.linkedTask.yunxiaoIdentifier
+      )
+      if (requirementDirectory) {
+        folderPath = requirementDirectory
+        if (!connectionId) {
+          await mkdir(folderPath, { recursive: true })
+        }
+      }
     }
     if (folderPath === input.folderPath) {
       // An explicit folder on a WSL host must not be a Windows drive; refused before any store write.
@@ -192,7 +213,7 @@ export class RuntimeProjectGroupController {
     const status = await getFolderWorkspacePathStatusForPath({
       folderPath,
       projectGroupId: group.id,
-      connectionId: input.connectionId ?? group.connectionId ?? null,
+      connectionId,
       projectGroups,
       repos: store.getRepos()
     })
@@ -203,11 +224,13 @@ export class RuntimeProjectGroupController {
     const { terminalImageViewerSupported: _viewer, ...createInput } = input
     const { createFolderWorkspaceWithPluginHooks } =
       await import('../../plugins/hooks/workspace-create-plugin-hook')
-    const workspace = await createFolderWorkspaceWithPluginHooks(createInput, (request) =>
-      createFolder({
-        ...request,
-        creatorProvenance: request.creatorProvenance ?? { kind: 'host' }
-      })
+    const workspace = await createFolderWorkspaceWithPluginHooks(
+      { ...createInput, folderPath, connectionId },
+      (request) =>
+        createFolder({
+          ...request,
+          creatorProvenance: request.creatorProvenance ?? { kind: 'host' }
+        })
     )
     input.onWorkspaceCreated?.(`folder:${workspace.id}`)
     this.deps.notifyReposChanged()

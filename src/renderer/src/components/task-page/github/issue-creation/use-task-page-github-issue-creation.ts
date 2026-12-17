@@ -1,3 +1,4 @@
+import { useTaskPageGitLabIssueCreation } from '@/components/use-task-page-gitlab-issue-creation'
 import type { TaskPageWorkspaceActionsModel } from '../../use-task-page-workspace-actions'
 import { useCallback } from 'react'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
@@ -7,30 +8,7 @@ import { translate } from '@/i18n/i18n'
 import type { GitHubWorkItem } from '../../../../../../shared/github/work-items/work-item-types'
 import { codeHostErrorText } from '@/lib/source-control/remote/code-host-error-copy'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
-type TaskPageGitHubIssueCreationInput = Pick<
-  TaskPageWorkspaceActionsModel,
-  | 'setTaskRefreshNonce'
-  | 'setDialogWorkItem'
-  | 'openGitHubDetailPage'
-  | 'setNewIssueOpen'
-  | 'newIssueTitle'
-  | 'setNewIssueTitle'
-  | 'newIssueBody'
-  | 'setNewIssueBody'
-  | 'newIssueLabels'
-  | 'setNewIssueLabels'
-  | 'newIssueAssignees'
-  | 'setNewIssueAssignees'
-  | 'newIssueSubmitting'
-  | 'setNewIssueSubmitting'
-  | 'setNewIssueDraft'
-  | 'clearNewIssueDraft'
-  | 'newIssueTargetRepo'
-  | 'newIssueSourceContext'
-  | 'newIssueRuntimeTarget'
->
-
-export function useTaskPageGitHubIssueCreation<Model extends TaskPageGitHubIssueCreationInput>(
+export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceActionsModel>(
   model: Model
 ) {
   const {
@@ -46,6 +24,8 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageGitHubIssue
     setNewIssueLabels,
     newIssueAssignees,
     setNewIssueAssignees,
+    newIssueProvider,
+    newIssueArchiveYunxiao,
     newIssueSubmitting,
     setNewIssueSubmitting,
     setNewIssueDraft,
@@ -54,8 +34,9 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageGitHubIssue
     newIssueSourceContext,
     newIssueRuntimeTarget
   } = model
+  const handleCreateGitLabIssue = useTaskPageGitLabIssueCreation(model)
   const handleCreateNewIssue = useCallback(async (): Promise<void> => {
-    if (!newIssueTargetRepo) {
+    if (!newIssueTargetRepo && newIssueProvider !== 'yunxiao') {
       return
     }
     const title = newIssueTitle.trim()
@@ -64,6 +45,60 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageGitHubIssue
     }
     setNewIssueSubmitting(true)
     try {
+      if (newIssueProvider === 'yunxiao') {
+        const result = await window.api.yunxiao.createRequirement({
+          title,
+          description: newIssueBody,
+          archiveAfterCreate: newIssueArchiveYunxiao
+        })
+        if (!result.ok) {
+          toast.error(
+            result.error ||
+              translate(
+                'auto.components.TaskPage.ae3894e891',
+                'Failed to create Yunxiao requirement.'
+              )
+          )
+          return
+        }
+        const identifier =
+          result.workItemId ??
+          translate('auto.components.TaskPage.14cb2e282f', 'Yunxiao requirement')
+        const requirementUrl = result.url
+        toast.success(
+          translate('auto.components.TaskPage.633c9bd347', 'Created {{value0}}', {
+            value0: identifier
+          }),
+          {
+            description: result.archiveMessage
+              ? translate(
+                  'auto.components.TaskPage.f1a03a62c3',
+                  'Archived and dispatched to the Yunxiao requirement skill.'
+                )
+              : undefined,
+            action: requirementUrl
+              ? {
+                  label: translate('auto.components.TaskPage.9c57663908', 'View'),
+                  onClick: () => openAppHttpLink(requirementUrl)
+                }
+              : undefined
+          }
+        )
+        setNewIssueOpen(false)
+        setNewIssueTitle('')
+        setNewIssueBody('')
+        setNewIssueLabels([])
+        setNewIssueAssignees([])
+        clearNewIssueDraft()
+        return
+      }
+      if (newIssueProvider === 'gitlab') {
+        await handleCreateGitLabIssue(title)
+        return
+      }
+      if (!newIssueTargetRepo) {
+        return
+      }
       const sourceReady = await useAppStore
         .getState()
         .githubSourceCollections.awaitSave(newIssueTargetRepo)
@@ -197,11 +232,10 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageGitHubIssue
             state.taskPageData.openGitHubWorkItem === stub &&
             state.githubTaskDrawerWorkItem === stub
           ) {
-            // Why: cast through unknown — spreading the discriminated union loses the discriminant, so { ...full, repoId } won't typecheck.
-            const withRepoId = {
+            const withRepoId: GitHubWorkItem = {
               ...full,
               repoId: stubRepoId
-            } as unknown as GitHubWorkItem
+            }
             setDialogWorkItem(withRepoId)
           }
         })
@@ -228,13 +262,12 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageGitHubIssue
     setNewIssueOpen,
     setNewIssueBody,
     setNewIssueLabels,
-    setNewIssueAssignees
+    setNewIssueAssignees,
+    newIssueProvider,
+    newIssueArchiveYunxiao,
+    handleCreateGitLabIssue
   ])
-  const nextModel = model as typeof model & {
-    handleCreateNewIssue: typeof handleCreateNewIssue
-  }
-  nextModel.handleCreateNewIssue = handleCreateNewIssue
-  return nextModel
+  return Object.assign(model, { handleCreateNewIssue })
 }
 export type TaskPageGitHubIssueCreationModel = ReturnType<
   typeof useTaskPageGitHubIssueCreation<TaskPageWorkspaceActionsModel>

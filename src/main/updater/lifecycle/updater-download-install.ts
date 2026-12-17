@@ -1,3 +1,4 @@
+import { downloadDfhisUpdate, installDfhisUpdate } from '../../dfhis-updater'
 import { app } from 'electron'
 import {
   beginMacUpdateDownload,
@@ -25,6 +26,10 @@ export abstract class UpdaterDownloadInstall extends UpdaterRequiredRestart {
     trigger: UpdateInstallTrigger,
     isCurrentTeamRestart?: () => boolean
   ): void {
+    if (this.activeUpdateSource === 'dfhis') {
+      void installDfhisUpdate()
+      return
+    }
     if (
       this.localBuildSelectionInProgress ||
       this.pinnedBuildSelectionInProgress ||
@@ -181,6 +186,10 @@ export abstract class UpdaterDownloadInstall extends UpdaterRequiredRestart {
   }
 
   protected downloadUpdate(automatic = false): void {
+    if (this.activeUpdateSource === 'dfhis') {
+      void downloadDfhisUpdate()
+      return
+    }
     if (
       this.localBuildSelectionInProgress ||
       this.pinnedBuildSelectionInProgress ||

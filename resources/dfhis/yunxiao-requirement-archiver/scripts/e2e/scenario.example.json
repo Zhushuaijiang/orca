@@ -1,0 +1,111 @@
+{
+  "name": "DFHIS-32040 检验医嘱编辑验收（完整示例）",
+  "shotPrefix": "DFHIS-32040",
+  "baseUrl": "http://localhost:9003",
+  "buiDebuggerUrl": "//localhost:8037",
+  "account": "DBA",
+  "systemName": "病区医生站",
+  "deptName": "测试住院科室",
+  "patientCard": "04床",
+  "expectUrlPart": "yiZhuKaiLi",
+  "workFrameMarker": "F1开嘱",
+  "blockRules": [
+    {
+      "urlPart": "DongTaiCx/getShuJuList",
+      "bodyAll": [
+        "基础公用_频次",
+        "住院使用按频次ID"
+      ],
+      "emptyDataWithKey": "PINCIID"
+    }
+  ],
+  "actions": [
+    {
+      "name": "初始等待",
+      "waitMs": 10000
+    },
+    {
+      "name": "关开单科室弹窗",
+      "waitModal": "选择开单科室",
+      "modalButton": "确定"
+    },
+    {
+      "name": "F2开检查",
+      "pressKey": "F2"
+    },
+    {
+      "name": "F2后再关开单科室",
+      "waitModal": "选择开单科室",
+      "modalButton": "确定"
+    },
+    {
+      "name": "等检查分类弹窗",
+      "waitText": "检查分类"
+    },
+    {
+      "name": "选检验项目",
+      "clickText": "(B)脑脊液总蛋白测定"
+    },
+    {
+      "name": "等待加入清单",
+      "waitMs": 3000
+    },
+    {
+      "name": "确定生成医嘱",
+      "clickButton": "确定",
+      "which": "last"
+    },
+    {
+      "name": "等新建行出现",
+      "waitGridRow": "脑脊液总蛋白测定",
+      "timeoutMs": 60000
+    },
+    {
+      "name": "右键该行",
+      "rightClickRow": "脑脊液总蛋白测定"
+    },
+    {
+      "name": "等待右键菜单",
+      "waitMs": 2500
+    },
+    {
+      "name": "点编辑",
+      "clickText": "编辑",
+      "exact": true
+    },
+    {
+      "name": "抓数量误提示",
+      "captureToast": "请输入有效数量"
+    },
+    {
+      "name": "等弹窗渲染",
+      "waitMs": 7000
+    },
+    {
+      "name": "编辑弹窗截图",
+      "screenshot": "editdialog"
+    },
+    {
+      "name": "读执行频次",
+      "readFieldByLabel": "执行频次",
+      "as": "pinCiValue"
+    },
+    {
+      "name": "点继续保存",
+      "clickButton": "继续"
+    },
+    {
+      "name": "等保存完成",
+      "waitMs": 5000
+    },
+    {
+      "name": "读保存后行内容",
+      "readRow": "脑脊液总蛋白测定",
+      "as": "rowAfterSave"
+    },
+    {
+      "name": "保存后截图",
+      "screenshot": "after-save"
+    }
+  ]
+}

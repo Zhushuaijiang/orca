@@ -77,6 +77,9 @@ export type SleepingAgentSessionRecord = {
   launchConfig?: SleepingAgentLaunchConfig
   /** Worktree-sleep/legacy records open fresh tabs on activation. quit/live records belong to restored panes; only their cold-restore path consumes them to avoid duplicating warm sessions (#5232). */
   origin?: 'worktree-sleep' | 'quit' | 'live'
+  /** Prevents provider-session relaunch while main reconciles a durable
+   *  orchestration assignment against authoritative PTY inventory. */
+  automaticResumeBlockedBy?: 'legacy-orchestration-worker'
   /** Explicit-sleep finished panes resume only when their own tab opens; mobile wake must not mount/respawn every slept tab (#11598). */
   restoreOnTabOpenOnly?: boolean
   /** The handle main named this pane by when Agent Sleep stopped it; the pane answers to it again after a restart. */

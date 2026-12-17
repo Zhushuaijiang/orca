@@ -3,7 +3,8 @@ import type {
   AiVaultAgent,
   AiVaultScanIssue,
   AiVaultSession,
-  AiVaultSessionPreviewMessage
+  AiVaultSessionPreviewMessage,
+  AiVaultTokenUsage
 } from '../../shared/ai-vault/contracts/ai-vault-types'
 import type { ExecutionHostId } from '../../shared/execution-host/execution-host'
 import type {
@@ -176,12 +177,18 @@ export type SessionAccumulator = {
   modifiedAt: string
   messageCount: number
   totalTokens: number
+  tokenUsage: AiVaultTokenUsage
+  tokenUsageByModel: Record<string, AiVaultTokenUsage>
   previewMessages: AiVaultSessionPreviewMessage[]
   // The earliest retained preview is no longer the opening turn.
   previewMessagesTruncated: boolean
   antigravityOpeningPrompt?: AiVaultSession['antigravityOpeningPrompt'] | null
   // Tokens of the last Copilot shutdown that wrote accountingSnapshot; the next such one repeats them.
   copilotCumulativeShutdownTokens?: number
+  copilotCumulativeShutdownUsage?: {
+    tokenUsage: AiVaultTokenUsage
+    tokenUsageByModel: Record<string, AiVaultTokenUsage>
+  }
   firstUserPrompt: string | null
   lastUserPrompt: string | null
   // Recoverable signal for a zero-turn transcript (see AiVaultSession).

@@ -1,5 +1,6 @@
 // Loaded on first host install: the host, router and every provider adapter stay out of startup.
 
+import { prepareAutomaticRoutingMessage } from '../../../../shared/automatic-routing-instructions'
 import { writeStructuredAgentSessionOrcaNote } from '../../../native-chat/agent-session-wire/structured-agent-session-orca-note'
 import { readTurnEndedItems } from '../../../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import { bindAtRestCommandContexts } from '../../../native-chat/agent-session-wire/options/at-rest-command-context'
@@ -74,6 +75,13 @@ export async function installOnJournal(
   })
   const nameProvider = (record: AgentSessionRecord): void => void providerNaming.push(record)
   host = new StructuredAgentSessionHost({
+    prepareUserMessage: (record, body) =>
+      prepareAutomaticRoutingMessage(
+        body,
+        deps.resolveAutomaticRoutingSettings?.(),
+        record.provider,
+        deps.hasOpenDispatch?.(record)
+      ),
     store,
     adapter,
     nameProviderConversation: (record) => void providerNaming.push(record, true),

@@ -1,3 +1,4 @@
+import { POWERSHELL_STARTUP_COMMAND_ENV } from '../../providers/windows-powershell-startup-command'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { ptySpawn } = vi.hoisted(() => ({ ptySpawn: vi.fn() }))
@@ -67,4 +68,60 @@ describe('spawnNativeDaemonPty on Windows', () => {
     expect(spawned.process).toBe(proc)
     expect(ptySpawn.mock.calls.map((call) => call[2].useConptyDll)).toEqual([true, false])
   })
+
+  it.each([0, 1, 2])(
+    'passes the long command only to the owning shell (winner %s)',
+    async (winner) => {
+      const command = `claude '${'定时任务'.repeat(2000)}'`
+      const env = { orca_powershell_startup_command: 'stale', PATH: 'C:\\bin' }
+      const attempts = [
+        {
+          shellPath: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+          shellArgs: [],
+          effectiveCwd: 'C:\\Users\\user',
+          validationCwd: 'C:\\Users\\user',
+          startupCommandDeliveredInShellArgs: true,
+          startupCommandEnv: command
+        },
+        {
+          shellPath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+          shellArgs: [],
+          effectiveCwd: 'C:\\Users\\user',
+          validationCwd: 'C:\\Users\\user',
+          startupCommandDeliveredInShellArgs: true,
+          startupCommandEnv: command
+        },
+        {
+          shellPath: 'C:\\Windows\\System32\\cmd.exe',
+          shellArgs: [],
+          effectiveCwd: 'C:\\Users\\user',
+          validationCwd: 'C:\\Users\\user',
+          startupCommandDeliveredInShellArgs: false
+        }
+      ]
+      ptySpawn.mockImplementation((file: string) => {
+        if (file !== attempts[winner].shellPath) {
+          throw new Error('EACCES')
+        }
+        return { pid: 9876 }
+      })
+      const { spawnNativeDaemonPty } = await import('./native-pty-spawn')
+      await spawnNativeDaemonPty({
+        shellPath: attempts[0].shellPath,
+        shellArgs: [],
+        spawnCwd: 'C:\\Users\\user',
+        env,
+        cols: 80,
+        rows: 24,
+        windowsFallbackAttempts: attempts
+      })
+      for (const [index, call] of ptySpawn.mock.calls.entries()) {
+        expect(call[2].env).toEqual({
+          PATH: 'C:\\bin',
+          ...(index < 2 ? { [POWERSHELL_STARTUP_COMMAND_ENV]: command } : {})
+        })
+      }
+      expect(env.orca_powershell_startup_command).toBe('stale')
+    }
+  )
 })

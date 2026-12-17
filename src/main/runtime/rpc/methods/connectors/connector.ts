@@ -60,12 +60,33 @@ export const CONNECTOR_METHODS = [
       if (botRefusal) {
         throw new Error(botRefusal)
       }
+      if (target.turnId === null) {
+        throw new Error('no_current_turn')
+      }
+      if (target.key.source === 'dingtalk') {
+        const dingtalk = context.runtime.getDingTalk()
+        if (!dingtalk || !target.bot) {
+          throw new Error('connector_not_connected')
+        }
+        const refused = connectorPostAttempts.attempted(paneKey, replyId, target.key.externalId)
+        try {
+          const posted = await dingtalk.reply({
+            botId: target.bot.botId,
+            externalId: target.key.externalId,
+            turnId: target.turnId,
+            replyId,
+            text,
+            ...(context.signal ? { signal: context.signal } : {})
+          })
+          return { ...posted, place: target.place }
+        } catch (error) {
+          refused()
+          throw error instanceof Error ? error : new Error('connector_unavailable')
+        }
+      }
       const conversation = cloudConversation(target.key)
       if (!conversation) {
         throw new Error('not_a_cloud_conversation')
-      }
-      if (target.turnId === null) {
-        throw new Error('no_current_turn')
       }
       const turnFor =
         'sessionId' in params

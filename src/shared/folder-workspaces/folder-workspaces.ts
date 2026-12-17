@@ -1,3 +1,4 @@
+import { RequirementReviewsSchema } from '../requirement-review'
 import type { FolderWorkspace } from './folder-workspace-types'
 import type { ProjectGroup } from '../project/groups/project-group-types'
 import { isTuiAgent } from '../agent-launch/catalog/tui-agent-config'
@@ -56,6 +57,7 @@ export function normalizeFolderWorkspaces(
     const linkedTask = normalizeWorkspaceLinkedItem(raw.linkedTask)
     const linkedTaskSourceContext = normalizeStoredTaskSourceContext(raw.linkedTaskSourceContext)
     const creatorProvenance = normalizeWorkspaceCreatorProvenance(raw.creatorProvenance)
+    const requirementReviews = RequirementReviewsSchema.safeParse(raw.requirementReviews)
     const orcadRetained = normalizeOrcadRetainedMarker(raw.orcadRetained)
     seen.add(raw.id)
     // Do not persist fetch-time executionHostId: it may name an unowned runtime authority and lacks a generation fence.
@@ -131,6 +133,7 @@ export function normalizeFolderWorkspaces(
       ...(Array.isArray(raw.externalConversations)
         ? { externalConversations: raw.externalConversations }
         : {}),
+      ...(requirementReviews.success ? { requirementReviews: requirementReviews.data } : {}),
       ...(orcadRetained ? { orcadRetained } : {})
     })
   }

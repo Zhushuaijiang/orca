@@ -162,7 +162,10 @@ export async function writePrimeAgentScannerFixture(sessionsDir: string): Promis
     {
       type: 'message',
       timestamp: '2026-05-01T10:08:41.000Z',
-      message: { role: 'user', content: [{ type: 'text', text: 'Prime Agent title' }] }
+      message: {
+        role: 'user',
+        content: [{ type: 'text', text: 'Prime Agent title' }]
+      }
     }
   ])
   return sessionFile

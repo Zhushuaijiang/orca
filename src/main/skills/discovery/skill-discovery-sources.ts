@@ -11,10 +11,12 @@ import {
   getRepoExecutionHostId,
   LOCAL_EXECUTION_HOST_ID
 } from '../../../shared/execution-host/execution-host'
+import { UNIVERSAL_AGENT_SKILL_HOME_DIRECTORY } from '../../shared/agent-skill-home-directories'
 import {
   SKILL_INSTALL_PROVIDERS,
   type SkillInstallProviderId
 } from '../../../shared/skills/installation/skill-install-providers'
+import { extraAgentHomeSkillSources } from './agent-home-skill-sources'
 import type { SkillProviderRootOverrides } from '../providers/skill-provider-destinations'
 import { isSkillFolderOwnerOthersRead } from '../../../shared/native-chat/input/commands/native-chat-agent-profiles'
 import { stablePathId } from './skill-discovery-classification'
@@ -149,7 +151,7 @@ export function buildSkillDiscoverySources(
     source(
       'home-agents',
       'Agent skills home',
-      pathApi.join(home, '.agents', 'skills'),
+      pathApi.join(home, ...UNIVERSAL_AGENT_SKILL_HOME_DIRECTORY),
       'home',
       ['agent-skills'],
       null
@@ -175,83 +177,7 @@ export function buildSkillDiscoverySources(
       ['agent-skills'],
       'opencode'
     ),
-    source(
-      'home-pi',
-      'Pi home',
-      pathApi.join(home, '.pi', 'agent', 'skills'),
-      'home',
-      ['agent-skills'],
-      'pi'
-    ),
-    source(
-      'home-omp',
-      'OMP home',
-      pathApi.join(home, '.omp', 'agent', 'skills'),
-      'home',
-      ['agent-skills'],
-      'omp'
-    ),
-    source(
-      'home-qoder',
-      'Qoder home',
-      pathApi.join(home, '.qoder', 'skills'),
-      'home',
-      ['agent-skills'],
-      'qoder'
-    ),
-    source('home-hermes', 'Hermes home', hermesSkillsRoot, 'home', ['agent-skills'], 'hermes'),
-    source(
-      'home-prime-agent',
-      'Prime Agent home',
-      pathApi.join(home, '.prime', 'agent', 'skills'),
-      'home',
-      ['agent-skills'],
-      'prime-agent'
-    ),
-    // Why: Muse installs to `.agents/skills` but also reads XDG config home.
-    source(
-      'home-muse',
-      'Muse home',
-      pathApi.join(home, '.config', 'muse', 'skills'),
-      'home',
-      ['agent-skills'],
-      'muse'
-    ),
-    source(
-      'home-copilot',
-      'Copilot home',
-      pathApi.join(home, '.copilot', 'skills'),
-      'home',
-      ['agent-skills'],
-      'copilot'
-    ),
-    // Cursor writes its own built-in skills here; they cannot be deleted like a user's.
-    source(
-      'home-cursor-builtin',
-      'Cursor',
-      pathApi.join(home, '.cursor', 'skills-cursor'),
-      'bundled',
-      ['agent-skills'],
-      'cursor'
-    ),
-    // Why: agy reads `~/.gemini/skills` too (chat homes link it), so skills there stay manageable.
-    source(
-      'home-gemini',
-      'Antigravity home',
-      pathApi.join(home, '.gemini', 'skills'),
-      'home',
-      ['agent-skills'],
-      'antigravity'
-    ),
-    // Why: Antigravity also reads its CLI's skill folder beside the `config/skills` install root.
-    source(
-      'home-antigravity-cli',
-      'Antigravity CLI home',
-      pathApi.join(home, '.gemini', 'antigravity-cli', 'skills'),
-      'home',
-      ['agent-skills'],
-      'antigravity'
-    )
+    ...extraAgentHomeSkillSources(home, pathApi, hermesSkillsRoot)
   ]
 
   const projectPaths = new Set<string>()

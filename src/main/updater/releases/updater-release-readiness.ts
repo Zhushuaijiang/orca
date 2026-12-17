@@ -1,14 +1,20 @@
+import {
+  DEFAULT_RELEASE_FEED,
+  type GithubReleaseFeedConfig
+} from '../../updater-release-feed-config'
 import { net } from 'electron'
 import { parse } from 'yaml'
 import { WINDOWS_ARM64_UPDATE_CHANNEL } from '../../../shared/updater/release-channel'
 import { readManifestDaemonProtocolVersion } from '../../../shared/updater/daemon-protocol-downgrade'
 import { isWindowsArm64 } from '../../windows-arm64'
 
-const RELEASES_DOWNLOAD_BASE = 'https://github.com/stablyai/orca/releases/download'
 export const FETCH_TIMEOUT_MS = 5000
 
-export function getReleaseDownloadUrl(tag: string): string {
-  return `${RELEASES_DOWNLOAD_BASE}/${encodeURIComponent(tag)}`
+export function getReleaseDownloadUrl(
+  tag: string,
+  releaseFeed: GithubReleaseFeedConfig = DEFAULT_RELEASE_FEED
+): string {
+  return `${releaseFeed.downloadBaseUrl}/${encodeURIComponent(tag)}`
 }
 
 function getPlatformManifestName(): string {
@@ -25,12 +31,16 @@ function getPlatformManifestName(): string {
   return 'latest.yml'
 }
 
-function getReleaseManifestUrl(tag: string): string {
-  return `${getReleaseDownloadUrl(tag)}/${getPlatformManifestName()}`
+function getReleaseManifestUrl(tag: string, releaseFeed: GithubReleaseFeedConfig): string {
+  return `${getReleaseDownloadUrl(tag, releaseFeed)}/${getPlatformManifestName()}`
 }
 
-function getReleaseAssetUrl(tag: string, assetName: string): string {
-  return `${getReleaseDownloadUrl(tag)}/${encodeURIComponent(assetName)}`
+function getReleaseAssetUrl(
+  tag: string,
+  assetName: string,
+  releaseFeed: GithubReleaseFeedConfig
+): string {
+  return `${getReleaseDownloadUrl(tag, releaseFeed)}/${encodeURIComponent(assetName)}`
 }
 
 type ManifestAssetEntry = {
@@ -110,17 +120,19 @@ export function requestReleaseHead(
   })
 }
 
-async function getReleaseAssetReadiness(tag: string, assetName: string): Promise<ReleaseReadiness> {
+async function getReleaseAssetReadiness(
+  tag: string,
+  assetName: string,
+  releaseFeed: GithubReleaseFeedConfig
+): Promise<ReleaseReadiness> {
   const isRelativeAsset = !/^https?:\/\//i.test(assetName)
-  const isGitHubReleaseAsset =
-    process.platform === 'win32' &&
-    (isRelativeAsset ||
-      /^https:\/\/github\.com\/stablyai\/orca\/releases\/download\//i.test(assetName))
+  const isFeedReleaseAsset =
+    isRelativeAsset || assetName.startsWith(`${releaseFeed.downloadBaseUrl}/`)
   const assetUrl = isRelativeAsset
-    ? getReleaseAssetUrl(tag, assetName.split('/').findLast(Boolean) ?? assetName)
+    ? getReleaseAssetUrl(tag, assetName.split('/').findLast(Boolean) ?? assetName, releaseFeed)
     : assetName
   // Why: net.fetch HEAD leaves its response without an error listener, so a proxy 407 would crash main.
-  const response = await requestReleaseHead(assetUrl, isGitHubReleaseAsset ? 'manual' : 'follow')
+  const response = await requestReleaseHead(assetUrl, isFeedReleaseAsset ? 'manual' : 'follow')
   if (!response) {
     return 'unavailable'
   }
@@ -131,14 +143,17 @@ async function getReleaseAssetReadiness(tag: string, assetName: string): Promise
   return response.statusCode === 404 ? 'not-ready' : ready ? 'ready' : 'unavailable'
 }
 
-export async function getPlatformManifestStatus(tag: string): Promise<PlatformManifestStatus> {
+export async function getPlatformManifestStatus(
+  tag: string,
+  releaseFeed: GithubReleaseFeedConfig = DEFAULT_RELEASE_FEED
+): Promise<PlatformManifestStatus> {
   const status = (readiness: ReleaseReadiness, daemonProtocolVersion: number | null = null) => ({
     readiness,
     daemonProtocolVersion
   })
   try {
     // Feed entries may precede manifests or installer assets; do not offer downloads that would 404.
-    const manifestUrl = getReleaseManifestUrl(tag)
+    const manifestUrl = getReleaseManifestUrl(tag, releaseFeed)
     const res = await net.fetch(manifestUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
     if (res.status === 404) {
       return status('not-ready')
@@ -159,7 +174,7 @@ export async function getPlatformManifestStatus(tag: string): Promise<PlatformMa
       return status('not-ready')
     }
     const assetResults = await Promise.all(
-      assetNames.map((assetName) => getReleaseAssetReadiness(tag, assetName))
+      assetNames.map((assetName) => getReleaseAssetReadiness(tag, assetName, releaseFeed))
     )
     const daemonProtocolVersion = readManifestDaemonProtocolVersion(manifest)
     return assetResults.includes('not-ready')

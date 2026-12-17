@@ -39,12 +39,15 @@ export function getManagedScript(
     source?: AgentHookSource
     skipWhenDevinImportsClaude?: boolean
     skipWhenGrokImportsClaude?: boolean
+    /** Fork: Claude-compatible agents (CodeBuddy) post under their own hook source. */
+    hookSource?: AgentHookSource
     skipWhenCursorImportsClaude?: boolean
     // Only Claude Code itself reads PreToolUse decisions; compatible CLIs keep print-then-post.
     decidesPreToolUse?: boolean
   } = {}
 ): string {
-  const source = options.source ?? 'claude'
+  // Why (fork): CodeBuddy posts under its own hook source; hookSource wins over main's generic source.
+  const source = options.hookSource ?? options.source ?? 'claude'
   if (target === 'local' && process.platform === 'win32') {
     return [
       '@echo off',

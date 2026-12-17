@@ -1,5 +1,5 @@
 const CODE_LINES = [
-  ['text-sky-400', 'import { useAppStore } from "../../store"'],
+  ['text-sky-400', 'import { useAppStore } from "@/store/index"'],
   ['text-rose-400', 'export function SortableTab({ tab, isActive }: Props) {'],
   ['text-emerald-400', '  const keybindings = useAppStore((s) => s.keybindings)'],
   ['text-amber-300', '  if (!tab.visible) return null // hidden tabs skip layout'],

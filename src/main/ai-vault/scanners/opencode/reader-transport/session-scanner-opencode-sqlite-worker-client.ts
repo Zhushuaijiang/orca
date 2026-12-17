@@ -6,6 +6,7 @@ import type {
   AiVaultSession
 } from '../../../../../shared/ai-vault/contracts/ai-vault-types'
 import type {
+  AntigravitySummariesValue,
   OpenCodeForkCoverageRequest,
   OpenCodeNativeChatReadRequest,
   OpenCodeNativeChatReadValue,
@@ -14,7 +15,9 @@ import type {
   OpenCodeSqliteWorkerRequest,
   OpenCodeSqliteWorkerResponse,
   OpenCodeStoredSessionIdsRequest,
-  SqliteReaderAgent
+  SqliteReaderAgent,
+  YunxiaoSqliteSearchRequest,
+  YunxiaoSqliteSearchResult
 } from './session-scanner-opencode-sqlite-worker-protocol'
 import { parseOpenCodeSqliteCaptureValue } from './session-scanner-opencode-sqlite-worker-response'
 import type { SessionFileCandidate } from '../../../session-scanner-types'
@@ -225,6 +228,32 @@ export class OpenCodeSqliteWorkerClient {
     )
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: This build's bundled reader constructs the private ID list.
     return value as string[]
+  }
+
+  async readAntigravitySummaries(
+    dbPath: string,
+    signal?: AbortSignal
+  ): Promise<AntigravitySummariesValue> {
+    const value = await this.dispatch(
+      (id) => ({ id, kind: 'antigravity-summaries', dbPath }),
+      LIST_TIMEOUT_MS,
+      signal
+    )
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: This build's bundled reader constructs the private summary entries.
+    return value as AntigravitySummariesValue
+  }
+
+  async searchYunxiaoSqlite(
+    args: Omit<YunxiaoSqliteSearchRequest, 'id' | 'kind'>,
+    signal?: AbortSignal
+  ): Promise<YunxiaoSqliteSearchResult> {
+    const value = await this.dispatch(
+      (id) => ({ ...args, id, kind: 'yunxiao-search' }),
+      LIST_TIMEOUT_MS,
+      signal
+    )
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: This build's bundled reader constructs the private Yunxiao SQLite search result.
+    return value as YunxiaoSqliteSearchResult
   }
 
   dispose(): void {

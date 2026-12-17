@@ -1,3 +1,8 @@
+import { initDfhisUpdater } from '../../dfhis-updater'
+import {
+  resolveAppReleaseFeedConfig,
+  resolveReleaseFeedConfigFromEnv
+} from '../../updater-release-feed-config'
 import { app } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type { ReleaseBuild, ReleaseChannel } from '../../../shared/updater/release-channel'
@@ -30,10 +35,11 @@ import { sameTeamUpdateRestartScope } from './team-update-restart-record'
 import { configureMacShipItScheduling } from '../mac-install/macos-shipit-scheduling'
 import { handleElectronUpdaterProxyLogin } from './electron-updater-proxy-session'
 import { resolveWindowsUpdateInstallDirectory } from './windows-update-install-directory'
-import type {
-  PreQuitCleanupFailureMode,
-  UpdateInstallMode,
-  UpdateInstallTrigger
+import {
+  AUTO_UPDATE_CHECK_INTERVAL_MS,
+  type PreQuitCleanupFailureMode,
+  type UpdateInstallMode,
+  type UpdateInstallTrigger
 } from './updater-state'
 import { getGenericUpdateFeedOptions } from '../updater-generic-feed-options'
 
@@ -154,8 +160,16 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
   }
 
   setupAutoUpdater(mainWindow: BrowserWindow | null, opts?: UpdaterSetupOptions): void {
+    this.releaseFeedConfig = resolveReleaseFeedConfigFromEnv()
+    void resolveAppReleaseFeedConfig(() => app.getAppPath()).then((config) => {
+      this.releaseFeedConfig = config
+      if (app.isPackaged && this.activeUpdateSource === 'release' && config.mode === 'github') {
+        this.getAutoUpdater().setFeedURL(getGenericUpdateFeedOptions(config.latestDownloadUrl))
+      }
+    })
     // Keep direct-window callers compatible; desktop composition supplies the lifecycle getter.
     this.getMainWindow = opts?.getMainWindow ?? (mainWindow ? () => mainWindow : this.getMainWindow)
+    initDfhisUpdater((status) => this.sendStatus(status))
     this.onBeforeQuitCleanup = opts?.onBeforeQuit ?? null
     this.onBeforeQuitFailure = opts?.onBeforeQuitFailure ?? 'continue'
     this.persistLastUpdateCheckAt = opts?.setLastUpdateCheckAt ?? null
@@ -214,10 +228,9 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
     }
 
     // Security: never re-add a verifyUpdateCodeSignature override — a no-op disables electron-updater's built-in Authenticode check and accepts any installer.
-    if (this.activeUpdateSource === 'release') {
-      autoUpdater.setFeedURL(
-        getGenericUpdateFeedOptions('https://github.com/stablyai/orca/releases/latest/download')
-      )
+    const { releaseFeedConfig } = this
+    if (this.activeUpdateSource === 'release' && releaseFeedConfig.mode === 'github') {
+      autoUpdater.setFeedURL(getGenericUpdateFeedOptions(releaseFeedConfig.latestDownloadUrl))
     }
     if (this.autoUpdaterInitialized) {
       return
@@ -306,6 +319,13 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
         this.userInitiatedCheck = value
       }
     })
+
+    if (this.isReleaseFeedDisabled()) {
+      // DFHIS builds poll their own download server instead of the GitHub feed.
+      this.runBackgroundUpdateCheck()
+      this.scheduleAutomaticUpdateCheck(AUTO_UPDATE_CHECK_INTERVAL_MS)
+      return
+    }
 
     this.startAutomaticUpdateMonitors({
       lastUpdateCheckAt: opts?.getLastUpdateCheckAt?.() ?? null,

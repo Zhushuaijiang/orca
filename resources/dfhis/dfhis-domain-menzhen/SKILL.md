@@ -1,0 +1,45 @@
+---
+name: dfhis-domain-menzhen
+description: 东昉 HIS 门诊医生站、挂号排班/转诊、诊间挂号与诊间支付、门诊病人列表服务端分页状态分组人数只算当前页且切每页条数后固定列分组头卡死（DFHIS-33559，单源见 `dfhis-domain-frontend-ui/references/dfhis-dx-table-fixed-col-group-summary.md`）、门诊药品动态查询 `getShuJuList` 慢查询（DFHIS-33519）、门诊皮试医嘱组套孤立辅药（DFHIS-33523）、门诊首页输出链挂号时间与跨院区归属（DFHIS-33534/33535）、门诊保存成功后自动打印卡死（DFHIS-33514）、门诊处方（外配处方分页/颗粒剂打印与病区药品请领处方打印草药缺颗粒 SP19/SP20 切线缺口/毒麻精同意书/打印诊断）、门诊处方剂量同步（西成药打印剂量 dayinjl 与一次剂量 yicijl 落库不一致，DFHIS-33587）、门诊退诊/慢特病/自费切换/预占价格过滤、金额与数量一致性、门诊病历（归档打印门禁/患者病历书写权限控制 0/1/2 与超接诊有效期接诊按钮置灰及 StepOfBingLiSxx 协同）、输液执行同步、体检计费及重复提醒模式4、结算医疗类别必填档（科室组织属性 1017727）的业务口径与排障索引。涉及上述任一门诊或挂号需求/Bug 时触发，先查本索引再按需读取对应 references 文档。
+---
+
+# DFHIS 门诊、挂号与处方业务领域知识库
+
+本技能为 P2 领域母技能，按渐进式披露原则收编了原 **18** 个 `menzhen` 相关专项技能（原全文与脚本均无损保留在 `references/` 下）。
+
+## 使用方式
+
+1. 先在下表按业务主题/症状定位具体专题文件，只读取命中的 1–2 个 `references/` 文档，避免把无关案例灌入上下文。
+2. 涉及参数切换、数据库/Redis 缓存、单测、E2E 或发布门禁时，联动顶层底座技能 `dfhis-company-environment`、`his-workflow-harness`、`dfhis-data-change-sql`、`dfhis-reopen-lessons`。
+
+## 收编专题索引
+
+| 原技能名 / 专题 | 适用场景与触发口径 | 详细文档 |
+| --- | --- | --- |
+| `dfhis-chongfu-tixing-mode4` | DFHIS 门诊/住院检验检查开立「医嘱重复提醒模式」参数链路与 =4 弹窗提醒（只提醒不拦截）口径。用于门诊医生站检查分类弹窗/组套套用出现重复检验检查提醒、gy_canshu「医嘱重复提醒模式」翻参、winbff-linchuanggy 查重接口（chon... | [dfhis-chongfu-tixing-mode4](references/dfhis-chongfu-tixing-mode4.md) |
+| `dfhis-dumajing-tongyishu` | DFHIS 门诊毒麻精类药品外带签署知情同意书链路口径。用于参数【病历_开立毒麻精药品自动弹出同意书】、duLiFl 2/3/5、保存完成后自动生成并打开病历文书、autoOpenMoBanDm、mb_shujubd 绑定药品名称、同意书不弹/重复弹/关闭后门... | [dfhis-dumajing-tongyishu](references/dfhis-dumajing-tongyishu.md) |
+| `dfhis-external-prescription-pagination` | 设计、修改或评审 DFHIS 传统及电子外配处方列表分页、流转按需查询、读卡与自动查询三级明细和 PDF 预览时使用；涉及 waiPeiChuFangCx、dianZiChuFangSc、chuFangDaYin、DaiJianCf 时先核实本口径。 | [dfhis-external-prescription-pagination](references/dfhis-external-prescription-pagination.md) |
+| `dfhis-granule-prescription-print` | DFHIS 颗粒剂草药处方打印链路口径。用于颗粒剂/饮片处方打印分流、参数【医嘱_颗粒剂处方单据对象名称】、zhongYaoCfLx（0饮片/1颗粒/2膏方）、danJuDxMc 与报表单据管理、门诊/住院发药处方打印弹窗、草药打印埋点模块名，以及病区护士站「药品请领 → 处方打印 → 草药」不出中药颗粒（`ChuFangDaYin.vue` `lingYaoDanFlFirstCodeIn` 须为 `['3','5']`，`SP19`/`SP20` 切线缺口，纯前端补齐；16.1 复审另收口 `keLiJiCfDy.js` 被掏空/`CanShuHelper` 兼容、残留 `debugger` 与 `queryDatas()` 缺 `isOtherBingqu` 放行；来源 DFHIS-32400、DFHIS-33558，已合 16.1 `b71c979c1`、SP20 待合）。触发词：颗粒剂处方打印、lingYaoDanFlFirstCodeIn、药品请领处方打印草药不出颗粒、ChuFangDaYin、keLiJiCfDy、isOtherBingqu。 | [dfhis-granule-prescription-print](references/dfhis-granule-prescription-print.md) |
+| `dfhis-guahao-scheduling` | DFHIS 门诊挂号排班与候诊号源口径。用于挂号时间设置、候诊时间（快速/分区）、今日排班生成号源、 候诊从 0 点累计、开诊取错、mz_guahaopb/mz_guahaosj/mz_houzhensjsz、DFHIS-32208/31808、 SP18 与... | [dfhis-guahao-scheduling](references/dfhis-guahao-scheduling.md) |
+| `dfhis-guahao-zhuanzhen-list` | 诊断或修改 DFHIS 挂号收费挂号查询在窗口转诊后仍只显示原挂号科室。覆盖是否转诊、转诊后的科室、jiLuLy=3 就诊、mz_jk_zhuanzhen 与转诊日志字段误用。来源 DFHIS-32575（2026-09-23 婺源）。触发词：挂号转诊、转诊后... | [dfhis-guahao-zhuanzhen-list](references/dfhis-guahao-zhuanzhen-list.md) |
+| `dfhis-menzhen-bl-guidang-print-gate` | 设计或修改 DFHIS 门诊归档病历打印控制（归档后不允许门诊医生打印）时使用。覆盖参数【病历_控制不能打印的归档状态】、guidangbz/yishengblgdbz 状态语义、门控收口点 bingLiPrintPreviewCom.printBingLiD... | [dfhis-menzhen-bl-guidang-print-gate](references/dfhis-menzhen-bl-guidang-print-gate.md) |
+| `dfhis-menzhen-record-write-permission` | 门诊患者病历书写权限控制四仓口径：参数【门诊_启用患者病历书写权限控制】`0/1/2` 三档（档位 `2` 仅按已归档 `guidangbz >= 10` 锁定，不控接诊有效期限与病历书写有效期；留观出观按 `chuGuanSj`→`liuGuanJsSj`→`shouZhenSj` 与天/小时单位归一）、四仓拓扑（含跨应用挂载 `df-web-zhuyuanysz` 病历文书）、`StepOfBingLiSxx` 旧书写有效期校验协同、与 `DFHIS-33077` 未接诊守卫兼容、超接诊有效期「接诊」按钮置灰与保存前后防解锁/误报（`btnSave` 异常回写、`menZhenjiuZhenHelper.js` 重锁诊间支付/转入院与跳过自动重接诊）、预览提示条文案宽度及参数 SQL 不覆写现网 `canshuzhi`。来源 DFHIS-33555（2026-12-12 息县人民，四仓已交付并合入 `RC_2.16.1_250514`，SP20 合线与真实门户联调待推进）。 | [dfhis-menzhen-record-write-permission](references/dfhis-menzhen-record-write-permission.md) |
+| `dfhis-menzhen-jiezhen-yiliao-leibie` | DFHIS 门诊病历「结算医疗类别」科室组织属性 1017727 档位与必填校验链路口径。用于结算医疗类别下拉不显示/不校验/必填拦截、病人列表或左侧抽屉右键「完成接诊」绕过病历页校验、就诊信息全量保存把已选值覆写清掉、主数据科室属性 1017727 加档位（gy_daima zifu1/zifu5 下拉配置）；含必填档显示条件死锁坑与只读环境验证配方。来源 DFHIS-33502（2026-12-09 塔城市人民医院）。 | [dfhis-menzhen-jiezhen-yiliao-leibie](references/dfhis-menzhen-jiezhen-yiliao-leibie.md) |
+| `dfhis-menzhen-jiuzhen-zifei-switch` | DFHIS 门诊就诊级自费切换链路口径（zj_jiuzhenxx.zifeibz）。用于门诊接诊自费切换、病人列表自费标识列、患者头部自费标志入口、权限点【门诊就诊_选择患者自费结算】、就诊级 ziFeiBz/zifeibz 下发与写入、mz_yizhu/mz... | [dfhis-menzhen-jiuzhen-zifei-switch](references/dfhis-menzhen-jiuzhen-zifei-switch.md) |
+| `dfhis-menzhen-yuzhan-price-filter` | DFHIS 门诊预占库存"过滤字段清空"嵌套条件缺陷模式：按批号选药（门诊发药_临床开立项目选择模式=2）时零售价未按【预占库存_诊间开药是否按零售价选择药品】清空，库存按零售价精确等值过滤后有库存仍报"预占库存不足"。用于门诊医生站预占库存不足误报、按批号/... | [dfhis-menzhen-yuzhan-price-filter](references/dfhis-menzhen-yuzhan-price-filter.md) |
+| `dfhis-menzhenysz-print-memory-leak` | 门诊医生站接诊/打印单据链路内存泄漏（Win7+旧壳 WebView2「Out of Memory」）排查口径。用于门诊医生站越用越卡、打印后内存上涨、病历/证明打印预览组件销毁竞态；含先排除的已修项（pdfDfPrint 重试、logUtils 防抖）、`activePatient` 本地快照非 Vuex 实时引用、4 类确定性泄漏定位表（患者壳延迟退役／全局事件总线滞留／RichEdit 打印预览生命周期／调试用全局引用）、`df-web-main` clearMemory 不覆盖门诊的旁证、评审打回的 4 类缺陷模式与红测验证套路。来源 DFHIS-33488（2026-12-09 宁远 SP20 线，实机未验证）。 | [dfhis-menzhenysz-print-memory-leak](references/dfhis-menzhenysz-print-memory-leak.md) |
+| `dfhis-outpatient-amount-consistency` | "处理 DFHIS 门诊医生站顶部药品、检查治疗、合计、今日药费跨就诊累计，与处方或收费处金额不一致、退药/退费负数量行被当正数、分币尾差、草药多剂舍入问题时使用。注意：检查/诊疗项目开单价与保存后结算价不一致（费用控制重取价、调价记录 V_GY_SHOUFE... | [dfhis-outpatient-amount-consistency](references/dfhis-outpatient-amount-consistency/SKILL.md) |
+| `dfhis-outpatient-mantebing` | 诊断或修改 DFHIS 门诊医生站病人栏慢特病/慢病不显示。覆盖壳层 getBasicsBingRenXx、menManTbzMcAll、医保病人信息 yibaobrxx、费用类别 feiyonglbid 与医疗保险 ID。客户名含医共体时仍先核对是不是 HI... | [dfhis-outpatient-mantebing](references/dfhis-outpatient-mantebing.md) |
+| `dfhis-outpatient-quantity-consistency` | DFHIS 门诊医生站"医嘱数量 vs 费用明细收费数量"不一致类需求的判定口径与供应链路。收费类医嘱（yiZhuLx=91）的费用行在前端创建期一次性从医嘱数量拷贝（空值兜底 1），后端不重算，数量一致性完全依赖前端提交链；先排除"按计价单位计费"的正常换算... | [dfhis-outpatient-quantity-consistency](references/dfhis-outpatient-quantity-consistency.md) |
+| `dfhis-outpatient-tuizhen` | 诊断、修改或评审 DFHIS 门诊退诊。覆盖病人列表右键退诊、jiuZhenXxTz、tuiZhenJc 有效收费拦截、tuiZhenShanChu 自动删除未收费医嘱、数据来源 24 诊间代收挂号诊疗费，以及参数【门诊退诊_已存在有效医嘱允许退诊】。触发词：... | [dfhis-outpatient-tuizhen](references/dfhis-outpatient-tuizhen.md) |
+| `dfhis-physical-exam-charge-consistency` | 设计、修改或评审 DFHIS 门诊体检费用在预结算、正式结算、外部体检计费、自费转医保和全退再收中的重复收费防护与状态一致性时使用。 | [dfhis-physical-exam-charge-consistency](references/dfhis-physical-exam-charge-consistency/SKILL.md) |
+| `dfhis-prescription-print-diagnosis` | DFHIS 门诊处方打印"临床诊断 linChuangZhenDuan / 绑定诊断 linChuangBdZhenDuan"双字段链路口径，与处方笺医师 CA 签名图（Akaidanys）渲染链路。用于门诊/药房处方笺打印缺诊断、外配处方上传 PDF 诊断空... | [dfhis-prescription-print-diagnosis](references/dfhis-prescription-print-diagnosis.md) |
+| `dfhis-shuye-execution-sync` | 诊断或修改 DFHIS 门诊输液管理执行、取消执行与医技给药费用状态不一致。覆盖 /shuYeGuanLi、sy_shuyezxjl 执行标志 3、数据来源 17/21、ADT_A60 费用消息必须带执行标志。触发词：输液管理取消执行、给药方式费用未执行、医技... | [dfhis-shuye-execution-sync](references/dfhis-shuye-execution-sync.md) |
+| `dfhis-zhenjian-guahao` | DFHIS 门诊医生站诊间挂号（诊间_代挂号模式参数）改造要点。用于诊间挂号、代挂号、快速建档自动挂号、挂号校验、男性不能挂女性专科、GuiZeYqGz/jiaoYan、daiGuaHao/daiGuaHaoV2/daiGuaHao4/daiGuaHao6、V... | [dfhis-zhenjian-guahao](references/dfhis-zhenjian-guahao.md) |
+| `dfhis-zhenjian-payment-shake` | 诊断或修改 DFHIS 门诊医生站诊间支付弹窗晃动、费用主从表高度来回变、血压超范围后弹窗出现滚动条。覆盖 df-zhen-jian-jie-suan 明细表 height auto、结算步剩余高度。触发词：诊间支付晃动、诊间结算晃、费用明细追高、血压红字撑出... | [dfhis-zhenjian-payment-shake](references/dfhis-zhenjian-payment-shake.md) |
+| `dfhis-menzhen-dayinjl-yicijl-sync` | 门诊医生站西成药改剂量后打印用量 `dayinjl` 与一次剂量 `yicijl` 落库不一致：频次待选 `keepPendingPinCi` 提前返回误伤剂量同步、`Tab`/失焦未 `blur()` 提交致异步竞态、分数剂量 `a/b` 先算后切单位、后端套用与原液皮试拆分（`shujuly` 12/13/14）漏拷；含 `mz_yizhu` 字段口径、常规/分段/分数三套同步规则、排查 SQL 强转数字报错坑与 `df-bff-lingchuangmz` 定向单测绕存量坏测试。触发词：dayinjl、yicijl、打印剂量与一次剂量不一致、keepPendingPinCi、handleJlChange、zuixiaodwjl、1/2 分数剂量、原液皮试拆分剂量。来源 DFHIS-33587（2026-12-14 巩留医共体，双仓 feature 已推、已交接开发测试，未合发布线、未做浏览器落库实测）。 | [dfhis-menzhen-dayinjl-yicijl-sync](references/dfhis-menzhen-dayinjl-yicijl-sync.md) |
+| `dfhis-dongtaicx-getshujulist-slow-sql` | 门诊医生站西成药处方药品动态查询 `getShuJuList` 耗时 4~5 秒慢查询排查与纯数据变更提速（动态查询 SQL 改写、`ANALYZE`、清 Redis 缓存键、`EXCEPT ALL` 等价验收与 `gy_dongtaifwpz`/`gy_dongtaitjpz` 配置坑）。来源 DFHIS-33519。 | [dfhis-dongtaicx-getshujulist-slow-sql](references/dfhis-dongtaicx-getshujulist-slow-sql.md) |
+| `dfhis-menzhen-pishi-zutao-orphan-fuyao` | 门诊含皮试西药处方存组套后再套用生成无主药孤立辅药行（给药方式=辅药、给药科室回退开单科室、无并组标识）的根因与前端修法。来源 DFHIS-33523。 | [dfhis-menzhen-pishi-zutao-orphan-fuyao](references/dfhis-menzhen-pishi-zutao-orphan-fuyao.md) |
+| `dfhis-menzhen-shouye-output-chain` | 门诊首页（诊疗信息页）`menZhenShouYe.vue` 与锐浪打印 `Master` 输出链的挂号时间与跨院区归属口径。来源 DFHIS-33534、DFHIS-33535。 | [dfhis-menzhen-shouye-output-chain](references/dfhis-menzhen-shouye-output-chain.md) |
+| `dfhis-menzhenysz-post-save-print-hang` | 门诊医生站点「完成 → 确定」保存成功后自动打印段卡死（遮罩不消失、确定转圈、零报错不出纸）：多检查申请单 `Promise.all` 并发冲撞旧壳与无界等待，修法为串行队列+有界超时+服务端兜底+收尾隔离。来源 DFHIS-33514。 | [dfhis-menzhenysz-post-save-print-hang](references/dfhis-menzhenysz-post-save-print-hang.md) |
+| `dfhis-sapi-daishoufei-mx-match` | df-sapi 门诊预结算/结算待收费明细匹配（撞秒平方膨胀，DFHIS-33511，单源在 `dfhis-domain-external-api`）。 | [dfhis-sapi-daishoufei-mx-match](../dfhis-domain-external-api/references/dfhis-sapi-daishoufei-mx-match.md) |

@@ -15,6 +15,7 @@ import type {
   ResumableSessionParseState,
   SessionAccumulator
 } from '../session-scanner-types'
+import { emptyTokenUsage, hasTokenUsage } from './session-scanner-token-values'
 import { extractString } from '../../../shared/text/trimmed-string'
 import { timestampMs } from './session-record-time'
 import {
@@ -44,6 +45,8 @@ export function createAccumulator(args: {
     modifiedAt: args.file.modifiedAt,
     messageCount: 0,
     totalTokens: 0,
+    tokenUsage: emptyTokenUsage(),
+    tokenUsageByModel: {},
     previewMessages: [],
     previewMessagesTruncated: false,
     firstUserPrompt: null,
@@ -73,7 +76,26 @@ export function accumulatorSessionIdentity(
 }
 
 export function cloneSessionAccumulator(accumulator: SessionAccumulator): SessionAccumulator {
-  return { ...accumulator, previewMessages: [...accumulator.previewMessages] }
+  return {
+    ...accumulator,
+    previewMessages: [...accumulator.previewMessages],
+    tokenUsage: { ...accumulator.tokenUsage },
+    tokenUsageByModel: Object.fromEntries(
+      Object.entries(accumulator.tokenUsageByModel).map(([model, usage]) => [model, { ...usage }])
+    ),
+    ...(accumulator.copilotCumulativeShutdownUsage
+      ? {
+          copilotCumulativeShutdownUsage: {
+            tokenUsage: { ...accumulator.copilotCumulativeShutdownUsage.tokenUsage },
+            tokenUsageByModel: Object.fromEntries(
+              Object.entries(accumulator.copilotCumulativeShutdownUsage.tokenUsageByModel).map(
+                ([model, usage]) => [model, { ...usage }]
+              )
+            )
+          }
+        }
+      : {})
+  }
 }
 
 // Use only when the accumulator contains all parser state; closure state needs a custom resume implementation.
@@ -136,6 +158,10 @@ export function finalizeSession(
     modifiedAt: accumulator.modifiedAt,
     messageCount: accumulator.messageCount,
     totalTokens: accumulator.totalTokens,
+    ...(hasTokenUsage(accumulator.tokenUsage) ? { tokenUsage: accumulator.tokenUsage } : {}),
+    ...(Object.keys(accumulator.tokenUsageByModel).length > 0
+      ? { tokenUsageByModel: accumulator.tokenUsageByModel }
+      : {}),
     previewMessages: accumulator.previewMessages,
     ...(accumulator.previewMessagesTruncated ? { previewMessagesTruncated: true } : {}),
     ...(accumulator.antigravityOpeningPrompt

@@ -49,15 +49,27 @@ export function resolveCommitMessageSettings(
   settings: Parameters<typeof resolveSourceControlAiForOperation>[0]['settings'],
   discoveryHostKey = LOCAL_COMMIT_MESSAGE_HOST_KEY,
   operation: AiTextOperation = 'commitMessage',
-  repo?: Pick<Repo, 'sourceControlAi'> | null
+  repo?: Pick<Repo, 'sourceControlAi'> | null,
+  primaryAgent?: TuiAgent | null
 ): ResolveCommitMessageSettingsResult {
   const resolved = resolveSourceControlAiForOperation({
     settings,
     repo,
     operation,
-    discoveryHostKey
+    discoveryHostKey,
+    primaryAgent
   })
   return resolved.ok ? { ok: true, params: resolved.value.params } : resolved
+}
+
+export function resolveTextGenerationParams(
+  settings: Parameters<typeof resolveSourceControlAiForOperation>[0]['settings'],
+  discoveryHostKey = LOCAL_COMMIT_MESSAGE_HOST_KEY,
+  operation: AiTextOperation = 'commitMessage',
+  repo?: Pick<Repo, 'sourceControlAi'> | null,
+  primaryAgent?: TuiAgent | null
+): ResolveCommitMessageSettingsResult {
+  return resolveCommitMessageSettings(settings, discoveryHostKey, operation, repo, primaryAgent)
 }
 
 export function discoverCommitMessageModelsLocal(

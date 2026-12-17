@@ -24,6 +24,7 @@ import {
   NativeChatCardStatus
 } from './NativeChatCardFrame'
 import { NativeChatOfferActions, useNativeChatOffer } from './NativeChatOfferActions'
+import { NativeChatDingTalkOfferCard } from './NativeChatDingTalkOfferCard'
 import { NativeChatGoogleOfferCard } from './NativeChatGoogleOfferCard'
 import { notReaching, ServerSignInOffer, SignInOffer } from './NativeChatSignInOffer'
 import { OrcaCloudSignInLine, orcaCloudSignInReason } from '../bots/orca-cloud-sign-in'
@@ -32,9 +33,11 @@ import { BotConnectorsHostNotice, useServerNoticeState } from '../bots/BotConnec
 import { useBotHostLabel } from '../bots/use-bot-host-label'
 import { GhSignedOutLine, useGhSignedOutHost } from '../bots/github/GhSignedOutLine'
 
+type CloudOrGoogleOfferSource = Exclude<ConnectorOfferSource, 'dingtalk'>
+
 type OfferProps = {
   bot: Bot
-  offer: ConnectorOffer & { source: ConnectorOfferSource }
+  offer: ConnectorOffer & { source: CloudOrGoogleOfferSource }
   messageId: string
   /** Why a connected source's events still don't reach the bot (its host's sign-in), and its fix. */
   pause?: React.ReactNode
@@ -70,7 +73,7 @@ function GitHubOffer(props: OfferProps): React.JSX.Element {
 }
 
 // How the bot can work there without the connector: as its owner.
-function offerFootnote(source: ConnectorOfferSource): string | null {
+function offerFootnote(source: CloudOrGoogleOfferSource): string | null {
   switch (source) {
     case 'github':
       return translate(
@@ -267,6 +270,10 @@ export function NativeChatConnectorOfferCard({
   // Google's events come from the host's own Google sign-in, not through Orca Cloud.
   if (source === 'google') {
     return <NativeChatGoogleOfferCard bot={bot} messageId={messageId} />
+  }
+  // DingTalk connects locally without Orca Cloud.
+  if (source === 'dingtalk') {
+    return <NativeChatDingTalkOfferCard bot={bot} messageId={messageId} />
   }
   const props = { bot, offer: { ...offer, source }, messageId }
   return bot.hostId === LOCAL_EXECUTION_HOST_ID ? (

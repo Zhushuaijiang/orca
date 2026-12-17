@@ -1,0 +1,4 @@
+interface:
+  display_name: "DFHIS 检查开单手工成组"
+  short_description: "处理门诊住院检查成组拆组与独立申请单"
+  default_prompt: "使用 $dfhis-inspection-order-grouping 设计或修复门诊、住院检查开单的手工成组、拆组和申请单隔离。"

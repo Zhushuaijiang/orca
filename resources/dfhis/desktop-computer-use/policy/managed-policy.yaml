@@ -1,0 +1,49 @@
+# Cua Driver Administrator Managed Policy (`CUA_DRIVER_MANAGED_POLICY_FILE`)
+# Verified against real `cua-driver 0.73.1` (`managed policy: configured=true, active=true, valid=true`).
+#
+# Notes:
+# - Uses strict policy schema (`allow.tools` + exact real `deny.tools`, no wildcards).
+# - Only the 12 core desktop tools are permitted by default.
+# - `run_script` is explicitly denied by default (paired with `CUA_DRIVER_DISABLE_RUN_SCRIPT=1`)
+#   to prevent QuickJS script bypasses against ToDesk Remote Terminal windows.
+# - `clipboard_read`/`clipboard_write`, `get_desktop_state`, `install_extension`,
+#   `parse_visual_regions` (cua-perception / AGPL-3.0-only), `launch_app`, `kill_app`,
+#   `page`, and all `browser_*` tools are explicitly denied at both policy and MCP guard layers.
+
+allow:
+  tools:
+    - list_apps
+    - list_windows
+    - get_window_state
+    - click
+    - type_text
+    - set_value
+    - press_key
+    - hotkey
+    - scroll
+    - invoke_menu
+    - verify_state
+    - run_steps
+
+deny:
+  tools:
+    - run_script
+    - launch_app
+    - kill_app
+    - clipboard_read
+    - clipboard_write
+    - get_desktop_state
+    - install_extension
+    - parse_visual_regions
+    - page
+    - browser_prepare
+    - browser_navigate
+    - browser_click
+    - browser_type
+    - browser_dialog
+    - browser_download
+    - browser_motion_policy
+    - browser_pointer
+    - browser_select
+    - browser_set_input_files
+    - get_browser_state

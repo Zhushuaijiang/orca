@@ -32,8 +32,8 @@ export type DelayedUpdate = {
   delayDays: number
 }
 
-/** Derive nonrelease origins from dev channels so new dedicated repos cannot be mislabeled ordinary releases. */
-export type UpdateSource = 'local' | DedicatedRepoChannel
+/** Derive nonrelease origins from dev channels so new dedicated repos cannot be mislabeled ordinary releases; dfhis is the fork feed. */
+export type UpdateSource = 'local' | DedicatedRepoChannel | 'dfhis'
 
 /** Root-package Linux install formats whose update installs need privilege escalation. */
 export type LinuxRootPackageType = 'deb' | 'rpm'

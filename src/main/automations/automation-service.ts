@@ -19,6 +19,7 @@ import { runKeyedSerializedOperation } from '../../shared/concurrency/keyed-seri
 import { createCoalescingKeyedRunner } from '../../shared/concurrency/coalescing-keyed-runner'
 import { clearAutomationDispatchTokens } from './ownership/dispatch-tokens'
 import { AutomationRunCompletionWatcher } from './observation/run-completion-watcher'
+import { dispatchAutomationRunWithTodoPool } from './yunxiao-todo-pool-dispatch'
 import {
   holdRestartCatchUp,
   settleRestartCatchUp,
@@ -241,6 +242,7 @@ export class AutomationService {
       if (this.stopped || !this.wakeGate.admits(this.store)) {
         return
       }
+      this.store.recoverStaleYunxiaoTodoPoolClaims(now)
       const generation = this.dispatchGeneration
       if (this.availableLauncher()) {
         this.completionWatcher?.markTerminalSurfaceReady()
@@ -306,28 +308,25 @@ export class AutomationService {
     target: AutomationRunTargetResult,
     generation: number
   ): Promise<AutomationRun> {
-    return this.runInAutomationLane(automation.id, async () => {
-      const { requestAutomationDispatch } = await import('./dispatch/automation-dispatch-request')
-      return requestAutomationDispatch(
-        {
-          store: this.store,
-          runs: this.runs,
-          isActive: () => !this.stopped && generation === this.dispatchGeneration,
-          launcher: () => this.availableLauncher(),
-          botDispatcher: this.botDispatcher,
-          chatDispatcher:
-            this.allowRemoteHostScheduling || this.availableLauncher() ? this.chatDispatcher : null,
-          resolveTarget: (current) => this.resolveTarget(current),
-          ...(this.onRunRefused ? { onRunRefused: this.onRunRefused } : {}),
-          onLaunchTimedOut: () => this.onRunNotLaunched?.(automation),
-          runPrecheck: () => this.runPrecheck(automation.id, run.id),
-          markDispatchResult: (result) => this.markDispatchResult(result),
-          watchRun: (dispatched) => this.completionWatcher?.watch(dispatched)
-        },
+    return this.runInAutomationLane(automation.id, () =>
+      dispatchAutomationRunWithTodoPool({
+        store: this.store,
+        runs: this.runs,
         automation,
         run,
-        target
-      )
-    })
+        target,
+        isActive: () => !this.stopped && generation === this.dispatchGeneration,
+        launcher: () => this.availableLauncher(),
+        botDispatcher: this.botDispatcher,
+        chatDispatcher:
+          this.allowRemoteHostScheduling || this.availableLauncher() ? this.chatDispatcher : null,
+        resolveTarget: (current) => this.resolveTarget(current),
+        onRunRefused: this.onRunRefused ?? undefined,
+        onLaunchTimedOut: () => this.onRunNotLaunched?.(automation),
+        runPrecheck: (automationId, runId) => this.runPrecheck(automationId, runId),
+        markDispatchResult: (result) => this.markDispatchResult(result),
+        watchRun: (dispatched) => this.completionWatcher?.watch(dispatched)
+      })
+    )
   }
 }

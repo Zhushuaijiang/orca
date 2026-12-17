@@ -35,6 +35,7 @@ export function installMainProcessConnectorCloud(serve: boolean): void {
     return
   }
   powerMonitor.on('resume', host.refreshLinearLogins)
+  powerMonitor.on('resume', host.onDingTalkResume)
   const googleSetupChannels = [
     'googleSetup:pickClientFile',
     'googleSetup:saveAppFile',
@@ -74,13 +75,17 @@ export function mainProcessConnectorCloud(): ConnectorCloud | null {
   return state.core.runtime?.getConnectorCloud() ?? null
 }
 
-/** Quit and relaunch: the relay host and the connector stop taking cloud work before teardown. */
+/** Quit and relaunch: the relay host and the connectors stop taking work before teardown. */
 export function fenceMainProcessCloudOnQuit(): void {
   state.core.relayHost?.fence()
   mainProcessConnectorCloud()?.fence()
+  state.core.runtime?.getDingTalk()?.fence()
 }
 
 // Registered with the relay; like it, the first request waits for the persisted proxy.
 export function connectMainProcessConnectorCloud(): void {
-  void state.initialProxyApplicationReady.then(() => mainProcessConnectorCloud()?.connect())
+  void state.initialProxyApplicationReady.then(() => {
+    mainProcessConnectorCloud()?.connect()
+    state.core.runtime?.getDingTalk()?.connect()
+  })
 }

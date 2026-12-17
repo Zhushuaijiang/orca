@@ -4,7 +4,6 @@ import {
   CONNECTOR_CLOUD_REPLY_CHOICES_FEATURE,
   CONNECTOR_CLOUD_SLACK_TOOLS_FEATURE
 } from '../../../../shared/connector-cloud-features'
-import type { ConnectorActErrorCode } from '../../../../shared/connector-action-contract'
 import { ConnectorAct } from '../../../../shared/rpc-contract/connectors/connector-params'
 import { botOfSession } from '../../../bots/bot-session-tabs'
 import {
@@ -17,6 +16,8 @@ import { actionGoesToSlack, slackActionArgs } from '../../../connector-cloud/con
 import { cloudConversation } from '../../../../shared/connectors/connector-cloud-contract'
 import { chatPaneKey } from '../../../external-conversations/external-conversation-chat'
 import { defineMethod, type RpcContext } from '../core'
+import { actDingTalkReply } from './connector-act-dingtalk'
+import { ConnectorActError } from './connector-act-error'
 import type { z } from 'zod'
 import type { BotActingTurn } from '../../../bots/bot-request-asker'
 import { botTurnFor } from '../../../bots/bot-turn-for'
@@ -31,15 +32,7 @@ import {
   type OrcaSignInServer
 } from '../../../../shared/bots/host-orca-sign-in'
 
-/** A refusal whose code the CLI reads and whose message a bot can act on. */
-export class ConnectorActError extends Error {
-  constructor(
-    readonly code: ConnectorActErrorCode,
-    message: string
-  ) {
-    super(message)
-  }
-}
+export { ConnectorActError } from './connector-act-error'
 
 /** `slack find --search` with no place searches the Slack workspace of the conversation the run
  *  answers (its id starts with the workspace); elsewhere the bot names one. */
@@ -137,6 +130,11 @@ export async function actAsBot(
   }
   if (runtime.lookAround.botOfLook(sessionId) && !lookAroundConnectorVerbAllowed(verb, args)) {
     throw new ConnectorActError('look_around_reads_only', LOOK_AROUND_REFUSAL)
+  }
+  const paneKey = chatPaneKey(sessionId)
+  const localTarget = runtime.getExternalConversationSeam()?.replyTarget(paneKey)
+  if (localTarget?.key.source === 'dingtalk' && verb === 'reply') {
+    return actDingTalkReply({ sessionId, paneKey, bot, target: localTarget, args, context })
   }
   const cloud = runtime.getConnectorCloud()
   const features = cloud?.cloudFeatures()

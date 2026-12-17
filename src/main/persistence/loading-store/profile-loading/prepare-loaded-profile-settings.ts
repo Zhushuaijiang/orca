@@ -1,8 +1,8 @@
+import { prepareLoadedTaskProviderSettings } from './prepare-loaded-task-provider-settings'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import type { PersistedState } from '../../../../shared/orca-profiles/persisted-state-types'
 import type { ProjectGroup } from '../../../../shared/project/groups/project-group-types'
 import { deriveGlobalWindowsRuntimeDefaultFromLegacySettings } from '../../../../shared/execution-host/project-runtime-legacy-migration'
-import { normalizeTaskProviderSettings } from '../../../../shared/work-items/task-providers'
 import { normalizeAutoRenameBranchFromWorkDefaultOn } from '../../../../shared/source-control/ai/settings/auto-rename-branch-from-work-settings'
 import { normalizePluginSystemEnabledDefaultOn } from '../../../../shared/plugins/plugin-system-settings'
 import { migrateNestedWorkerMaxDepthDefault } from '../../../../shared/orchestration/workers/nested-worker-depth'
@@ -124,21 +124,8 @@ export function prepareLoadedProfileSettings(
   ) {
     markNeedsSave()
   }
-  const rawTaskProviderSettings = normalizeTaskProviderSettings({
-    visibleTaskProviders: parsed.settings?.visibleTaskProviders,
-    defaultTaskSource: parsed.settings?.defaultTaskSource
-  })
-  const visibleTaskProvidersDefaultedForJira =
-    parsed.settings?.visibleTaskProvidersDefaultedForJira === true
-  const migratedVisibleTaskProviders = visibleTaskProvidersDefaultedForJira
-    ? rawTaskProviderSettings.visibleTaskProviders
-    : rawTaskProviderSettings.visibleTaskProviders.includes('jira')
-      ? rawTaskProviderSettings.visibleTaskProviders
-      : [...rawTaskProviderSettings.visibleTaskProviders, 'jira' as const]
-  const taskProviderSettings = normalizeTaskProviderSettings({
-    visibleTaskProviders: migratedVisibleTaskProviders,
-    defaultTaskSource: rawTaskProviderSettings.defaultTaskSource
-  })
+  const { taskProviderSettings, needsSave: loadedTaskProviderSettingsNeedSave } =
+    prepareLoadedTaskProviderSettings(parsed.settings)
   const primarySelectionDefaultedForLinux =
     parsed.settings?.primarySelectionMiddleClickPasteDefaultedForLinux === true
   const primarySelectionDefaultedForTerminalDefaults =
@@ -155,7 +142,7 @@ export function prepareLoadedProfileSettings(
   if (migratePrimarySelectionPlatformDefault || stampPrimarySelectionTerminalDefaults) {
     markNeedsSave()
   }
-  if (!visibleTaskProvidersDefaultedForJira) {
+  if (loadedTaskProviderSettingsNeedSave) {
     markNeedsSave()
   }
   const claudeAgentTeamsDefaultDisabledMigrated =

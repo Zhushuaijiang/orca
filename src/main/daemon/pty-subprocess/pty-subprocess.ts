@@ -1,3 +1,4 @@
+import { wslPtyStartupShouldRetry } from './wsl-pty-startup'
 import type { PtyCreationDisposition } from '../../../shared/terminal/pty/lifecycle/pty-creation-disposition'
 import { TerminalCreationWork } from '../terminal-host/terminal-creation-work'
 import type { SubprocessHandle } from '../sessions/session-subprocess-handle'
@@ -18,6 +19,9 @@ import type { StartupCommandDelivery } from '../../../shared/agent-launch/startu
 import type { TuiAgent } from '../../../shared/agent-launch/catalog/tui-agent'
 
 const PTY_SPAWN_HEALTH_RETRY_ATTEMPTS = 2
+const WSL_SERVICE_FAILURE_ATTEMPTS = 3
+const WSL_SERVICE_FAILURE_OBSERVE_MS = 1500
+const WSL_SERVICE_FAILURE_RETRY_DELAY_MS = 1000
 
 export type PtySubprocessOptions = {
   sessionId: string
@@ -82,58 +86,104 @@ export async function createPtySubprocess(opts: PtySubprocessOptions): Promise<S
       throw new TerminalAttachCanceledError(opts.sessionId)
     }
 
-    let spawned: SpawnedDaemonPty
-    try {
-      spawned = await spawnNativeDaemonPty({
-        creationWork: work,
-        assertCreateAllowed: opts.assertCreateAllowed,
-        shellPath: launch.shellPath,
-        shellArgs: launch.shellArgs,
-        spawnCwd: launch.spawnCwd,
-        env,
-        cols: size.cols,
-        rows: size.rows,
-        windowsFallbackAttempts: launch.windowsFallbackAttempts,
-        // User-configured shell args can carry a command (`pwsh -Command ...`); never respawn those.
-        primaryArgsRespawnSafe:
-          !launch.startupCommandDeliveredInShellArgs && !opts.terminalShellArgs?.length,
-        onMacosTccSpawnStrategy: opts.onMacosTccSpawnStrategy,
-        ...(opts.cancelSignal ? { signal: opts.cancelSignal } : {})
-      })
-    } catch (error) {
-      // A cancel that lands while ConPTY's startup is awaited is a cancel, not a spawn failure.
-      if (opts.cancelSignal?.aborted) {
-        throw new TerminalAttachCanceledError(opts.sessionId)
+    // Why (fork): the WSL startup retry re-spawns, so the spawn+format block is a closure.
+    const spawnPty = async (): Promise<SpawnedDaemonPty> => {
+      try {
+        return await spawnNativeDaemonPty({
+          creationWork: work,
+          assertCreateAllowed: opts.assertCreateAllowed,
+          shellPath: launch.shellPath,
+          shellArgs: launch.shellArgs,
+          spawnCwd: launch.spawnCwd,
+          env,
+          cols: size.cols,
+          rows: size.rows,
+          windowsFallbackAttempts: launch.windowsFallbackAttempts,
+          // User-configured shell args can carry a command (`pwsh -Command ...`); never respawn those.
+          primaryArgsRespawnSafe:
+            !launch.startupCommandDeliveredInShellArgs && !opts.terminalShellArgs?.length,
+          onMacosTccSpawnStrategy: opts.onMacosTccSpawnStrategy,
+          ...(opts.cancelSignal ? { signal: opts.cancelSignal } : {})
+        })
+      } catch (error) {
+        // A cancel that lands while ConPTY's startup is awaited is a cancel, not a spawn failure.
+        if (opts.cancelSignal?.aborted) {
+          throw new TerminalAttachCanceledError(opts.sessionId)
+        }
+        if (process.platform === 'win32') {
+          throw formatPtySpawnError(error, launch.shellPath, launch.spawnCwd)
+        }
+        throw error
       }
-      if (process.platform === 'win32') {
-        throw formatPtySpawnError(error, launch.shellPath, launch.spawnCwd)
-      }
-      throw error
     }
 
-    // Recorded here too: the shell outlives an app that quits before writing its own record.
-    noteTerminalRuntimeReleaseUser(
-      env,
-      [spawned.shellPath, ...launch.shellArgs],
-      spawned.process.pid
-    )
-    return createDaemonPtySubprocessHandle({
-      process: spawned.process,
-      physicalOwner: spawned.physicalOwner,
-      shellPath: spawned.shellPath,
-      spawnCwd: spawned.spawnCwd,
-      env,
-      startupCommandDeliveredInShellArgs:
-        spawned.startupCommandDeliveredInShellArgs ?? launch.startupCommandDeliveredInShellArgs,
-      reportsChildExitStatus: spawned.reportsChildExitStatus,
-      requestedCwd: opts.cwd,
-      sessionId: opts.sessionId,
-      startupAgentRecognition: launch.startupAgentRecognition,
-      // Claimed here, synchronously with the handle's own subscription, so no event falls between.
-      ...(spawned.claimStartupEvents ? { startupEvents: spawned.claimStartupEvents() } : {})
-    })
+    const createHandle = (spawned: SpawnedDaemonPty): SubprocessHandle =>
+      createDaemonPtySubprocessHandle({
+        process: spawned.process,
+        physicalOwner: spawned.physicalOwner,
+        shellPath: spawned.shellPath,
+        spawnCwd: spawned.spawnCwd,
+        env,
+        startupCommandDeliveredInShellArgs:
+          spawned.startupCommandDeliveredInShellArgs ?? launch.startupCommandDeliveredInShellArgs,
+        reportsChildExitStatus: spawned.reportsChildExitStatus,
+        requestedCwd: opts.cwd,
+        sessionId: opts.sessionId,
+        startupAgentRecognition: launch.startupAgentRecognition,
+        // Claimed here, synchronously with the handle's own subscription, so no event falls between.
+        ...(spawned.claimStartupEvents ? { startupEvents: spawned.claimStartupEvents() } : {})
+      })
+
+    const finalizeHandle = (
+      activeSpawned: SpawnedDaemonPty,
+      activeHandle: SubprocessHandle
+    ): SubprocessHandle => {
+      // Recorded here too: the shell outlives an app that quits before writing its own record.
+      noteTerminalRuntimeReleaseUser(
+        env,
+        [activeSpawned.shellPath, ...launch.shellArgs],
+        activeSpawned.process.pid
+      )
+      return activeHandle
+    }
+
+    let spawned = await spawnPty()
+    let handle = createHandle(spawned)
+    if (!isWslShellPath(spawned.shellPath)) {
+      return finalizeHandle(spawned, handle)
+    }
+
+    // Why: wsl.exe dies in a few hundred ms with E_UNEXPECTED under spawn load, and
+    // Chinese Windows prints 灾难性故障 instead of "Catastrophic failure".
+    const observeMs = process.env.VITEST ? 0 : WSL_SERVICE_FAILURE_OBSERVE_MS
+    const retryDelayMs = process.env.VITEST ? 0 : WSL_SERVICE_FAILURE_RETRY_DELAY_MS
+    for (let attempt = 1; attempt < WSL_SERVICE_FAILURE_ATTEMPTS; attempt++) {
+      if (!(await wslPtyStartupShouldRetry(spawned.process, observeMs))) {
+        return finalizeHandle(spawned, handle)
+      }
+      if (opts.isCanceled?.()) {
+        throw new TerminalAttachCanceledError(opts.sessionId)
+      }
+      try {
+        spawned.process.kill()
+      } catch {
+        // The failed wsl.exe has already exited.
+      }
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
+      if (opts.isCanceled?.()) {
+        throw new TerminalAttachCanceledError(opts.sessionId)
+      }
+      spawned = await spawnPty()
+      handle = createHandle(spawned)
+    }
+    return finalizeHandle(spawned, handle)
   } finally {
     await work.finish()
     opts.onCreationDisposition?.(await work.completion)
   }
+}
+
+function isWslShellPath(shellPath: string): boolean {
+  const name = shellPath.replace(/\\/g, '/').split('/').pop()?.toLowerCase()
+  return name === 'wsl.exe' || name === 'wsl'
 }

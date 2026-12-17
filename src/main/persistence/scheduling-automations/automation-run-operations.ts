@@ -1,3 +1,14 @@
+import type {
+  YunxiaoRequirementGateOutcome,
+  YunxiaoTodoPoolItem,
+  YunxiaoTodoPoolStatus
+} from '../../../shared/yunxiao-types'
+import {
+  reconcileAutomationRunTodoPool,
+  resolveUpdatedRunYunxiaoFields,
+  setAutomationRunYunxiaoTodoPoolClaim
+} from './automation-run-todo-pool-state'
+export { setAutomationRunYunxiaoTodoPoolClaim }
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {
@@ -5,6 +16,7 @@ import {
   isFinalAutomationRunStatus,
   type AutomationDispatchResult,
   type AutomationRun,
+  type AutomationRunStatus,
   type AutomationRunTrigger,
   type ReadonlyAutomationRun
 } from '../../../shared/automations/history/automation-run'
@@ -23,8 +35,6 @@ import {
   compareAutomationRunsNewestFirst,
   paginateAutomationRuns
 } from '../../../shared/automations/history/automation-run-cursor'
-import type { HostWorktreeTarget } from '../../../shared/worktree/host-qualified-identity'
-import { parseWorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
 import { foldOccurrence, touchAutomation } from './automation-run-occurrence-folding'
 import {
   normalizeAutomationPrecheckResult,
@@ -33,10 +43,10 @@ import {
   normalizeAutomationRunTerminalPtyId,
   normalizeAutomationRunWorkspaceDisplayName
 } from './automation-context-migration'
+export { snapshotAutomationRunWorkspaceDisplayName } from './automation-run-workspace-display-name'
 
 import {
   computeCreatedAutomationRunDelta,
-  computeUpdatedRunsDelta,
   replaceAutomationRunById,
   type AutomationRunsDelta
 } from '../loading-store/automation-state/automation-runs-change-tracker'
@@ -51,6 +61,22 @@ export type AutomationRunOperations = {
   ) => void
   recordManualRun: () => void
   getWorkspaceDisplayName: (workspaceId: string | null | undefined) => string | null
+  applyYunxiaoRequirementGateOutcome?: (args: {
+    runId: string
+    itemIds?: readonly string[]
+    outcome: YunxiaoRequirementGateOutcome
+  }) => YunxiaoTodoPoolItem[]
+  updateYunxiaoTodoPoolClaimStatus?: (args: {
+    runId: string
+    itemIds?: readonly string[]
+    excludeItemIds?: readonly string[]
+    poolStatus: Extract<
+      YunxiaoTodoPoolStatus,
+      'dispatched' | 'done' | 'failed' | 'needs-clarification'
+    >
+    automationRunStatus?: AutomationRunStatus
+    error?: string | null
+  }) => YunxiaoTodoPoolItem[]
 }
 
 function normalizedNewestFirst(runs: readonly AutomationRun[]): readonly ReadonlyAutomationRun[] {
@@ -138,6 +164,9 @@ export function createAutomationRun(
     terminalPtyId: null,
     outputSnapshot: null,
     precheckResult: null,
+    yunxiaoTodoPoolClaim: null,
+    yunxiaoRequirementOutcomes: null,
+    yunxiaoRequirementOutcome: null,
     usage: null,
     error: null,
     startedAt: null,
@@ -215,6 +244,9 @@ export function updateAutomationRun(
   const workspaceDisplayName = Object.hasOwn(result, 'workspaceDisplayName')
     ? normalizeAutomationRunWorkspaceDisplayName(result.workspaceDisplayName ?? null)
     : null
+  const outputSnapshot = Object.hasOwn(result, 'outputSnapshot')
+    ? normalizeAutomationRunOutputSnapshot(result.outputSnapshot)
+    : normalizeAutomationRunOutputSnapshot(current.outputSnapshot)
   const updated: AutomationRun = {
     ...current,
     status: result.status,
@@ -236,12 +268,11 @@ export function updateAutomationRun(
     terminalPtyId: Object.hasOwn(result, 'terminalPtyId')
       ? normalizeAutomationRunTerminalPtyId(result.terminalPtyId)
       : normalizeAutomationRunTerminalPtyId(current.terminalPtyId),
-    outputSnapshot: Object.hasOwn(result, 'outputSnapshot')
-      ? normalizeAutomationRunOutputSnapshot(result.outputSnapshot)
-      : normalizeAutomationRunOutputSnapshot(current.outputSnapshot),
+    outputSnapshot,
     precheckResult: Object.hasOwn(result, 'precheckResult')
       ? normalizeAutomationPrecheckResult(result.precheckResult)
       : normalizeAutomationPrecheckResult(current.precheckResult),
+    ...resolveUpdatedRunYunxiaoFields(current, result, outputSnapshot),
     usage: Object.hasOwn(result, 'usage') ? (result.usage ?? null) : (current.usage ?? null),
     // Its other fields (terminal references, usage) still update; its outcome is the cancel.
     error:
@@ -271,6 +302,7 @@ export function updateAutomationRun(
   const prev = operations.state.automationRuns
   const { nextRuns, delta } = replaceAutomationRunById(prev, result.runId, updated)
   operations.state.automationRuns = nextRuns
+  reconcileAutomationRunTodoPool(operations, updated)
   operations.recordAutomationRunsDelta?.(delta, prev, nextRuns)
   if (!isFinalAutomationRunStatus(current.status) && isFinalAutomationRunStatus(updated.status)) {
     // Final runs stop pinning workspace metadata (#17775).
@@ -279,38 +311,4 @@ export function updateAutomationRun(
   touchAutomation(operations.state, updated.automationId, now)
   operations.flush()
   return updated
-}
-
-export function snapshotAutomationRunWorkspaceDisplayName(
-  operations: AutomationRunOperations,
-  target: HostWorktreeTarget,
-  displayName: string
-): number {
-  const normalizedDisplayName = normalizeAutomationRunWorkspaceDisplayName(displayName)
-  if (!normalizedDisplayName) {
-    return 0
-  }
-  // Folder UUIDs are globally unique even when the run's project host differs.
-  const hostScoped = parseWorkspaceKey(target.id)?.type !== 'folder'
-  const prev = operations.state.automationRuns
-  const updatedRuns: AutomationRun[] = []
-  const next = (prev ?? []).map((run) => {
-    if (
-      run.workspaceId !== target.id ||
-      // Match same-ID runs by host when their context provides proof.
-      (hostScoped && run.runContext && run.runContext.hostId !== target.hostId) ||
-      run.workspaceDisplayName === normalizedDisplayName
-    ) {
-      return run
-    }
-    const nextRun = { ...run, workspaceDisplayName: normalizedDisplayName }
-    updatedRuns.push(nextRun)
-    return nextRun
-  })
-  operations.state.automationRuns = next
-  operations.recordAutomationRunsDelta?.(computeUpdatedRunsDelta(updatedRuns), prev, next)
-  if (updatedRuns.length > 0) {
-    operations.flush()
-  }
-  return updatedRuns.length
 }

@@ -1,3 +1,4 @@
+import type { SleepingAgentSessionRecord } from '../../../../../shared/agent-session/lifecycle/agent-session-resume'
 import type { StateCreator } from 'zustand'
 import type { AppState } from '../../types'
 import { runtimeEnvironmentIdForWorkspaceOwner } from '@/lib/workspace/ownership/resolve-owner'
@@ -10,13 +11,15 @@ import {
   type RecentlyClosedTabPosition
 } from '../../slices/tabs/recently-closed-tab-position'
 
-/** Reopen user-closed terminals as fresh shells at original cwd, never old PTYs, scrollback or agent sessions (Ghostty semantics). */
+/** Snapshot of a terminal tab captured at user-initiated close time. Standard
+ *  reopen creates a fresh shell; explicit session restore resumes captured agents. */
 export type ClosedTerminalTabSnapshot = {
   startupCwd?: string
   shellOverride?: string
   customTitle?: string
   color?: string
   position?: RecentlyClosedTabPosition
+  agentSessions?: SleepingAgentSessionRecord[]
 }
 
 const MAX_RECENT_CLOSED_TERMINAL_TABS = 10

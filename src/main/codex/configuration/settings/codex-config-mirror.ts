@@ -38,8 +38,8 @@ export function syncSystemConfigIntoManagedCodexHome(
   }
 ): boolean {
   const result = mirrorSystemConfigIntoManagedCodexHome(homes)
+  // Apply the daemon guard even on mirror stalls so long home paths can still launch Codex.
   if (!result.ran) {
-    // Apply the daemon guard even on mirror stalls so long home paths can still launch Codex.
     ensureCodexDaemonSocketGuard(homes.runtimeHomePath)
   }
   return result.complete

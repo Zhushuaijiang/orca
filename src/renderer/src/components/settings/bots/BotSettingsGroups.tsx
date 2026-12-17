@@ -115,11 +115,25 @@ export function BotAccountGroup({ account }: { account: BotSettingsAccount }): R
   )
 }
 
-function connectorSummary(
+export function connectorSummary(
   id: BotConnector['id'],
   bots: readonly Bot[],
   googleConnected: boolean
 ): string {
+  if (id === 'dingtalk') {
+    const dingtalkBots = bots.filter((bot) => Boolean(bot.dingtalk))
+    if (dingtalkBots.length === 0) {
+      return translate('settings.bots.noDingTalkBots', 'No bots on DingTalk yet')
+    }
+    if (dingtalkBots.length === 1) {
+      const appName =
+        dingtalkBots[0]?.dingtalk?.appName ?? translate('bots.dingtalk.name', 'DingTalk')
+      return translate('settings.bots.dingTalkConnectedOne', '1 bot · {{appName}}', { appName })
+    }
+    return translate('settings.bots.dingTalkConnectedMany', '{{count}} bots', {
+      count: dingtalkBots.length
+    })
+  }
   const connected =
     id === 'linear'
       ? bots.some((bot) => bot.linear)

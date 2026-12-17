@@ -16,7 +16,8 @@ import {
   migrateStoredWebSettings,
   needsChatUiChoiceCarry,
   retainOriginalWebChatSetting,
-  runtimeChatPermissionSetting
+  runtimeChatPermissionSetting,
+  runtimeTaskProviderSettings
 } from './web-preference-normalization'
 import { callRuntimeResult } from '../../runtime/client/web-runtime-calls'
 import { followHostVoiceSettings } from '../agents/web-speech-api'
@@ -38,7 +39,7 @@ function isStoredSettingsObject(raw: string | null): boolean {
   }
   try {
     const parsed: unknown = JSON.parse(raw)
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+    return Boolean(parsed) && typeof parsed === 'object' && !Array.isArray(parsed)
   } catch {
     return false
   }
@@ -185,6 +186,7 @@ export async function getRuntimeBackedStoredSettings(): Promise<GlobalSettings> 
     // Read-only host capability; a host without a sharing service omits it, which must not keep a stale local grant.
     runtimeSettings.artifactSharingEnabled = result.settings.artifactSharingEnabled === true
     runtimeSettings.agentSkillSharingEnabled = result.settings.agentSkillSharingEnabled === true
+    Object.assign(runtimeSettings, runtimeTaskProviderSettings(result.settings, local))
     return settingsForActiveVisibilityOwner(settleRuntimeSettings(runtimeSettings))
   } catch {
     // Why: unpaired/offline web clients keep a local settings fallback.
@@ -223,21 +225,20 @@ export async function syncRuntimeBackedSettings(
     if (visibilityDefaults) {
       runtimeUpdates.worktreeVisibilityDefaults = visibilityDefaults
     }
-    Object.assign(runtimeUpdates, cardPreferences.updates(updates, requestedEnvironment.id))
-    if (typeof updates.minimaxGroupId === 'string') {
-      runtimeUpdates.minimaxGroupId = updates.minimaxGroupId
-    }
-    if (typeof updates.minimaxUsageModels === 'string') {
-      runtimeUpdates.minimaxUsageModels = updates.minimaxUsageModels
-    }
-    if (updates.minimaxEndpoint === 'overseas' || updates.minimaxEndpoint === 'cn') {
-      runtimeUpdates.minimaxEndpoint = updates.minimaxEndpoint
-    }
-    if (Array.isArray(updates.prBotAuthorOverrides)) {
-      runtimeUpdates.prBotAuthorOverrides = normalizePRBotAuthorOverrides(
-        updates.prBotAuthorOverrides
-      )
-    }
+    Object.assign(runtimeUpdates, cardPreferences.updates(updates, requestedEnvironment.id), {
+      ...(typeof updates.minimaxGroupId === 'string'
+        ? { minimaxGroupId: updates.minimaxGroupId }
+        : {}),
+      ...(typeof updates.minimaxUsageModels === 'string'
+        ? { minimaxUsageModels: updates.minimaxUsageModels }
+        : {}),
+      ...(updates.minimaxEndpoint === 'overseas' || updates.minimaxEndpoint === 'cn'
+        ? { minimaxEndpoint: updates.minimaxEndpoint }
+        : {}),
+      ...(Array.isArray(updates.prBotAuthorOverrides)
+        ? { prBotAuthorOverrides: normalizePRBotAuthorOverrides(updates.prBotAuthorOverrides) }
+        : {})
+    })
     Object.assign(runtimeUpdates, await chatSettings.updates(updates, requestedEnvironment))
     if (Object.keys(runtimeUpdates).length > 0) {
       try {
@@ -290,7 +291,7 @@ export async function updateRuntimePRBotAuthorOverride(args: {
 }): Promise<GlobalSettings> {
   if (requireActiveEnvironmentOrNull()) {
     // Why: don't report a successful mark the authoritative runtime failed to persist and will later overwrite.
-    const result = await callRuntimeResult<{ settings: Partial<GlobalSettings> }>(
+    const result = await callRuntimeResult<SettingsResult>(
       'settings.updatePRBotAuthorOverride',
       args,
       15_000

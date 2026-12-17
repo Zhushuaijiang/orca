@@ -1,5 +1,8 @@
 import type { AutomationUsageClient } from '../../shared/backend/backend-service-contract'
 import { readAutomationRunReceipt } from './launch/automation-run-receipt'
+import { resolveForkAutomationLaunchPreferences } from './launch/automation-workspace-create'
+import { createRuntimeRequirementDeepening } from './runtime-yunxiao-requirement-deepening'
+import { setRequirementDeepeningDeps } from './yunxiao-requirement-deepening'
 import { tuiAgentDisplayName } from '../../shared/agent-launch/catalog/tui-agent-display-names'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -118,7 +121,8 @@ export function createRuntimeAutomationService(input: {
       const deps = terminalLaunchDeps ?? (await loadTerminalLaunchDeps())
       const opened = await deps.launchAutomationTerminalAgent(runtime, {
         ...request,
-        runs: store.listAutomationRuns(request.automation.id)
+        runs: store.listAutomationRuns(request.automation.id),
+        launchPreferences: await resolveForkAutomationLaunchPreferences(store, request.automation)
       })
       // Let the watcher retry wait timeouts until completion or its observation deadline.
       return finishLaunch(deps, request, opened)
@@ -138,6 +142,8 @@ export function createRuntimeAutomationService(input: {
         store.listAutomations().find((entry) => entry.id === run.automationId)?.agentId
       )
   })
+  // Why (fork): deepening is the default before any Yunxiao todo pool item is dispatched.
+  setRequirementDeepeningDeps(createRuntimeRequirementDeepening(runtime))
   const service = new AutomationService(store, {
     claudeUsage,
     codexUsage,

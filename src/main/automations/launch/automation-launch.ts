@@ -1,3 +1,4 @@
+import type { YunxiaoRequirementGateOutcome } from '../../../shared/yunxiao-types'
 import type {
   Automation,
   AutomationBotResultsTo
@@ -40,6 +41,9 @@ export type AutomationLaunch = {
     {
       status: 'completed' | 'dispatch_failed'
       outputSnapshot?: AutomationRunOutputSnapshot | null
+      yunxiaoRequirementOutcomes?: YunxiaoRequirementGateOutcome[] | null
+      /** @deprecated Use yunxiaoRequirementOutcomes for per-item batch results. */
+      yunxiaoRequirementOutcome?: YunxiaoRequirementGateOutcome | null
       error?: string | null
     } & AutomationRunFailureCodeFields
   >

@@ -167,9 +167,11 @@ export function accessDecisionCopy(
             text:
               row.connector === 'slack'
                 ? mobileBotAccessCopy(t, 'reachSlack', { name: bot.name })
-                : row.connector === 'github'
-                  ? mobileBotAccessCopy(t, 'confirmGitHub')
-                  : mobileBotAccessCopy(t, 'confirmLinear')
+                : row.connector === 'dingtalk'
+                  ? mobileBotAccessCopy(t, 'reachDingTalk', { name: bot.name })
+                  : row.connector === 'github'
+                    ? mobileBotAccessCopy(t, 'confirmGitHub')
+                    : mobileBotAccessCopy(t, 'confirmLinear')
           }
       }
     })

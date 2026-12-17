@@ -1,3 +1,5 @@
+import { getDfHisEnvironmentPaneSearchEntries } from '@/components/settings/dfhis-environment-search'
+import { getAuxiliaryModelSearchEntries } from '@/components/settings/auxiliary-model-search'
 import { LinearIcon } from '@/components/icons/LinearIcon'
 import { getAccountsPaneSearchEntries } from '@/components/settings/accounts/accounts-search'
 import { getAgentsPaneSearchEntries } from '@/components/settings/agents/agents-search'
@@ -24,6 +26,7 @@ import {
   MousePointerClick,
   Network,
   Plug,
+  ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   UserCog
@@ -57,6 +60,14 @@ export function buildCapabilitySettingsSections(
         includeDeleteAgentHistory: !isWebClient,
         includeCodexTerminalServerIsolation: !isWebClient
       }),
+      group: 'capabilities'
+    },
+    {
+      id: 'auxiliary-models',
+      title: translate('auxiliary.title', 'Auxiliary models'),
+      description: translate('auxiliary.description', 'Choose an agent and model for each task.'),
+      icon: Bot,
+      searchEntries: getAuxiliaryModelSearchEntries(),
       group: 'capabilities'
     },
     ...(mcpServersAvailable
@@ -215,6 +226,20 @@ export function buildSetupSettingsSections(
           }
         ]
       : []),
+    {
+      id: 'dfhis-environment',
+      title: translate(
+        'auto.hooks.useSettingsNavigationMetadata.dfhisEnvironmentTitle',
+        'DFHIS Setup'
+      ),
+      description: translate(
+        'auto.hooks.useSettingsNavigationMetadata.dfhisEnvironmentDescription',
+        'Check GitLab, Yunxiao MCP, HIS MCP, local HIS paths, and the DFHIS workflow pack before team workflows start.'
+      ),
+      icon: ShieldCheck,
+      searchEntries: getDfHisEnvironmentPaneSearchEntries(),
+      group: 'setup'
+    },
     {
       id: 'integrations',
       title: t('auto.hooks.useSettingsNavigationMetadata.2b043783ef', 'Integrations'),

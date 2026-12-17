@@ -1,3 +1,4 @@
+import { applyAuxiliaryWorkflowRoute } from '../../auxiliary-workflow-routing'
 import { trimActionArgumentDocument } from './recipes/source-control-action-argument-document'
 import {
   selectSourceControlActionRecipe,
@@ -5,6 +6,7 @@ import {
   type SelectedSourceControlActionRecipe
 } from './recipes/source-control-action-selection'
 import type { GlobalSettings } from '../../settings/global-settings-types'
+import { getRepoExecutionHostId } from '../../execution-host/execution-host'
 import type { Repo } from '../../repository/repo-types'
 import {
   readSourceControlActionDefault,
@@ -244,8 +246,33 @@ export function captureSourceControlActionSelection(input: {
   }
 }
 
-export function resolveSourceControlActionRecipe(
-  input: Parameters<typeof captureSourceControlActionSelection>[0]
-): SelectedSourceControlActionRecipe {
-  return selectSourceControlActionRecipe(captureSourceControlActionSelection(input))
+export function resolveSourceControlActionRecipe(input: {
+  settings:
+    | (Pick<GlobalSettings, 'sourceControlAi' | 'commitMessageAi'> &
+        Partial<Pick<GlobalSettings, 'auxiliaryModels' | 'defaultTuiAgent' | 'disabledTuiAgents'>>)
+    | null
+    | undefined
+  discoveryHostKey?: string
+  repo?:
+    | (Pick<Repo, 'sourceControlAi'> & Partial<Pick<Repo, 'connectionId' | 'executionHostId'>>)
+    | null
+  actionId: AiActionId
+}): SelectedSourceControlActionRecipe {
+  const selection = captureSourceControlActionSelection(input)
+  const selected = selectSourceControlActionRecipe(selection)
+  const repoAuthorsLaunchFields =
+    selection.source.scope === 'repo' &&
+    (selection.source.authoredAgentId !== undefined || selection.source.ownsArgs)
+  if (repoAuthorsLaunchFields) {
+    return selected
+  }
+  const repoHostId = input.repo ? getRepoExecutionHostId(input.repo) : 'local'
+  // Route launch actions through auxiliary models only when the repo authored neither agent nor args.
+  const routed = applyAuxiliaryWorkflowRoute(
+    input.settings,
+    input.actionId,
+    selected,
+    input.discoveryHostKey ?? repoHostId
+  )
+  return { ...routed, resolvedChoiceSources: selected.resolvedChoiceSources }
 }

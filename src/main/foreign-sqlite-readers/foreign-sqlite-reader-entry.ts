@@ -38,7 +38,9 @@ const OPENCODE_REQUEST_KINDS: Record<OpenCodeSqliteWorkerRequest['kind'], true> 
   'hermes-history': true,
   'hermes-exists': true,
   'fork-coverage': true,
-  'stored-session-ids': true
+  'stored-session-ids': true,
+  'antigravity-summaries': true,
+  'yunxiao-search': true
 }
 
 function isOpenCodeRequest(request: ReaderRequest): request is OpenCodeSqliteWorkerRequest {

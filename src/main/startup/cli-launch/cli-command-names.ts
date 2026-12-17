@@ -7,6 +7,7 @@ export const CLI_COMMAND_NAMES = [
   'artifacts',
   'auth',
   'automations',
+  'auxiliary',
   'back',
   'bot',
   'browser',
@@ -93,5 +94,6 @@ export const CLI_COMMAND_NAMES = [
   'vm',
   'wait',
   'webhooks',
-  'worktree'
+  'worktree',
+  'yunxiao'
 ] as const

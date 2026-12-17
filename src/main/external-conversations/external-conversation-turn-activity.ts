@@ -158,6 +158,20 @@ export class ConversationTurnActivity {
     this.planReads.delete(paneKey)
   }
 
+  forgetWhere(predicate: (paneKey: string) => boolean): void {
+    const keys = new Set([
+      ...this.timers.keys(),
+      ...this.told.keys(),
+      ...this.planRead.keys(),
+      ...this.planReads.keys()
+    ])
+    for (const paneKey of keys) {
+      if (predicate(paneKey)) {
+        this.forget(paneKey)
+      }
+    }
+  }
+
   clear(): void {
     for (const timer of this.timers.values()) {
       clearTimeout(timer)

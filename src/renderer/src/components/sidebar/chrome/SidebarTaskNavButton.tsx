@@ -1,5 +1,5 @@
 import React from 'react'
-import { EyeOff, Github, Gitlab, List } from 'lucide-react'
+import { Cloud, EyeOff, GitMerge, Github, Gitlab, List } from 'lucide-react'
 import { JiraIcon } from '@/components/icons/JiraIcon'
 import { LinearIcon } from '@/components/icons/LinearIcon'
 import {
@@ -18,6 +18,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import { isGitRepoKind } from '../../../../../shared/repository/repo-kind'
 import { getGitHubLandingQuery } from '../../../../../shared/work-items/task-github-search'
 import {
+  DEFAULT_TASK_SOURCE,
   normalizeVisibleTaskProviders,
   restoreAvailableDefaultTaskProvider,
   resolveVisibleTaskProvider
@@ -66,7 +67,7 @@ export function SidebarTaskNavButton(): React.JSX.Element | null {
   const repoMap = useRepoMap()
   const showTasksButton = useAppStore((s) => s.settings?.showTasksButton !== false)
   const rawVisibleTaskProviders = useAppStore((s) => s.settings?.visibleTaskProviders)
-  const defaultTaskSource = useAppStore((s) => s.settings?.defaultTaskSource ?? 'github')
+  const defaultTaskSource = useAppStore((s) => s.settings?.defaultTaskSource ?? DEFAULT_TASK_SOURCE)
   const preflightStatus = useAppStore((s) => s.preflightStatus)
   const preflightStatusChecked = useAppStore((s) => s.preflightStatusChecked)
   const preflightStatusContextKey = useAppStore((s) => s.preflightStatusContextKey)
@@ -205,6 +206,25 @@ export function SidebarTaskNavButton(): React.JSX.Element | null {
                 onOpen={() => openTaskPage({ taskSource: 'jira' })}
               >
                 <JiraIcon className="size-3.5" />
+              </TaskProviderShortcut>
+            ) : null}
+            {visibleTaskProviders.includes('yunxiao') ? (
+              <TaskProviderShortcut
+                label={t('auto.components.sidebar.SidebarNav.yunxiaoTasks', 'Open Yunxiao tasks')}
+                onOpen={() => openTaskPage({ taskSource: 'yunxiao' })}
+              >
+                <Cloud className="size-3.5" />
+              </TaskProviderShortcut>
+            ) : null}
+            {visibleTaskProviders.includes('code-merge') ? (
+              <TaskProviderShortcut
+                label={t(
+                  'auto.components.sidebar.SidebarNav.codeMergeTasks',
+                  'Open code merge tasks'
+                )}
+                onOpen={() => openTaskPage({ taskSource: 'code-merge' })}
+              >
+                <GitMerge className="size-3.5" />
               </TaskProviderShortcut>
             ) : null}
           </span>

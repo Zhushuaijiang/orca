@@ -15,6 +15,7 @@ import type {
 import type {
   AiVaultFirstUserPromptArgs,
   AiVaultListArgs,
+  AiVaultSession,
   AiVaultSubagentListArgs
 } from '../../../shared/ai-vault/contracts/ai-vault-types'
 import type { AiVaultSessionTitlesArgs } from '../../../shared/ai-vault/contracts/ai-vault-session-title'
@@ -66,6 +67,8 @@ export const aiVaultApi = {
     ipcRenderer.invoke('aiVault:getFirstUserPrompt', args),
   deleteSession: (args: AiVaultDeleteSessionArgs): Promise<AiVaultDeleteSessionResult> =>
     ipcRenderer.invoke('aiVault:deleteSession', args),
+  searchYunxiaoSessions: (args: { yunxiaoId: string }): Promise<{ sessions: AiVaultSession[] }> =>
+    ipcRenderer.invoke('aiVault:searchYunxiaoSessions', args),
   onWindowFocused: (callback: () => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent) => callback()
     ipcRenderer.on('aiVault:windowFocused', listener)

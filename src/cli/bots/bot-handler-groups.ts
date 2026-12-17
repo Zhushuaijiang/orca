@@ -158,5 +158,10 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
       'slack attach'
     ],
     load: async () => (await import('../slack/slack.js')).SLACK_HANDLERS
+  },
+  {
+    name: 'dingtalk',
+    keys: ['dingtalk status', 'dingtalk groups', 'dingtalk post'],
+    load: async () => (await import('../dingtalk/dingtalk.js')).DINGTALK_HANDLERS
   }
 ]

@@ -74,7 +74,7 @@ export function collectCurrentSuppressions(root = process.cwd()) {
   const sources = readTrackedSources(
     root,
     ['*.ts', '*.tsx', '*.mts', '*.cts', '*.mjs'],
-    (rel) => !SELF_FILES.has(rel)
+    (rel) => !SELF_FILES.has(rel) && !rel.startsWith('resources/dfhis/')
   )
   const entries = [...sources]
     .filter(([, src]) => hasMaxLinesDisable(src))

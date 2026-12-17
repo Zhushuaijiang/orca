@@ -46,6 +46,18 @@ export function antigravityHistoryPathForBrainDir(brainDir: string): string {
   return join(dirname(brainDir), 'history.jsonl')
 }
 
+export function antigravityHistoryPathFromTranscriptPath(filePath: string): string | null {
+  if (!isAntigravityTranscriptPath(filePath)) {
+    return null
+  }
+  const brainDir = dirname(dirname(dirname(dirname(filePath))))
+  return antigravityHistoryPathForBrainDir(brainDir)
+}
+
+export function antigravitySummariesDbPath(historyPath: string): string {
+  return join(dirname(historyPath), 'conversation_summaries.db')
+}
+
 /** `<home>/conversations/<id>.meta`, where the ACP server records the session's cwd. */
 export function antigravityAcpSessionMetadataPath(historyPath: string, sessionId: string): string {
   return join(dirname(historyPath), 'conversations', `${sessionId}.meta`)

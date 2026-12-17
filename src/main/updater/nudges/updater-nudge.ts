@@ -14,6 +14,9 @@ export abstract class UpdaterNudge extends UpdaterBuildSelection {
     if (!app.isPackaged || !this.areBackgroundUpdateChecksEnabled()) {
       return
     }
+    if (this.isReleaseFeedDisabled()) {
+      return
+    }
     if (this.nudgeCheckInFlight) {
       return
     }

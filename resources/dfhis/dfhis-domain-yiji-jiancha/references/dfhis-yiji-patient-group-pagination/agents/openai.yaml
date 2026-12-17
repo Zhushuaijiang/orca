@@ -1,0 +1,3 @@
+interface:
+  display_name: "DFHIS 医技患者组分页"
+  short_description: "医技检查划价与检验执行的患者分页和身份保真规则"

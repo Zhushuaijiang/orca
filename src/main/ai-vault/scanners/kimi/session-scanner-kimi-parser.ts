@@ -1,14 +1,19 @@
+import { dirname, join } from 'node:path'
 import {
   throwIfAiVaultScanCancelled,
   waitForAiVaultScan
 } from '../../scan-lifecycle/ai-vault-scan-cancellation'
 import {
   openTranscriptReadStream,
+  wslGatedReaddir,
   wslGatedReadFile
 } from '../../../native-chat/transcript-filesystem/wsl-transcript-fs-access'
 import { WslTranscriptFsError } from '../../../native-chat/transcript-filesystem/wsl-transcript-fs-error'
 import { createInterface } from 'node:readline'
-import type { AiVaultSession } from '../../../../shared/ai-vault/contracts/ai-vault-types'
+import type {
+  AiVaultSession,
+  AiVaultTokenUsage
+} from '../../../../shared/ai-vault/contracts/ai-vault-types'
 import {
   createAccumulator,
   finalizeSession,
@@ -30,7 +35,7 @@ import {
 } from '../../parsing/session-scanner-text-normalization'
 import { extractString } from '../../../../shared/text/trimmed-string'
 import { parseJsonObject } from '../../parsing/session-json-object'
-import { numberValue } from '../../parsing/session-scanner-token-values'
+import { addTokenUsage, numberValue } from '../../parsing/session-scanner-token-values'
 
 // State supplies metadata, session_index supplies cwd, and the wire transcript supplies messages and usage.
 export async function parseKimiSessionFile(
@@ -61,7 +66,12 @@ export async function parseKimiSessionFile(
   }
 
   const sessionId = kimiSessionIdFromStatePath(file.path)
-  const accumulator = createAccumulator({ agent: 'kimi', file, sessionId, messages })
+  const accumulator = createAccumulator({
+    agent: 'kimi',
+    file,
+    sessionId,
+    messages
+  })
 
   // Kimi resume requires the indexed work directory; session IDs alone are not sufficient.
   const workDirBySessionId = await readKimiWorkDirBySessionId(
@@ -76,13 +86,77 @@ export async function parseKimiSessionFile(
   updateTimeline(accumulator, stateRecord.createdAt)
   updateTimeline(accumulator, stateRecord.updatedAt)
 
-  await consumeKimiWireTranscript(
-    accumulator,
-    kimiPrimaryAgentWirePath(file.path, stateRecord),
-    signal
-  )
+  const primaryWirePath = kimiPrimaryAgentWirePath(file.path, stateRecord)
+  await consumeKimiWireTranscript(accumulator, primaryWirePath, signal)
+  await consumeKimiSubagentUsage(accumulator, file.path, primaryWirePath, signal)
 
   return finalizeSession(accumulator, platform)
+}
+
+async function consumeKimiSubagentUsage(
+  accumulator: SessionAccumulator,
+  statePath: string,
+  primaryWirePath: string,
+  signal?: AbortSignal
+): Promise<void> {
+  let entries
+  try {
+    entries = await waitForAiVaultScan(
+      wslGatedReaddir(join(dirname(statePath), 'agents'), 'scan', signal),
+      signal
+    )
+  } catch (error) {
+    throwIfAiVaultScanCancelled(signal)
+    // Same rule as the primary transcript: a gate refusal must not be cached
+    // as an under-counted session.
+    if (
+      error instanceof WslTranscriptFsError ||
+      (error instanceof Error && error.name === 'AbortError')
+    ) {
+      throw error
+    }
+    return
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) {
+      continue
+    }
+    const wirePath = join(dirname(statePath), 'agents', entry.name, 'wire.jsonl')
+    if (wirePath === primaryWirePath) {
+      continue
+    }
+    await consumeKimiWireUsage(accumulator, wirePath, signal)
+  }
+}
+
+async function consumeKimiWireUsage(
+  accumulator: SessionAccumulator,
+  wirePath: string,
+  signal?: AbortSignal
+): Promise<void> {
+  const input = openTranscriptReadStream(wirePath, { encoding: 'utf-8' }, 'scan', signal)
+  const lines = createInterface({ input, crlfDelay: Infinity })
+  try {
+    for await (const line of lines) {
+      const record = parseJsonObject(line)
+      if (record?.type === 'usage.record') {
+        consumeKimiUsageRecord(accumulator, record)
+      }
+    }
+  } catch (error) {
+    throwIfAiVaultScanCancelled(signal)
+    // Subagent transcript not flushed yet — its usage simply stays uncounted.
+    // A gate refusal instead means a partial count must not be cached.
+    if (
+      error instanceof WslTranscriptFsError ||
+      (error instanceof Error && error.name === 'AbortError')
+    ) {
+      throw error
+    }
+  } finally {
+    lines.close()
+    input.destroy()
+  }
 }
 
 async function consumeKimiWireTranscript(
@@ -114,8 +188,7 @@ async function consumeKimiWireTranscript(
           accumulator.model = extractString(record.modelAlias) ?? accumulator.model
           break
         case 'usage.record':
-          accumulator.model = extractString(record.model) ?? accumulator.model
-          accumulator.totalTokens += kimiUsageTotal(record.usage, record.usageScope)
+          consumeKimiUsageRecord(accumulator, record)
           break
         case 'context.append_message':
           consumeKimiUserMessage(accumulator, record.message)
@@ -179,19 +252,40 @@ function consumeKimiLoopEvent(
   }
 }
 
-// Sum turn usage buckets; ignore session-scoped totals to avoid double-counting cumulative usage.
-function kimiUsageTotal(value: unknown, usageScope: unknown): number {
+function consumeKimiUsageRecord(
+  accumulator: SessionAccumulator,
+  record: Record<string, unknown>
+): void {
+  const usage = kimiUsageBreakdown(record.usage, record.usageScope)
+  if (!usage) {
+    return
+  }
+  accumulator.model = extractString(record.model) ?? accumulator.model
+  accumulator.totalTokens += usage.total
+  addTokenUsage(accumulator, extractString(record.model), usage)
+}
+
+// Kimi reports per-turn usage as {inputOther, output, inputCacheRead,
+// inputCacheCreation}; sum all four for a session total. Skip any future
+// cumulative ("session"-scoped) record so turn deltas are not double-counted.
+function kimiUsageBreakdown(value: unknown, usageScope: unknown): AiVaultTokenUsage | null {
   if (usageScope === 'session') {
-    return 0
+    return null
   }
   const usage = asRecord(value)
   if (!usage) {
-    return 0
+    return null
   }
-  return (
-    numberValue(usage.inputOther) +
-    numberValue(usage.output) +
-    numberValue(usage.inputCacheRead) +
-    numberValue(usage.inputCacheCreation)
-  )
+  const input = numberValue(usage.inputOther)
+  const cacheRead = numberValue(usage.inputCacheRead)
+  const cacheWrite = numberValue(usage.inputCacheCreation)
+  const output = numberValue(usage.output)
+  return {
+    input,
+    cacheRead,
+    cacheWrite,
+    output,
+    reasoning: 0,
+    total: input + cacheRead + cacheWrite + output
+  }
 }

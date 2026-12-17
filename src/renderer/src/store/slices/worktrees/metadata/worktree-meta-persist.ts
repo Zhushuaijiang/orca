@@ -1,3 +1,9 @@
+import {
+  REQUIREMENT_REVIEW_RUNTIME_CAPABILITY,
+  WORKTREE_RENAME_ERROR_DISMISS_RUNTIME_CAPABILITY,
+  WORKTREE_GITHUB_PR_SUPPRESSION_RUNTIME_CAPABILITY,
+  WORKTREE_LINKED_WORK_ITEM_CONTEXT_RUNTIME_CAPABILITY
+} from '../../../../../../shared/remote-runtime/protocol/worktree-runtime-capabilities'
 import { assertWorkspaceAttachmentWriteCapability } from '../../../../runtime/workspace-links/runtime-workspace-attachment-capabilities'
 import type { WorkspaceAttachmentMutation } from '../../../../../../shared/workspace-attachments/workspace-attachment-mutation'
 import { getLegacyWorkspaceReviewSelectionUpdates } from '../../../../../../shared/workspace-attachments/workspace-attachment-legacy'
@@ -8,11 +14,6 @@ import {
 } from '../../../../runtime/rpc/compatibility/runtime-capability-proof'
 import { callRuntimeRpc } from '../../../../runtime/rpc/calls/runtime-rpc-call'
 import { TASK_SOURCE_CONTEXT_RUNTIME_CAPABILITY } from '../../../../../../shared/work-items/task-source-runtime-capabilities'
-import {
-  WORKTREE_RENAME_ERROR_DISMISS_RUNTIME_CAPABILITY,
-  WORKTREE_GITHUB_PR_SUPPRESSION_RUNTIME_CAPABILITY,
-  WORKTREE_LINKED_WORK_ITEM_CONTEXT_RUNTIME_CAPABILITY
-} from '../../../../../../shared/remote-runtime/protocol/worktree-runtime-capabilities'
 import { toRuntimeWorktreeSelector } from '../../../../runtime/rpc/targets/runtime-worktree-selector'
 import { translate } from '@/i18n/i18n'
 import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
@@ -95,6 +96,13 @@ async function persistWorktreeMetaUntracked(
       updates: updates
     })
     return
+  }
+  if (target.kind === 'environment' && 'requirementReviews' in updates) {
+    await assertRuntimeEnvironmentCapability(
+      target.environmentId,
+      REQUIREMENT_REVIEW_RUNTIME_CAPABILITY,
+      'Update the remote runtime to save requirement reviews'
+    )
   }
   await assertWorkspaceAttachmentWriteCapability(target, updates)
   if (updates.firstAgentMessageRenameError === null && updates.displayName === undefined) {
