@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, lstat, mkdir, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { access, lstat, mkdir, realpath, rm, rmdir, unlink } from 'node:fs/promises'
 import { copyPath } from '../../shared/copy-path'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { UNIVERSAL_AGENT_SKILL_HOME_DIRECTORY } from '../../shared/agent-skill-home-directories'
+import { writePluginFileAtomically } from '../plugins/installation/plugin-atomic-file-write'
 import {
   getBundledSkillPackPath,
   getTargetManifestPath,
@@ -12,6 +14,11 @@ import {
   readManifest,
   shouldSkipPackFile
 } from '../skill-packs/bundled-skill-pack-files'
+import {
+  getErrnoCode,
+  skillPackTargetLockKey,
+  withSerializedSkillPackOperation
+} from '../skill-packs/skill-pack-path-serialization'
 import { DFHIS_BUNDLED_SKILL_PACK } from './dfhis-workflow-pack-targets'
 
 export type LegacyGeminiMirrorPolicy = 'none' | 'retire-if-exists' | 'sync-if-exists'
@@ -54,20 +61,26 @@ export const getBundledMcpRegisterScriptPath = (
     spec.registerScriptName ?? 'register_mcp.py'
   )
 
+function isEnoentError(error: unknown): boolean {
+  return getErrnoCode(error) === 'ENOENT'
+}
+
 async function copyCleanSkillDirectory(sourceDir: string, targetDir: string): Promise<void> {
-  const stagingDir = `${targetDir}.staging-${process.pid}-${Date.now()}`
-  await rm(stagingDir, { recursive: true, force: true })
-  await mkdir(path.dirname(targetDir), { recursive: true })
-  await copyPath(sourceDir, stagingDir, {
-    recursive: true,
-    filter: (src) => {
-      const rel = path.relative(sourceDir, src)
-      return !rel || !shouldSkipPackFile(rel, DFHIS_BUNDLED_SKILL_PACK.manifestFileName)
-    }
-  })
-  await rm(targetDir, { recursive: true, force: true })
-  await copyPath(stagingDir, targetDir, { recursive: true })
-  await rm(stagingDir, { recursive: true, force: true })
+  const stagingDir = `${targetDir}.staging-${process.pid}-${randomUUID()}`
+  try {
+    await mkdir(path.dirname(targetDir), { recursive: true })
+    await copyPath(sourceDir, stagingDir, {
+      recursive: true,
+      filter: (src) => {
+        const rel = path.relative(sourceDir, src)
+        return !rel || !shouldSkipPackFile(rel, DFHIS_BUNDLED_SKILL_PACK.manifestFileName)
+      }
+    })
+    await rm(targetDir, { recursive: true, force: true })
+    await copyPath(stagingDir, targetDir, { recursive: true })
+  } finally {
+    await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined)
+  }
 }
 
 async function refreshPackManifestAfterSelfHeal(
@@ -89,7 +102,7 @@ async function refreshPackManifestAfterSelfHeal(
     packageHash,
     ...(skillHashes ? { skillHashes } : {})
   }
-  await writeFile(
+  await writePluginFileAtomically(
     getTargetManifestPath(DFHIS_BUNDLED_SKILL_PACK, universalSkillsRoot),
     `${JSON.stringify(updated, null, 2)}\n`,
     { mode: 0o644 }
@@ -126,8 +139,15 @@ async function reconcileLegacyGeminiMirror(
       try {
         await unlink(legacySkillDir)
       } catch (error: unknown) {
+        if (isEnoentError(error)) {
+          return
+        }
         if (process.platform === 'win32') {
-          await rmdir(legacySkillDir)
+          await rmdir(legacySkillDir).catch((rmdirError: unknown) => {
+            if (!isEnoentError(rmdirError)) {
+              throw rmdirError
+            }
+          })
         } else {
           throw error
         }
@@ -136,10 +156,18 @@ async function reconcileLegacyGeminiMirror(
     }
     if (stat.isDirectory()) {
       const [legacyReal, canonicalReal] = await Promise.all([
-        realpath(legacySkillDir),
+        realpath(legacySkillDir).catch((error: unknown) => {
+          if (isEnoentError(error)) {
+            return null
+          }
+          throw error
+        }),
         realpath(targetSkillDir)
       ])
-      if (normalizePathForComparison(legacyReal) !== normalizePathForComparison(canonicalReal)) {
+      if (
+        legacyReal &&
+        normalizePathForComparison(legacyReal) !== normalizePathForComparison(canonicalReal)
+      ) {
         await rm(legacySkillDir, { recursive: true, force: true })
       }
     }
@@ -192,17 +220,20 @@ export async function ensureBundledSkillMcpFilesPresent(
   const universalSkillsRoot = getUniversalSkillsRoot(homeDirectory)
   const targetSkillDir = getUniversalSkillDir(spec.skillName, homeDirectory)
   const scriptPath = getBundledMcpScriptPath(spec, homeDirectory)
-  if ((await findMissingFilesInSkillDir(spec, targetSkillDir)).length > 0) {
-    const fallbackRoot = bundledPackDir ?? getBundledSkillPackPath(DFHIS_BUNDLED_SKILL_PACK)
-    const bundledSkillDir = path.join(fallbackRoot, spec.skillName)
-    if ((await findMissingFilesInSkillDir(spec, bundledSkillDir)).length === 0) {
-      await copyCleanSkillDirectory(bundledSkillDir, targetSkillDir)
-      await refreshPackManifestAfterSelfHeal(universalSkillsRoot, spec.skillName, targetSkillDir)
+  const targetKey = await skillPackTargetLockKey(universalSkillsRoot)
+  return withSerializedSkillPackOperation(targetKey, async () => {
+    if ((await findMissingFilesInSkillDir(spec, targetSkillDir)).length > 0) {
+      const fallbackRoot = bundledPackDir ?? getBundledSkillPackPath(DFHIS_BUNDLED_SKILL_PACK)
+      const bundledSkillDir = path.join(fallbackRoot, spec.skillName)
+      if ((await findMissingFilesInSkillDir(spec, bundledSkillDir)).length === 0) {
+        await copyCleanSkillDirectory(bundledSkillDir, targetSkillDir)
+        await refreshPackManifestAfterSelfHeal(universalSkillsRoot, spec.skillName, targetSkillDir)
+      }
     }
-  }
-  if ((await findMissingFilesInSkillDir(spec, targetSkillDir)).length > 0) {
-    return false
-  }
-  await reconcileLegacyGeminiMirror(spec, homeDirectory, targetSkillDir, scriptPath)
-  return true
+    if ((await findMissingFilesInSkillDir(spec, targetSkillDir)).length > 0) {
+      return false
+    }
+    await reconcileLegacyGeminiMirror(spec, homeDirectory, targetSkillDir, scriptPath)
+    return true
+  })
 }

@@ -58,7 +58,15 @@ async function copyTreeEntry(
     throw copyError('ERR_FS_CP_EEXIST', `${destination} already exists`, destination)
   }
   if (!destinationStat) {
-    await mkdir(destination, { recursive: isRoot })
+    await mkdir(destination, { recursive: isRoot }).catch(async (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EEXIST') {
+        throw error
+      }
+      const existing = await statPath(destination).catch(() => null)
+      if (!existing?.isDirectory()) {
+        throw error
+      }
+    })
   }
   for (const name of await readdir(source)) {
     await copyTreeEntry(join(source, name), join(destination, name), options, false)
@@ -70,6 +78,19 @@ async function copyTreeEntry(
   if (!destinationStat) {
     await chmod(destination, Number(sourceStat.mode))
   }
+}
+
+const DESTINATION_RACE_RETRIES = 3
+
+function isDestinationEnoent(error: unknown, destination: string): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'ENOENT' &&
+    'path' in error &&
+    error.path === destination
+  )
 }
 
 // fs.cp's onFile: overwrite unless force is false, then copy the mode (and times when asked).
@@ -94,18 +115,37 @@ async function copyTreeFile(
       }
       return
     }
-    await unlink(destination)
   }
   const mode = Number(sourceStat.mode)
-  await copyFile(source, destination, options.mode)
-  if (options.preserveTimestamps) {
-    if ((mode & 0o200) === 0) {
-      await chmod(destination, mode | 0o200)
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      if (destinationStat || attempt > 0) {
+        await unlink(destination).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') {
+            throw error
+          }
+        })
+      }
+      await copyFile(source, destination, options.mode)
+      if (options.preserveTimestamps) {
+        if ((mode & 0o200) === 0) {
+          await chmod(destination, mode | 0o200)
+        }
+        const latest = await stat(source)
+        await utimes(destination, latest.atime, latest.mtime)
+      }
+      await chmod(destination, mode)
+      return
+    } catch (error) {
+      const racedOnDestination =
+        options.force !== false &&
+        isDestinationEnoent(error, destination) &&
+        attempt < DESTINATION_RACE_RETRIES
+      if (!racedOnDestination) {
+        throw error
+      }
     }
-    const latest = await stat(source)
-    await utimes(destination, latest.atime, latest.mtime)
   }
-  await chmod(destination, mode)
 }
 
 // fs.cp's isSrcSubdir plus checkParentPaths: catches a destination reached through a junction.

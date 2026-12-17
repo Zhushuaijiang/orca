@@ -1,11 +1,17 @@
-import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { getAppEnvironment } from '../../shared/app-environment'
+import { renameWithWindowsRetry } from '../filesystem/windows-rename-retry'
 import { cancelUnreadResponseBody } from '../lib/unread-response-body'
-import { ensureBundledSkillPackInstalled } from '../skill-packs/bundled-skill-pack-installer'
+import { writePluginFileAtomically } from '../plugins/installation/plugin-atomic-file-write'
+import { installBundledSkillPackFromLockedSource } from '../skill-packs/bundled-skill-pack-installer'
 import { findMissingBundledSkill } from '../skill-packs/bundled-skill-pack-files'
+import {
+  getErrnoCode,
+  skillPackSourceLockKey,
+  withSerializedSkillPackOperation
+} from '../skill-packs/skill-pack-path-serialization'
 import type { EnvironmentBundledSkillPackDefinition } from '../skill-packs/bundled-skill-pack-types'
 import { DFHIS_BUNDLED_SKILL_PACK } from './dfhis-workflow-pack-targets'
 
@@ -103,18 +109,21 @@ export async function getCachedRemoteSkillPackPathIfPresent(
   options: RemoteSkillPackOptions
 ): Promise<string | null> {
   const cachePath = getCachedSkillPackPath(options)
-  const metadata = await readCacheMetadata(options)
-  // A remote pack overrides the copy baked into the app. Packs that opt in keep
-  // that download across upgrades; the bundled copy is often older than the
-  // server pack. Legacy caches had no provenance and are treated as stale.
-  if (
-    !metadata ||
-    (!options.retainCacheAcrossAppUpgrades &&
-      metadata.appVersion !== getAppEnvironment().getVersion())
-  ) {
-    return null
-  }
-  return (await findMissingBundledSkill(options.definition, cachePath)) ? null : cachePath
+  const sourceKey = await skillPackSourceLockKey(cachePath)
+  return withSerializedSkillPackOperation(sourceKey, async () => {
+    const metadata = await readCacheMetadata(options)
+    // A remote pack overrides the copy baked into the app. Packs that opt in keep
+    // that download across upgrades; the bundled copy is often older than the
+    // server pack. Legacy caches had no provenance and are treated as stale.
+    if (
+      !metadata ||
+      (!options.retainCacheAcrossAppUpgrades &&
+        metadata.appVersion !== getAppEnvironment().getVersion())
+    ) {
+      return null
+    }
+    return (await findMissingBundledSkill(options.definition, cachePath)) ? null : cachePath
+  })
 }
 
 export function getCachedDfHisWorkflowPackPathIfPresent(): Promise<string | null> {
@@ -228,6 +237,36 @@ async function materializeManifest(
   }
 }
 
+async function swapCacheDirectoryAtomically(
+  stagingDirectory: string,
+  cachePath: string
+): Promise<void> {
+  const backupDirectory = `${cachePath}.backup-${process.pid}-${randomUUID()}`
+  let movedPrevious = false
+  try {
+    try {
+      await renameWithWindowsRetry(cachePath, backupDirectory)
+      movedPrevious = true
+    } catch (error) {
+      if (getErrnoCode(error) !== 'ENOENT') {
+        throw error
+      }
+    }
+    try {
+      await renameWithWindowsRetry(stagingDirectory, cachePath)
+    } catch (error) {
+      if (movedPrevious) {
+        await renameWithWindowsRetry(backupDirectory, cachePath).catch(() => undefined)
+      }
+      throw error
+    }
+  } finally {
+    if (movedPrevious) {
+      await rm(backupDirectory, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+}
+
 export async function installRemoteSkillPack(
   urlOrPath: string,
   options: RemoteSkillPackOptions,
@@ -243,30 +282,40 @@ export async function installRemoteSkillPack(
     options.packId,
     options.label
   )
-  const temporaryDirectory = await mkdtemp(path.join(tmpdir(), 'orca-skill-pack-'))
-  try {
-    await materializeManifest(manifest, temporaryDirectory)
-    const cachePath = getCachedSkillPackPath(options)
-    await rm(cachePath, { recursive: true, force: true })
-    await mkdir(path.dirname(cachePath), { recursive: true })
-    await materializeManifest(manifest, cachePath)
-    const metadata: RemoteWorkflowPackCacheMetadata = {
-      schemaVersion: 1,
-      appVersion: getAppEnvironment().getVersion(),
-      ...(manifest.version ? { manifestVersion: manifest.version } : {})
-    }
-    await writeFile(
-      getCachedSkillPackMetadataPath(options),
-      `${JSON.stringify(metadata, null, 2)}\n`,
-      'utf8'
+  const cachePath = getCachedSkillPackPath(options)
+  const cacheParent = path.dirname(cachePath)
+  const sourceKey = await skillPackSourceLockKey(cachePath)
+  return withSerializedSkillPackOperation(sourceKey, async () => {
+    await mkdir(cacheParent, { recursive: true })
+    const stagingDirectory = path.join(
+      cacheParent,
+      `${options.packId}.staging-${process.pid}-${randomUUID()}`
     )
-    return [
-      `Downloaded ${options.label}${manifest.version ? ` ${manifest.version}` : ''}.`,
-      ...(await ensureBundledSkillPackInstalled(options.definition, homeDirectory, cachePath))
-    ]
-  } finally {
-    await rm(temporaryDirectory, { recursive: true, force: true })
-  }
+    try {
+      await materializeManifest(manifest, stagingDirectory)
+      await swapCacheDirectoryAtomically(stagingDirectory, cachePath)
+      const metadata: RemoteWorkflowPackCacheMetadata = {
+        schemaVersion: 1,
+        appVersion: getAppEnvironment().getVersion(),
+        ...(manifest.version ? { manifestVersion: manifest.version } : {})
+      }
+      await writePluginFileAtomically(
+        getCachedSkillPackMetadataPath(options),
+        `${JSON.stringify(metadata, null, 2)}\n`,
+        { mode: 0o644 }
+      )
+      return [
+        `Downloaded ${options.label}${manifest.version ? ` ${manifest.version}` : ''}.`,
+        ...(await installBundledSkillPackFromLockedSource(
+          options.definition,
+          homeDirectory,
+          cachePath
+        ))
+      ]
+    } finally {
+      await rm(stagingDirectory, { recursive: true, force: true }).catch(() => undefined)
+    }
+  })
 }
 
 export function installRemoteDfHisWorkflowPack(

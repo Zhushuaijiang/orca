@@ -15,6 +15,12 @@ import {
   writeManifest
 } from './bundled-skill-pack-files'
 import { planSkillSync } from './bundled-skill-pack-sync'
+import {
+  resolveUniqueSkillTargets,
+  skillPackSourceLockKey,
+  skillPackTargetLockKeyFromCanonicalKey,
+  withSerializedSkillPackOperation
+} from './skill-pack-path-serialization'
 import type {
   BundledSkillPackDefinition,
   BundledSkillPackTarget,
@@ -198,20 +204,76 @@ export async function checkBundledSkillPackPrerequisites(
   homeDirectory = homedir(),
   sourceDirectory = getBundledSkillPackPath(definition)
 ): Promise<DfHisEnvironmentPrerequisiteResult[]> {
+  const sourceKey = await skillPackSourceLockKey(sourceDirectory)
+  return withSerializedSkillPackOperation(sourceKey, async () => {
+    await assertBundledSkillPackExists(definition, sourceDirectory)
+    const sourceFiles = await listPackFiles(definition, sourceDirectory)
+    const sourceHash = await hashPackDirectory(definition, sourceDirectory, sourceFiles)
+    const { entries, ownerByCanonicalKey } = await resolveUniqueSkillTargets(
+      definition.targets,
+      (target) => getTargetDirectory(target, homeDirectory)
+    )
+    const checkByCanonicalKey = new Map<string, DfHisEnvironmentPrerequisiteResult>()
+    await Promise.all(
+      [...ownerByCanonicalKey.values()].map(async (owner) => {
+        const result = await withSerializedSkillPackOperation(
+          skillPackTargetLockKeyFromCanonicalKey(owner.canonicalKey),
+          () =>
+            checkBundledSkillPackTarget(
+              definition,
+              owner.target,
+              sourceDirectory,
+              sourceHash,
+              sourceFiles,
+              homeDirectory
+            )
+        )
+        checkByCanonicalKey.set(owner.canonicalKey, result)
+      })
+    )
+    return entries.map((entry) => ({
+      ...checkByCanonicalKey.get(entry.canonicalKey)!,
+      id: entry.target.id,
+      label: entry.target.label,
+      detail: entry.targetDirectory
+    }))
+  })
+}
+
+export async function installBundledSkillPackFromLockedSource(
+  definition: BundledSkillPackDefinition,
+  homeDirectory = homedir(),
+  sourceDirectory = getBundledSkillPackPath(definition)
+): Promise<string[]> {
   await assertBundledSkillPackExists(definition, sourceDirectory)
   const sourceFiles = await listPackFiles(definition, sourceDirectory)
   const sourceHash = await hashPackDirectory(definition, sourceDirectory, sourceFiles)
+  const { entries, ownerByCanonicalKey } = await resolveUniqueSkillTargets(
+    definition.targets,
+    (target) => getTargetDirectory(target, homeDirectory)
+  )
+  // Deduplicate symlink-aliased homes so concurrent targets never race on the same physical directory.
   return Promise.all(
-    definition.targets.map((target) =>
-      checkBundledSkillPackTarget(
-        definition,
-        target,
-        sourceDirectory,
-        sourceHash,
-        sourceFiles,
-        homeDirectory
+    entries.map((entry) => {
+      const owner = ownerByCanonicalKey.get(entry.canonicalKey)!
+      if (owner !== entry) {
+        return Promise.resolve(
+          `${entry.target.label} shares ${owner.targetDirectory} with ${owner.target.label}; skipped duplicate sync.`
+        )
+      }
+      return withSerializedSkillPackOperation(
+        skillPackTargetLockKeyFromCanonicalKey(entry.canonicalKey),
+        () =>
+          installBundledSkillPackTarget(
+            definition,
+            entry.target,
+            sourceDirectory,
+            sourceHash,
+            sourceFiles,
+            homeDirectory
+          )
       )
-    )
+    })
   )
 }
 
@@ -220,19 +282,8 @@ export async function ensureBundledSkillPackInstalled(
   homeDirectory = homedir(),
   sourceDirectory = getBundledSkillPackPath(definition)
 ): Promise<string[]> {
-  await assertBundledSkillPackExists(definition, sourceDirectory)
-  const sourceFiles = await listPackFiles(definition, sourceDirectory)
-  const sourceHash = await hashPackDirectory(definition, sourceDirectory, sourceFiles)
-  return Promise.all(
-    definition.targets.map((target) =>
-      installBundledSkillPackTarget(
-        definition,
-        target,
-        sourceDirectory,
-        sourceHash,
-        sourceFiles,
-        homeDirectory
-      )
-    )
+  const sourceKey = await skillPackSourceLockKey(sourceDirectory)
+  return withSerializedSkillPackOperation(sourceKey, () =>
+    installBundledSkillPackFromLockedSource(definition, homeDirectory, sourceDirectory)
   )
 }

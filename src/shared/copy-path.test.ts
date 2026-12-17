@@ -71,4 +71,25 @@ describe('copyPath on Windows', () => {
       copyPath(source, path.join(root, 'alias', 'out'), { recursive: true })
     ).rejects.toMatchObject({ code: 'ERR_FS_CP_EINVAL' })
   })
+
+  it('tolerates concurrent recursive overwrites on Windows without failing on unlink ENOENT or mkdir EEXIST', async () => {
+    const source = path.join(root, 'src')
+    const destination = path.join(root, 'concurrent-out')
+    setPlatform('win32')
+
+    await copyPath(source, destination, { recursive: true, force: true })
+    await writeFile(path.join(source, 'top.txt'), 'updated-top')
+    await writeFile(path.join(source, 'nested', 'deep', 'leaf.txt'), 'updated-leaf')
+
+    await Promise.all([
+      copyPath(source, destination, { recursive: true, force: true }),
+      copyPath(source, destination, { recursive: true, force: true }),
+      copyPath(source, destination, { recursive: true, force: true })
+    ])
+
+    expect(await readFile(path.join(destination, 'top.txt'), 'utf8')).toBe('updated-top')
+    expect(await readFile(path.join(destination, 'nested', 'deep', 'leaf.txt'), 'utf8')).toBe(
+      'updated-leaf'
+    )
+  })
 })

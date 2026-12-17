@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { access, lstat, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { copyPath } from '../../shared/copy-path'
 import path from 'node:path'
 import { getAppEnvironment } from '../../shared/app-environment'
+import { writePluginFileAtomically } from '../plugins/installation/plugin-atomic-file-write'
+import { getErrnoCode, resolveCanonicalSkillDirectory } from './skill-pack-path-serialization'
 import type {
   BundledSkillPackDefinition,
   BundledSkillPackManifest,
@@ -38,10 +40,14 @@ export function getTargetManifestPath(
 
 export function shouldSkipPackFile(filePath: string, manifestFileName: string): boolean {
   const parts = filePath.split(path.sep)
+  const fileName = parts.at(-1)
   return (
     parts.includes('__pycache__') ||
     parts.includes('.DS_Store') ||
-    parts.at(-1) === manifestFileName
+    fileName === manifestFileName ||
+    (fileName !== undefined &&
+      fileName.startsWith(`${manifestFileName}.`) &&
+      fileName.endsWith('.tmp'))
   )
 }
 
@@ -170,18 +176,55 @@ export async function hashSkillDirectory(
   )
 }
 
+const CONCURRENT_COPY_RETRY_DELAYS_MS = [25, 75]
+
+async function copySkillDirectoryWithRetry(
+  skillSourceDirectory: string,
+  destinationDirectory: string,
+  manifestFileName: string
+): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await copyPath(skillSourceDirectory, destinationDirectory, {
+        recursive: true,
+        force: true,
+        errorOnExist: false,
+        filter: (source) =>
+          !shouldSkipPackFile(path.relative(skillSourceDirectory, source), manifestFileName)
+      })
+      return
+    } catch (error) {
+      const code = getErrnoCode(error)
+      const isTransient = code === 'ENOENT' || code === 'EEXIST' || code === 'ENOTEMPTY'
+      if (
+        attempt >= CONCURRENT_COPY_RETRY_DELAYS_MS.length ||
+        !isTransient ||
+        !(await pathExists(skillSourceDirectory))
+      ) {
+        throw error
+      }
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, CONCURRENT_COPY_RETRY_DELAYS_MS[attempt])
+      )
+    }
+  }
+}
+
 export async function copyBundledSkillPack(
   definition: BundledSkillPackDefinition,
   sourceDirectory: string,
   targetDirectory: string,
   skillNames?: readonly string[]
 ): Promise<void> {
-  await mkdir(targetDirectory, { recursive: true })
-  const names = skillNames ? [...skillNames] : await listBundledSkillNames(sourceDirectory)
+  const canonicalTargetDirectory = await resolveCanonicalSkillDirectory(targetDirectory)
+  await mkdir(canonicalTargetDirectory, { recursive: true })
+  const names = [
+    ...new Set(skillNames ? [...skillNames] : await listBundledSkillNames(sourceDirectory))
+  ]
   await Promise.all(
     names.map(async (skillName) => {
       const skillSourceDirectory = path.join(sourceDirectory, skillName)
-      const destinationDirectory = path.join(targetDirectory, skillName)
+      const destinationDirectory = path.join(canonicalTargetDirectory, skillName)
       try {
         const existing = await lstat(destinationDirectory)
         if (existing.isSymbolicLink() || !existing.isDirectory()) {
@@ -190,16 +233,11 @@ export async function copyBundledSkillPack(
       } catch {
         // Destination does not exist yet.
       }
-      await copyPath(skillSourceDirectory, destinationDirectory, {
-        recursive: true,
-        force: true,
-        errorOnExist: false,
-        filter: (source) =>
-          !shouldSkipPackFile(
-            path.relative(skillSourceDirectory, source),
-            definition.manifestFileName
-          )
-      })
+      await copySkillDirectoryWithRetry(
+        skillSourceDirectory,
+        destinationDirectory,
+        definition.manifestFileName
+      )
     })
   )
 }
@@ -208,13 +246,18 @@ export async function pruneBundledSkillPack(
   targetDirectory: string,
   skillNames: readonly string[]
 ): Promise<void> {
+  const canonicalTargetDirectory = await resolveCanonicalSkillDirectory(targetDirectory)
+  const uniqueSkillNames = [...new Set(skillNames)]
   await Promise.all(
-    skillNames.map((skillName) => {
+    uniqueSkillNames.map((skillName) => {
       const normalized = path.basename(skillName)
       if (!normalized || normalized === '.' || normalized === '..' || normalized !== skillName) {
         return Promise.resolve()
       }
-      return rm(path.join(targetDirectory, normalized), { recursive: true, force: true })
+      return rm(path.join(canonicalTargetDirectory, normalized), {
+        recursive: true,
+        force: true
+      })
     })
   )
 }
@@ -264,8 +307,10 @@ export async function writeManifest(
     installedAt: new Date().toISOString(),
     orcaVersion
   }
-  await writeFile(
-    getTargetManifestPath(definition, targetDirectory),
+  const canonicalTargetDirectory = await resolveCanonicalSkillDirectory(targetDirectory)
+  await mkdir(canonicalTargetDirectory, { recursive: true })
+  await writePluginFileAtomically(
+    getTargetManifestPath(definition, canonicalTargetDirectory),
     `${JSON.stringify(manifest, null, 2)}\n`,
     {
       mode: 0o644
