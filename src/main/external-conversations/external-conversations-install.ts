@@ -19,6 +19,7 @@ import type { SlackMirrorCloud } from './slack-mirror-cloud'
 import { DeliveryReceipts, type DeliveryReceiptDb } from './external-conversation-delivery-receipts'
 import type { ExternalConversationLinkStore } from './external-conversation-links'
 import { markThreadSeen } from './external-conversation-link-writes'
+import type { ConnectorInboundFile, DingTalkFileDownload } from './external-conversation-types'
 import { ExternalConversationSeam } from './external-conversation-seam'
 import { connectorReplyOutbox } from './external-conversation-reply-outbox-install'
 import { endRestartCutTurns, heldTurnEnds } from './external-conversation-restart-cuts'
@@ -70,6 +71,11 @@ export function installExternalConversations(
         agent?: string
         signal: AbortSignal
       }): Promise<string[]>
+      downloadAskerFiles(request: {
+        botId: string
+        files: readonly DingTalkFileDownload[]
+        signal: AbortSignal
+      }): Promise<ConnectorInboundFile[]>
       placeLabel(botId: string, placeId: string): string | null
     } | null
   }
@@ -124,6 +130,11 @@ export function installExternalConversations(
     })
     installLeaveLines(lines)
     const restartCuts = heldTurnEnds(() => seam)
+    const ensureAttachmentStore = async (): Promise<void> => {
+      if (!getAgentSessionAttachmentStore()) {
+        await runtime.ensureStructuredAgentSessionHost?.().catch(() => undefined)
+      }
+    }
     seam = new ExternalConversationSeam({
       slackMirror: () => mirror,
       watched: () => {
@@ -181,6 +192,7 @@ export function installExternalConversations(
             if (!request.dingtalkImages?.length) {
               return []
             }
+            await ensureAttachmentStore()
             return (
               (await runtime.getDingTalk?.()?.downloadAskerImages({
                 botId: request.botId,
@@ -190,9 +202,23 @@ export function installExternalConversations(
               })) ?? []
             )
           }
+          await ensureAttachmentStore()
           return await cloudImages(request)
         }
       })(),
+      askerFiles: async (request) => {
+        if (request.conversation.source !== 'dingtalk' || !request.dingtalkFiles?.length) {
+          return []
+        }
+        await ensureAttachmentStore()
+        return (
+          (await runtime.getDingTalk?.()?.downloadAskerFiles({
+            botId: request.botId,
+            files: request.dingtalkFiles,
+            signal: request.signal
+          })) ?? []
+        )
+      },
       // An older cloud without refs names no channel; DingTalk resolves from its local route metadata.
       nameChannel: async (botId, channelId) => {
         const dingtalkLabel = runtime.getDingTalk?.()?.placeLabel(botId, channelId)

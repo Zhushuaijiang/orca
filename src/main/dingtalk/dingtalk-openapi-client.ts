@@ -2,14 +2,18 @@ import type { DingTalkCredentials } from './dingtalk-credential-store'
 import { redactDingTalkSecrets } from './dingtalk-markdown-format'
 import type { DingTalkTestResult } from '../../shared/dingtalk/dingtalk-connector-types'
 import {
+  downloadDingTalkFileToPath,
+  requestDingTalkMessageFileDownloadUrl
+} from './dingtalk-openapi-download'
+import {
   DINGTALK_API_BASE,
-  DINGTALK_BOT_CALLBACK_TOPIC,
   DINGTALK_OAPI_BASE,
   DingTalkApiError,
   downloadDingTalkFileStream,
+  openDingTalkStreamConnection,
+  postDingTalkSessionWebhook,
   requestDingTalkJson,
-  uploadDingTalkMedia,
-  validateDingTalkWebhookUrl
+  uploadDingTalkMedia
 } from './dingtalk-openapi-http'
 
 export {
@@ -93,31 +97,7 @@ export class DingTalkOpenApiClient {
     credentials: DingTalkCredentials,
     options: { ua?: string; signal?: AbortSignal } = {}
   ): Promise<DingTalkStreamEndpoint> {
-    const data = await requestDingTalkJson<{ endpoint?: string; ticket?: string }>(
-      this.fetchImpl,
-      `${this.apiBase}/v1.0/gateway/connections/open`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({
-          clientId: credentials.clientId,
-          clientSecret: credentials.clientSecret,
-          subscriptions: [{ type: 'CALLBACK', topic: DINGTALK_BOT_CALLBACK_TOPIC }],
-          ua: options.ua ?? 'orca-desktop',
-          localIp: '127.0.0.1'
-        })
-      },
-      [credentials.clientSecret],
-      options.signal
-    )
-    if (!data.endpoint || !data.ticket) {
-      throw new DingTalkApiError(
-        'stream_not_enabled',
-        200,
-        'DingTalk gateway returned no endpoint/ticket. Verify Stream mode is enabled for the robot.'
-      )
-    }
-    return { endpoint: data.endpoint, ticket: data.ticket }
+    return await openDingTalkStreamConnection(this.fetchImpl, this.apiBase, credentials, options)
   }
 
   async getAccessToken(credentials: DingTalkCredentials, signal?: AbortSignal): Promise<string> {
@@ -181,27 +161,7 @@ export class DingTalkOpenApiClient {
     },
     signal?: AbortSignal
   ): Promise<void> {
-    validateDingTalkWebhookUrl(webhookUrl)
-    const data = await requestDingTalkJson<{ errcode?: number; errmsg?: string }>(
-      this.fetchImpl,
-      webhookUrl,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload)
-      },
-      [webhookUrl],
-      signal
-    )
-    if (typeof data.errcode === 'number' && data.errcode !== 0) {
-      throw new DingTalkApiError(
-        'http_error',
-        200,
-        redactDingTalkSecrets(`sessionWebhook error ${data.errcode}: ${data.errmsg ?? 'failed'}`, [
-          webhookUrl
-        ])
-      )
-    }
+    await postDingTalkSessionWebhook(this.fetchImpl, webhookUrl, payload, signal)
   }
 
   private async sendRobotMessage(
@@ -286,30 +246,57 @@ export class DingTalkOpenApiClient {
     )
   }
 
+  get apiBaseUrl(): string {
+    return this.apiBase
+  }
+
+  async resolveMessageFileDownloadUrl(
+    credentials: DingTalkCredentials,
+    input: { downloadCode: string; robotCode: string; signal?: AbortSignal }
+  ): Promise<{ downloadUrl: string; secrets: readonly string[] } | null> {
+    const token = await this.getAccessToken(credentials, input.signal)
+    const downloadUrl = await requestDingTalkMessageFileDownloadUrl(
+      this.fetchImpl,
+      this.apiBase,
+      token,
+      credentials.clientSecret,
+      input
+    )
+    return downloadUrl
+      ? { downloadUrl, secrets: [credentials.clientSecret, token, downloadUrl] }
+      : null
+  }
+
+  async downloadResolvedFileToPath(
+    url: string,
+    destPath: string,
+    options: {
+      maxBytes: number
+      singleFileMaxBytes?: number
+      secrets: readonly string[]
+      timeoutMs?: number
+      signal?: AbortSignal
+    }
+  ): Promise<{ byteLength: number }> {
+    return await downloadDingTalkFileToPath(this.fetchImpl, url, destPath, {
+      ...options,
+      apiBase: this.apiBase
+    })
+  }
+
   async downloadMessageFile(
     credentials: DingTalkCredentials,
     input: { downloadCode: string; robotCode: string; maxBytes: number; signal?: AbortSignal }
   ): Promise<Buffer | null> {
-    const token = await this.getAccessToken(credentials, input.signal)
-    const data = await requestDingTalkJson<{ downloadUrl?: string }>(
-      this.fetchImpl,
-      `${this.apiBase}/v1.0/robot/messageFiles/download`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-acs-dingtalk-access-token': token },
-        body: JSON.stringify({ downloadCode: input.downloadCode, robotCode: input.robotCode })
-      },
-      [credentials.clientSecret, token],
-      input.signal
-    )
-    if (!data.downloadUrl) {
+    const resolved = await this.resolveMessageFileDownloadUrl(credentials, input)
+    if (!resolved) {
       return null
     }
     return await downloadDingTalkFileStream(
       this.fetchImpl,
-      data.downloadUrl,
+      resolved.downloadUrl,
       input.maxBytes,
-      [credentials.clientSecret, token, data.downloadUrl],
+      resolved.secrets,
       input.signal
     )
   }

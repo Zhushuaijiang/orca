@@ -12,7 +12,12 @@ import type {
 import { chatPaneKey, watchChatNews, type ConversationChatHost } from './external-conversation-chat'
 import { deliverToChat } from './external-conversation-chat-send'
 import { HOST_CLOCK } from './external-conversation-host'
-import type { ConnectorMessage, ConversationKey, Delivery } from './external-conversation-types'
+import type {
+  ConnectorInboundFile,
+  ConnectorMessage,
+  ConversationKey,
+  Delivery
+} from './external-conversation-types'
 
 /** A native chat a conversation links to; chats run only on this host. */
 export type LinkableChat = {
@@ -239,6 +244,8 @@ export class ChatDeliveries {
       signal: AbortSignal
       /** Images saved on this machine for the turn to see, beside its words. */
       images?: readonly string[]
+      /** Non-image files saved (or failed with degradation notice) on this machine for the turn. */
+      files?: readonly ConnectorInboundFile[]
     }
   ): Promise<Delivery> {
     // A send starts the chat's agent, so the host is installed for it as any send would.

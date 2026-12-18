@@ -4,7 +4,11 @@ import type { ConnectorActionResponse } from '../../shared/connector-action-cont
 import { detectImageFileSignature } from '../../shared/file-content/image-file-signature'
 import type { ConnectorResult } from '../connector-cloud/connector-cloud-request'
 import { PI_UNSHRUNK_IMAGE_LIMITS } from '../pi/rpc/prompts/rpc-prompt'
-import type { DingTalkImageDownload } from './external-conversation-types'
+import type {
+  ConnectorInboundFile,
+  DingTalkFileDownload,
+  DingTalkImageDownload
+} from './external-conversation-types'
 
 /** The images on a request, saved where a chat's attachments live; each path is one the agent can
  *  read as an image. Never throws: an image that can't be had is left to the agent's own download. */
@@ -20,6 +24,13 @@ export type AskerImages = (request: {
   agent?: string
   signal: AbortSignal
 }) => Promise<string[]>
+
+export type AskerFiles = (request: {
+  botId: string
+  conversation: { source: string; externalId: string }
+  dingtalkFiles?: readonly DingTalkFileDownload[]
+  signal: AbortSignal
+}) => Promise<ConnectorInboundFile[]>
 
 export const MAX_ASKER_IMAGES = 4
 export const MAX_ASKER_IMAGE_BYTES = 10 * 1024 * 1024
@@ -129,6 +140,48 @@ export async function fetchAskerImages(
     agent: chat.agent,
     signal
   }).catch(() => [])
+}
+
+/** Fetches inbound non-image files (e.g. DingTalk ordinary files) for a bot delivery; never throws. */
+export async function fetchAskerFiles(
+  askerFiles: AskerFiles | undefined,
+  chat: { bot?: { botId: string } },
+  conversation: { source: string; externalId: string },
+  message: { dingtalkFiles?: readonly DingTalkFileDownload[] },
+  signal: AbortSignal
+): Promise<ConnectorInboundFile[]> {
+  if (!chat.bot || !askerFiles || !message.dingtalkFiles?.length) {
+    return []
+  }
+  return await askerFiles({
+    botId: chat.bot.botId,
+    conversation,
+    dingtalkFiles: message.dingtalkFiles,
+    signal
+  }).catch(() => [])
+}
+
+/** Fetches both inline images and inbound files in parallel, omitting empty attachment arrays. */
+export async function fetchAskerAttachments(
+  deps: { askerImages?: AskerImages; askerFiles?: AskerFiles },
+  chat: { bot?: { botId: string }; agent: string },
+  conversation: { source: string; externalId: string },
+  message: {
+    asker?: ConnectorAsker
+    later?: readonly { asker?: ConnectorAsker }[]
+    dingtalkImages?: readonly DingTalkImageDownload[]
+    dingtalkFiles?: readonly DingTalkFileDownload[]
+  },
+  signal: AbortSignal
+): Promise<{ images?: readonly string[]; files?: readonly ConnectorInboundFile[] }> {
+  const [images, files] = await Promise.all([
+    fetchAskerImages(deps.askerImages, chat, conversation, message, signal),
+    fetchAskerFiles(deps.askerFiles, chat, conversation, message, signal)
+  ])
+  return {
+    ...(images.length > 0 ? { images } : {}),
+    ...(files.length > 0 ? { files } : {})
+  }
 }
 
 /** Fetches a request's images through Orca Cloud, as the bot's own `read --download` would. */

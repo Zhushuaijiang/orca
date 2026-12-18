@@ -21,6 +21,13 @@ describe('dingtalk-markdown-format', () => {
     expect(redacted).toContain('ticket=[REDACTED]')
     expect(redacted).toContain('session=[REDACTED]')
     expect(redacted).toContain('Bearer [REDACTED]')
+
+    const ossRaw =
+      'https://oss.example.com/a?Signature=s1&OSSAccessKeyId=k1&x-oss-signature=s2&x-oss-security-token=t1&auth_key=k2&token=t2&dd_token=t3&security-token=t4'
+    const ossRedacted = redactDingTalkSecrets(ossRaw)
+    for (const leaked of ['=s1', '=k1', '=s2', '=t1', '=k2', '=t2', '=t3', '=t4']) {
+      expect(ossRedacted).not.toContain(leaked)
+    }
   })
 
   it('extracts concise single-line title and caps length with ellipsis', () => {

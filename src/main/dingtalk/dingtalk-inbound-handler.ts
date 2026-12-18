@@ -14,10 +14,18 @@ import type {
 } from '../external-conversations/external-conversation-events'
 import type { ExternalConversationHost } from '../external-conversations/external-conversation-host'
 import type { ExternalConversationSeam } from '../external-conversations/external-conversation-seam'
-import type { DingTalkImageDownload } from '../external-conversations/external-conversation-types'
+import type {
+  ConnectorInboundFile,
+  DingTalkFileDownload,
+  DingTalkImageDownload
+} from '../external-conversations/external-conversation-types'
 import { PI_UNSHRUNK_IMAGE_LIMITS } from '../pi/rpc/prompts/rpc-prompt'
 import { getAgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store-registry'
 import type { DingTalkCredentialStore } from './dingtalk-credential-store'
+import {
+  downloadDingTalkInboundFiles,
+  type DingTalkAttachmentStoreWith
+} from './dingtalk-inbound-files'
 import { redactDingTalkSecrets } from './dingtalk-markdown-format'
 import { parseAndAuthorizeDingTalkCallback } from './dingtalk-message-parser'
 import type { DingTalkOpenApiClient } from './dingtalk-openapi-client'
@@ -49,6 +57,7 @@ export type DingTalkInboundHandlerDeps = {
   ) => Promise<void>
   notifyChanged: () => void
   storeAttachment?: (name: string, bytes: Buffer) => Promise<string>
+  storeAttachmentWith?: DingTalkAttachmentStoreWith
   now: () => number
 }
 
@@ -132,6 +141,22 @@ export class DingTalkInboundHandler {
     return paths
   }
 
+  /** Downloads inbound DingTalk ordinary files asynchronously inside `deliverToChat` after Stream ACK. */
+  async downloadAskerFiles(request: {
+    botId: string
+    files: readonly DingTalkFileDownload[]
+    signal: AbortSignal
+  }): Promise<ConnectorInboundFile[]> {
+    return await downloadDingTalkInboundFiles(
+      {
+        api: this.deps.api,
+        credentials: this.deps.credentials,
+        storeAttachmentWith: this.deps.storeAttachmentWith
+      },
+      request
+    )
+  }
+
   /**
    * Synchronous inbound handler executed BEFORE StreamClient sends the CALLBACK ACK (Hard Gate 1).
    * `seam.start` synchronously commits SQLite `DeliveryReceipts` and enqueues on `ConversationChain`
@@ -180,7 +205,8 @@ export class DingTalkInboundHandler {
       prompt: parsed.prompt,
       asker: parsed.asker,
       ...(parsed.bareMention ? { note: BARE_MENTION_NOTE } : {}),
-      ...(parsed.images.length > 0 ? { dingtalkImages: parsed.images } : {})
+      ...(parsed.images.length > 0 ? { dingtalkImages: parsed.images } : {}),
+      ...(parsed.files.length > 0 ? { dingtalkFiles: parsed.files } : {})
     }
     void seam
       .start(this.deps.conversationHost(), parsed.conversation, parsed.deliveryId, startInput)

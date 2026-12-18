@@ -12,6 +12,7 @@ export class DingTalkApiError extends Error {
       | 'auth_failed'
       | 'stream_not_enabled'
       | 'rate_limited'
+      | 'timeout'
       | 'http_error'
       | 'network_error',
     readonly status: number | null,
@@ -20,6 +21,19 @@ export class DingTalkApiError extends Error {
     super(message)
     this.name = 'DingTalkApiError'
   }
+}
+
+export function isAbortOrTimeoutError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true
+  }
+  if (error instanceof Error) {
+    return error.name === 'TimeoutError' || error.name === 'AbortError'
+  }
+  if (typeof error === 'object' && error !== null && 'name' in error) {
+    return error.name === 'TimeoutError' || error.name === 'AbortError'
+  }
+  return false
 }
 
 export function classifyDingTalkApiError(
@@ -82,9 +96,19 @@ export async function requestDingTalkJson<T>(
     response = await fetchImpl(url, { ...init, signal: combined })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    throw new DingTalkApiError('network_error', null, redactDingTalkSecrets(message, secrets))
+    const code = isAbortOrTimeoutError(error, combined) ? 'timeout' : 'network_error'
+    throw new DingTalkApiError(code, null, redactDingTalkSecrets(message, secrets))
   }
-  const text = await response.text().catch(() => '')
+  let text: string
+  try {
+    text = await response.text()
+  } catch (error) {
+    if (isAbortOrTimeoutError(error, combined)) {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new DingTalkApiError('timeout', null, redactDingTalkSecrets(message, secrets))
+    }
+    text = ''
+  }
   if (!response.ok) {
     const code = classifyDingTalkApiError(response.status, text)
     throw new DingTalkApiError(
@@ -98,6 +122,73 @@ export async function requestDingTalkJson<T>(
     return JSON.parse(text) as T
   } catch {
     throw new DingTalkApiError('http_error', response.status, 'Invalid JSON response from DingTalk')
+  }
+}
+
+export async function openDingTalkStreamConnection(
+  fetchImpl: typeof fetch,
+  apiBase: string,
+  credentials: { clientId: string; clientSecret: string },
+  options: { ua?: string; signal?: AbortSignal } = {}
+): Promise<{ endpoint: string; ticket: string }> {
+  const data = await requestDingTalkJson<{ endpoint?: string; ticket?: string }>(
+    fetchImpl,
+    `${apiBase}/v1.0/gateway/connections/open`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        clientId: credentials.clientId,
+        clientSecret: credentials.clientSecret,
+        subscriptions: [{ type: 'CALLBACK', topic: DINGTALK_BOT_CALLBACK_TOPIC }],
+        ua: options.ua ?? 'orca-desktop',
+        localIp: '127.0.0.1'
+      })
+    },
+    [credentials.clientSecret],
+    options.signal
+  )
+  if (!data.endpoint || !data.ticket) {
+    throw new DingTalkApiError(
+      'stream_not_enabled',
+      200,
+      'DingTalk gateway returned no endpoint/ticket. Verify Stream mode is enabled for the robot.'
+    )
+  }
+  return { endpoint: data.endpoint, ticket: data.ticket }
+}
+
+export async function postDingTalkSessionWebhook(
+  fetchImpl: typeof fetch,
+  webhookUrl: string,
+  payload: {
+    msgtype: 'markdown' | 'text'
+    markdown?: { title: string; text: string }
+    text?: { content: string }
+    at?: { atUserIds?: string[]; isAtAll?: boolean }
+  },
+  signal?: AbortSignal
+): Promise<void> {
+  validateDingTalkWebhookUrl(webhookUrl)
+  const data = await requestDingTalkJson<{ errcode?: number; errmsg?: string }>(
+    fetchImpl,
+    webhookUrl,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload)
+    },
+    [webhookUrl],
+    signal
+  )
+  if (typeof data.errcode === 'number' && data.errcode !== 0) {
+    throw new DingTalkApiError(
+      'http_error',
+      200,
+      redactDingTalkSecrets(`sessionWebhook error ${data.errcode}: ${data.errmsg ?? 'failed'}`, [
+        webhookUrl
+      ])
+    )
   }
 }
 

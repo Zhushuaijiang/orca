@@ -108,6 +108,33 @@ export type DingTalkImageDownload = {
   robotCode: string
 }
 
+/** An inbound DingTalk ordinary file descriptor resolved asynchronously inside `deliverToChat`. */
+export type DingTalkFileDownload = {
+  /** Omitted when DingTalk payload lacks downloadCode; degraded cleanly at download time. */
+  downloadCode?: string
+  robotCode?: string
+  /** Untrusted raw fileName from DingTalk (not 64-char display-truncated); sanitized before disk write. */
+  fileName?: string
+}
+
+export type DingTalkFileDownloadFailureReason =
+  | 'missing_metadata'
+  | 'missing_credentials'
+  | 'storage_unavailable'
+  | 'auth_failed'
+  | 'api_error'
+  | 'download_http_error'
+  | 'too_large'
+  | 'total_too_large'
+  | 'too_many_files'
+  | 'timeout'
+  | 'io_error'
+  | 'network_error'
+
+export type ConnectorInboundFile =
+  | { status: 'stored'; fileName: string; path: string; byteLength: number }
+  | { status: 'failed'; fileName: string; reason: DingTalkFileDownloadFailureReason }
+
 /** A delivered message: the text as an older Orca reads it, and on a bot's, who asked, where, what
  *  they wrote and what came before, which the agent reads instead. `note` follows either: the bot's
  *  automations the message also matches. `memorySource` labels an event no one asked through. */
@@ -126,6 +153,8 @@ export type ConnectorMessage = {
   resume?: true
   /** DingTalk inbound image download descriptors fetched inside `deliverToChat` after Stream ACK. */
   dingtalkImages?: readonly DingTalkImageDownload[]
+  /** DingTalk inbound file download descriptors fetched inside `deliverToChat` after Stream ACK. */
+  dingtalkFiles?: readonly DingTalkFileDownload[]
 }
 
 /** A later message as the turn takes it: its words as an older Orca reads them, and its asker. */
@@ -138,7 +167,7 @@ export type ConnectorLaterText = {
 /** What a connector start carries: the bot's home and its agent, checked by the seam, and who asked. */
 export type ConnectorStartInput = Pick<
   ConnectorMessage,
-  'asker' | 'note' | 'sent' | 'later' | 'reply' | 'dingtalkImages'
+  'asker' | 'note' | 'sent' | 'later' | 'reply' | 'dingtalkImages' | 'dingtalkFiles'
 > & {
   agent: string
   target: ExternalConversationBot

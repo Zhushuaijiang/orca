@@ -5,7 +5,7 @@ export const DINGTALK_DEFAULT_MAX_CHARS = 4000
 export const DINGTALK_DEFAULT_MAX_BYTES = 16_000
 
 const SECRET_QUERY_PARAMS =
-  /([?&](?:access_token|ticket|session|clientSecret|client_secret)=)([^&\s"']+)/gi
+  /([?&](?:access_token|ticket|session|clientSecret|client_secret|signature|ossaccesskeyid|x-oss-signature|x-oss-security-token|auth_key|token|dd_token|security-token)=)([^&\s"']+)/gi
 const BEARER_HEADER = /(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi
 
 /** Strips DingTalk query credentials (access_token, ticket, session) and bearer tokens from logs/errors. */

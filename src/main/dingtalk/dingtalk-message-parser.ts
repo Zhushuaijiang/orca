@@ -1,9 +1,11 @@
 import { dingtalkMembersOf, type Bot, type BotDingTalk } from '../../shared/bot-types'
 import type { ConnectorAsker } from '../../shared/connectors/connector-cloud-contract'
 import type { DingTalkUnauthorizedAttempt } from '../../shared/dingtalk/dingtalk-connector-types'
+import { isAgentInlineImagePath } from '../../shared/native-chat/input/composer/agent-inline-image-types'
 import { MAX_ASKER_IMAGES } from '../external-conversations/connector-asker-images'
 import type {
   ConversationKey,
+  DingTalkFileDownload,
   DingTalkImageDownload
 } from '../external-conversations/external-conversation-types'
 import type {
@@ -12,10 +14,12 @@ import type {
 } from './dingtalk-reply-context-store'
 
 const MAX_DISPLAY_NAME_CHARS = 64
+const MAX_PARSED_DINGTALK_FILES = 20
 
 type RawRichTextItem = {
   text?: unknown
   downloadCode?: unknown
+  fileName?: unknown
   type?: unknown
 }
 
@@ -79,6 +83,7 @@ export type ParsedDingTalkInbound =
       bareMention: boolean
       prompt: string
       images: DingTalkImageDownload[]
+      files: DingTalkFileDownload[]
     }
 
 export function parseAndAuthorizeDingTalkCallback(
@@ -157,8 +162,20 @@ export function parseAndAuthorizeDingTalkCallback(
       : `dt:${config.clientId}:dm:${staffId}`
 
   const images: DingTalkImageDownload[] = []
+  const files: DingTalkFileDownload[] = []
   const textParts: string[] = []
   const msgtype = nonEmptyString(payload.msgtype) ?? 'text'
+
+  const pushFile = (downloadCode: string | undefined, rawFileName: string | undefined): void => {
+    if (files.length >= MAX_PARSED_DINGTALK_FILES) {
+      return
+    }
+    files.push({
+      ...(downloadCode ? { downloadCode } : {}),
+      ...(robotCode ? { robotCode } : {}),
+      ...(rawFileName ? { fileName: rawFileName } : {})
+    })
+  }
 
   if (msgtype === 'text') {
     const content = typeof payload.text?.content === 'string' ? payload.text.content.trim() : ''
@@ -175,9 +192,21 @@ export function parseAndAuthorizeDingTalkCallback(
       if (typeof entry?.text === 'string' && entry.text.trim()) {
         textParts.push(entry.text.trim())
       }
+      const entryType = nonEmptyString(entry?.type)?.toLowerCase()
       const code = nonEmptyString(entry?.downloadCode)
-      if (code && images.length < MAX_ASKER_IMAGES) {
-        images.push({ downloadCode: code, robotCode })
+      const rawFileName = nonEmptyString(entry?.fileName)
+      if (entryType === 'file') {
+        pushFile(code, rawFileName)
+      } else if (entryType === 'picture' || entryType === 'image') {
+        if (code && images.length < MAX_ASKER_IMAGES) {
+          images.push({ downloadCode: code, robotCode })
+        }
+      } else if (code) {
+        if (rawFileName && !isAgentInlineImagePath(rawFileName)) {
+          pushFile(code, rawFileName)
+        } else if (images.length < MAX_ASKER_IMAGES) {
+          images.push({ downloadCode: code, robotCode })
+        }
       }
     }
   } else if (msgtype === 'picture') {
@@ -191,16 +220,26 @@ export function parseAndAuthorizeDingTalkCallback(
     textParts.push(recognition ?? '[发送了一段语音消息]')
   } else if (msgtype === 'file') {
     // Untrusted filename goes strictly inside fenced asker.text (NEVER asker.note).
-    const fileName = cleanDisplayText(payload.content?.fileName) ?? '未命名文件'
-    textParts.push(`[发送了文件：${fileName}]`)
+    const rawFileName = nonEmptyString(payload.content?.fileName)
+    const displayName = cleanDisplayText(payload.content?.fileName) ?? '未命名文件'
+    textParts.push(`[发送了文件：${displayName}]`)
+    pushFile(nonEmptyString(payload.content?.downloadCode), rawFileName)
   } else {
     const fallback = typeof payload.text?.content === 'string' ? payload.text.content.trim() : ''
     textParts.push(fallback || `[发送了 ${msgtype} 类型消息]`)
   }
 
   const combinedText = textParts.join('\n').trim()
-  const bareMention = combinedText.length === 0 && images.length === 0
-  const promptText = bareMention ? '(@mention)' : combinedText || '[发送了图片]'
+  const bareMention = combinedText.length === 0 && images.length === 0 && files.length === 0
+  const firstFileDisplayName =
+    files.length > 0 ? (cleanDisplayText(files[0]?.fileName) ?? '未命名文件') : '未命名文件'
+  const filePlaceholder =
+    files.length === 1
+      ? `[发送了文件：${firstFileDisplayName}]`
+      : `[发送了 ${files.length} 个文件：${firstFileDisplayName} 等]`
+  const promptText = bareMention
+    ? '(@mention)'
+    : combinedText || (images.length > 0 ? '[发送了图片]' : filePlaceholder)
 
   const sessionWebhook = nonEmptyString(payload.sessionWebhook)
   const expiredRaw =
@@ -254,6 +293,7 @@ export function parseAndAuthorizeDingTalkCallback(
     asker,
     bareMention,
     prompt: promptText,
-    images
+    images,
+    files
   }
 }

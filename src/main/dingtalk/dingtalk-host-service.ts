@@ -14,10 +14,15 @@ import type {
 } from '../../shared/rpc-contract/bots-dingtalk-params'
 import type { ExternalConversationHost } from '../external-conversations/external-conversation-host'
 import type { ExternalConversationSeam } from '../external-conversations/external-conversation-seam'
-import type { DingTalkImageDownload } from '../external-conversations/external-conversation-types'
+import type {
+  ConnectorInboundFile,
+  DingTalkFileDownload,
+  DingTalkImageDownload
+} from '../external-conversations/external-conversation-types'
 import { DingTalkConfigManager } from './dingtalk-config-manager'
 import { DingTalkConnectionPool } from './dingtalk-connection-pool'
 import { DingTalkCredentialStore } from './dingtalk-credential-store'
+import type { DingTalkAttachmentStoreWith } from './dingtalk-inbound-files'
 import { DingTalkInboundHandler } from './dingtalk-inbound-handler'
 import { DingTalkOpenApiClient } from './dingtalk-openapi-client'
 import { DingTalkOutboundSender } from './dingtalk-outbound-sender'
@@ -47,6 +52,7 @@ export type DingTalkHostServiceDeps = {
   api?: DingTalkOpenApiClient
   createWebSocket?: (url: string) => WebSocket
   storeAttachment?: (name: string, bytes: Buffer) => Promise<string>
+  storeAttachmentWith?: DingTalkAttachmentStoreWith
   now?: () => number
   chunkDelayMs?: number
 }
@@ -97,6 +103,7 @@ export class DingTalkHostService {
         this.outbound.sendConversationText(botId, externalId, turnId, text),
       notifyChanged: deps.notifyChanged,
       storeAttachment: deps.storeAttachment,
+      storeAttachmentWith: deps.storeAttachmentWith,
       now: this.now
     })
     this.pool = new DingTalkConnectionPool({
@@ -263,6 +270,14 @@ export class DingTalkHostService {
     signal: AbortSignal
   }): Promise<string[]> {
     return this.inbound.downloadAskerImages(request)
+  }
+
+  downloadAskerFiles(request: {
+    botId: string
+    files: readonly DingTalkFileDownload[]
+    signal: AbortSignal
+  }): Promise<ConnectorInboundFile[]> {
+    return this.inbound.downloadAskerFiles(request)
   }
 
   reply(input: Parameters<DingTalkOutboundSender['reply']>[0]) {

@@ -17,7 +17,16 @@ import {
   type CarriedMessages
 } from './external-conversation-returned-carry'
 import { callerFor, type ConversationChat } from './external-conversation-chat'
-import { refused, type ConnectorMessage, type Delivery } from './external-conversation-types'
+import {
+  refused,
+  type ConnectorInboundFile,
+  type ConnectorMessage,
+  type Delivery
+} from './external-conversation-types'
+import {
+  DINGTALK_INBOUND_FILES_NOTE,
+  formatDingTalkInboundFileLines
+} from '../dingtalk/dingtalk-inbound-files'
 
 /** Sent as a person's message would be: a busy chat takes it into the running turn. A bot's is
  *  labelled with who asked, where and what came before; the chat shows the message alone. Its
@@ -33,6 +42,7 @@ export async function deliverToChat(
     admitted?: () => (() => void) | void
     deliveryId?: string
     images?: readonly string[]
+    files?: readonly ConnectorInboundFile[]
   }
 ): Promise<Delivery> {
   if (!chat) {
@@ -102,6 +112,14 @@ export async function deliverToChat(
 // Reads of the carried cards before the message goes alone: each retry follows a person's change.
 const CARRY_READS = 3
 
+function appendLines(base: string, lines: readonly string[]): string {
+  if (lines.length === 0) {
+    return base
+  }
+  const suffix = lines.join('\n')
+  return base.trim().length > 0 ? `${base}\n${suffix}` : suffix
+}
+
 function sendConnectorTurn(
   chat: ConversationChat,
   link: ExternalConversationLink,
@@ -110,9 +128,21 @@ function sendConnectorTurn(
   admit: () => void
 ) {
   const { asker, note, signal } = delivery
-  const text = asker
-    ? connectorAskerPrompt(link.source, asker, note, delivery)
-    : connectorPlainMessages([delivery, ...(delivery.later ?? [])], note)
+  const fileLines = delivery.files?.length ? formatDingTalkInboundFileLines(delivery.files) : []
+  // Construct immutable copies so continuationSuperseded retries never duplicate @path lines or mutate title inputs.
+  const effectiveAsker =
+    asker && fileLines.length > 0 ? { ...asker, text: appendLines(asker.text, fileLines) } : asker
+  const effectiveDelivery =
+    !asker && fileLines.length > 0
+      ? { ...delivery, text: appendLines(delivery.text, fileLines) }
+      : delivery
+  const hasStoredFiles = delivery.files?.some((file) => file.status === 'stored') === true
+  const effectiveNote = hasStoredFiles
+    ? [note, DINGTALK_INBOUND_FILES_NOTE].filter(Boolean).join('\n\n')
+    : note
+  const text = effectiveAsker
+    ? connectorAskerPrompt(link.source, effectiveAsker, effectiveNote, delivery)
+    : connectorPlainMessages([effectiveDelivery, ...(delivery.later ?? [])], effectiveNote)
   // Kept beside the message for the chat's tag, with only the links a tag may open or fetch.
   const stored = asker ? storedConnectorAsker(link.source, asker) : undefined
   const carriedIds = [...carried.deliveryIds, ...(delivery.reply?.carried ?? [])]

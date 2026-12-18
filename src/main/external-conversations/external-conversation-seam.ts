@@ -48,7 +48,7 @@ import {
   type Delivery
 } from './external-conversation-types'
 
-import { fetchAskerImages } from './connector-asker-images'
+import { fetchAskerAttachments } from './connector-asker-images'
 import { recordAdmittedTurn, recordLastTurn } from './external-conversation-last-turn'
 export type { ExternalConversationSeamDeps } from './external-conversation-host'
 
@@ -314,12 +314,12 @@ export class ExternalConversationSeam {
     signal: AbortSignal
   ): Promise<Delivery> {
     this.linked.set(conversationId(key), { key, worktreeId: chat.worktreeId })
-    // A bot's request (and any carried follow-ups) may list images; they go with its words.
-    const images = await fetchAskerImages(this.deps.askerImages, chat, key, message, signal)
+    // A bot's request (and any carried follow-ups) may list images or files; they go with its words.
+    const attachments = await fetchAskerAttachments(this.deps, chat, key, message, signal)
     const delivered = await this.chatDeliveries.deliver(host.chat, key, chat, {
       ...message,
-      signal,
-      ...(images.length > 0 ? { images } : {})
+      ...attachments,
+      signal
     })
     // Its outbox row may have committed even when the send was then rejected: watch from now on.
     if (message.reply) {

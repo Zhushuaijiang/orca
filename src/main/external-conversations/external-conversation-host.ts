@@ -8,7 +8,7 @@ import type { ConversationPlaceNamer } from './external-conversation-place'
 import type { SlackMirror } from './slack-mirror'
 // What the conversation seam reaches on the host it runs for, and the host's clock.
 import type { ConversationBots } from './external-conversation-bots'
-import type { AskerImages } from './connector-asker-images'
+import type { AskerFiles, AskerImages } from './connector-asker-images'
 import type { ConversationChatHost } from './external-conversation-chat'
 import type { ConversationEventsDeps } from './external-conversation-events'
 import type { ConversationWorkersHost } from './external-conversation-workers'
@@ -47,6 +47,8 @@ export type ExternalConversationSeamDeps = {
   nameChannel?: ConversationPlaceNamer
   /** The images a bot's request carries, fetched so its turn sees them; absent, the turn gets words. */
   askerImages?: AskerImages
+  /** Ordinary files a bot's request carries (e.g. DingTalk file messages), downloaded and injected as `@path`. */
+  askerFiles?: AskerFiles
   /** Whom a bot chat acts for, as its cloud thread keeps it; undefined while Orca hasn't recorded it. */
   actsForOf?: (sessionId: string) => ConnectorActsFor | undefined
   freesGoneChats?: () => boolean
