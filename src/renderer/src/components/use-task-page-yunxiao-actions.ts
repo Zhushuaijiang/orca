@@ -10,6 +10,7 @@ import { buildYunxiaoWorkspaceSource } from '../../../shared/new-workspace/works
 import type { TaskSourceContext } from '../../../shared/work-items/task-source-context'
 import type { Repo } from '../../../shared/repository/repo-types'
 import type { YunxiaoWorkItem } from '../../../shared/types'
+import { resolveYunxiaoRequirementWorkflowProfile } from '../../../shared/yunxiao-requirement-workflow-profile'
 import {
   buildCodeMergeLinkedWorkItem,
   buildCodeMergePrompt,
@@ -42,6 +43,14 @@ function buildYunxiaoLinkedContext(item: YunxiaoWorkItem, repo: Repo | null | un
     ['Title', item.title],
     ['Type', item.typeName ?? item.category],
     ['Status', item.statusName],
+    ['Project', item.spaceName],
+    ['System', item.system],
+    [
+      'Workflow profile',
+      resolveYunxiaoRequirementWorkflowProfile(item) === 'ygt'
+        ? 'ygt-harness'
+        : 'dfhis-requirement-gate'
+    ],
     ['Customer', item.customer],
     ['Priority', item.priority],
     ['Assignee', item.assignee?.name],

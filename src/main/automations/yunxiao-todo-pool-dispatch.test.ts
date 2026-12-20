@@ -146,18 +146,53 @@ describe('prepareYunxiaoTodoPoolRun', () => {
     expect(run.title).toBe('DFHIS-31704 折扣套餐，医嘱名称变更后，同步变更 +1')
   })
 
-  it('puts the full Yunxiao URL in the claim commit message field', async () => {
-    const prompt = await preparePrompt(makeYunxiaoWorkItem())
+  it('puts the full Yunxiao URL, system, closeout workflow, and guards in dfhis prompts', async () => {
+    const prompt = await preparePrompt(
+      makeYunxiaoWorkItem({
+        system: '病区医生站',
+        spaceName: '云HIS项目'
+      })
+    )
 
     expect(prompt).toContain('提交信息: https://devops.aliyun.com/projex/bug/DFHIS-31704')
     expect(prompt).toContain('链接: https://devops.aliyun.com/projex/bug/DFHIS-31704')
+    expect(prompt).toContain('项目: 云HIS项目')
+    expect(prompt).toContain('系统: 病区医生站')
     expect(prompt).toContain('工作流: dfhis-requirement-gate')
     expect(prompt).toContain('代码提交信息必须精确使用 claim 的“提交信息”完整 URL')
+    expect(prompt).toContain('收尾四步必做')
+    expect(prompt).toContain('独立代码Review')
+    expect(prompt).toContain('http://192.168.1.10:18100/s/iYe53rCGTZgzFFY/download')
+    expect(prompt).toContain('check_data_change.py')
+    expect(prompt).toContain('RC_2.16.1_250514')
+    expect(prompt).toContain('远端无RC_2.16.1_250514禁盲建')
     expect(prompt).toContain('不得为需求修改构建/锁文件')
     expect(prompt).toContain('先修改共享 df-his-api')
     expect(prompt).toContain('事实卡/索引定位候选仓库')
     expect(prompt).toContain('UI 必须用路由/挂载/import 证据确认真实仓库')
+    expect(prompt).not.toContain('Orca YGT workflow harness gate')
     expect(prompt.length).toBeLessThan(4_000)
+  })
+
+  it('routes Gongliu 医共体 classic HIS items to dfhis without YGT gate injection', async () => {
+    const prompt = await preparePrompt(
+      makeYunxiaoWorkItem({
+        serialNumber: 'DFHIS-33598',
+        category: 'Req',
+        typeName: '产品类需求',
+        title: '【新疆巩留医共体】村医无法开立草药处方',
+        customer: '新疆巩留医共体',
+        system: '村医系统',
+        spaceName: '云HIS项目',
+        url: 'https://devops.aliyun.com/projex/req/DFHIS-33598'
+      })
+    )
+
+    expect(prompt).toContain('工作流: dfhis-requirement-gate')
+    expect(prompt).toContain('系统: 村医系统')
+    expect(prompt).toContain('收尾四步必做')
+    expect(prompt).not.toContain('Orca YGT workflow harness gate')
+    expect(prompt).not.toContain('ygt-workflow.mjs')
   })
 
   it('synthesizes a full Yunxiao URL from category and serial number when the item has no URL', async () => {
@@ -169,23 +204,74 @@ describe('prepareYunxiaoTodoPoolRun', () => {
     expect(prompt).toContain('链接: https://devops.aliyun.com/projex/bug/DFHIS-31762')
   })
 
-  it('adds the YGT harness profile for 医共体 page governance items', async () => {
+  it('adds the YGT harness profile for 医共体 platform items without df-his-api or 16.1 merge conflicts', async () => {
     const prompt = await preparePrompt(
       makeYunxiaoWorkItem({
         serialNumber: 'DFHIS-31812',
         category: 'Req',
         typeName: '需求',
         title: '公告管理页面体验优化',
+        system: '医共体',
+        spaceName: '云HIS项目',
         url: 'https://devops.aliyun.com/projex/req/DFHIS-31812'
       })
     )
 
     expect(prompt).toContain('工作流: ygt-harness')
+    expect(prompt).toContain('系统: 医共体')
     expect(prompt).toContain('Orca YGT workflow harness gate')
     expect(prompt).toContain('必须先使用 $ygt skill')
+    expect(prompt).toContain('仅先归档证据并核实实际目标仓库')
     expect(prompt).toContain("node scripts/harness/ygt-workflow.mjs /ygt 'DFHIS-31812")
     expect(prompt).toContain('--project auto --json')
     expect(prompt).toContain('df-web-base layout README 和 STYLE_CONSTRAINTS.md')
+    expect(prompt).not.toContain('df-his-api')
+    expect(prompt).not.toContain('RC_2.16.1_250514')
+    expect(prompt).not.toContain('不允许绕过 df-ygt-main/scripts/harness/ygt-workflow.mjs')
+  })
+
+  it('splits mixed dfhis and ygt todo pool batches into scoped sections', async () => {
+    const run = makeRun()
+    const result = await prepareYunxiaoTodoPoolRun({
+      automation: makeAutomation(),
+      run,
+      store: asTodoPoolStore({
+        claimYunxiaoTodoPoolItems: () => [
+          {
+            ...makeYunxiaoWorkItem({
+              serialNumber: 'DFHIS-33598',
+              title: '【新疆巩留医共体】村医无法开立草药处方',
+              customer: '新疆巩留医共体',
+              system: '村医系统'
+            }),
+            claimedAt: 1
+          },
+          {
+            ...makeYunxiaoWorkItem({
+              id: 'item-2',
+              serialNumber: 'DFHIS-31864',
+              title: '【患者360】列表导出报错',
+              customer: '新疆巩留医共体',
+              system: '医共体',
+              url: 'https://devops.aliyun.com/projex/req/DFHIS-31864'
+            }),
+            claimedAt: 1
+          }
+        ],
+        setAutomationRunYunxiaoTodoPoolClaim: () => run,
+        updateAutomationRun: () => run
+      })
+    })
+    if (!result.ok) {
+      throw new Error('Expected mixed batch to be prepared')
+    }
+    const prompt = result.automation.prompt
+    expect(prompt).toContain('工作流: dfhis-requirement-gate')
+    expect(prompt).toContain('工作流: ygt-harness')
+    expect(prompt).toContain('【仅适用于工作流: dfhis-requirement-gate】')
+    expect(prompt).toContain('【仅适用于工作流: ygt-harness】')
+    expect(prompt).toContain('RC_2.16.1_250514')
+    expect(prompt).toContain('Orca YGT workflow harness gate')
   })
 
   it('deepens claimed tickets before the dispatch prompt is built', async () => {

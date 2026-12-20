@@ -3,9 +3,18 @@ import type {
   YunxiaoListWorkItemsResult,
   YunxiaoWorkItem
 } from '../../shared/yunxiao-types'
-import { DEFAULT_YUNXIAO_ORGANIZATION_ID, DEFAULT_YUNXIAO_PROJECT_ID } from './requirement-defaults'
+import {
+  DEFAULT_YUNXIAO_ORGANIZATION_ID,
+  DEFAULT_YUNXIAO_PROJECT_ID,
+  YUNXIAO_SYSTEM_FIELD_ID
+} from './requirement-defaults'
 import { callOfficialYunxiaoTool } from './client'
-import { appendUniqueWorkItem, itemMatchesQuery, matchesParticipant } from './work-item-query'
+import {
+  appendUniqueWorkItem,
+  buildYunxiaoWorkItemUrl,
+  itemMatchesQuery,
+  matchesParticipant
+} from './work-item-query'
 import {
   extractWorkItemIdFromValue,
   tryParseJson,
@@ -16,29 +25,6 @@ const DEFAULT_YUNXIAO_WORK_ITEM_PAGE = 1
 const DEFAULT_YUNXIAO_WORK_ITEM_PAGE_SIZE = 100
 const YUNXIAO_SEARCH_SCAN_PAGE_SIZE = 100
 const YUNXIAO_SEARCH_MAX_SCAN_PAGES = 60
-const YUNXIAO_PROJEX_WEB_BASE_URL = 'https://devops.aliyun.com/projex'
-
-function getYunxiaoWorkItemRouteSegment(category: string | null): string {
-  if (category === 'Task') {
-    return 'task'
-  }
-  if (category === 'Bug') {
-    return 'bug'
-  }
-  return 'req'
-}
-
-function buildYunxiaoWorkItemUrl(
-  serialNumber: string | null,
-  category: string | null
-): string | null {
-  if (!serialNumber) {
-    return null
-  }
-  return `${YUNXIAO_PROJEX_WEB_BASE_URL}/${getYunxiaoWorkItemRouteSegment(
-    category
-  )}/${encodeURIComponent(serialNumber)}`
-}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -103,11 +89,25 @@ function compactPeople(value: unknown): { id: string | null; name: string }[] {
     : []
 }
 
-function customFieldDisplay(item: Record<string, unknown>, fieldName: string): string | null {
+function customFieldDisplay(
+  item: Record<string, unknown>,
+  fieldName: string,
+  fieldId?: string
+): string | null {
   const fields = Array.isArray(item.customFieldValues) ? item.customFieldValues : []
   for (const field of fields) {
     const fieldRecord = asRecord(field)
-    if (!fieldRecord || asString(fieldRecord.fieldName) !== fieldName) {
+    if (!fieldRecord) {
+      continue
+    }
+    const matchesField =
+      asString(fieldRecord.fieldName) === fieldName ||
+      Boolean(
+        fieldId &&
+        (asString(fieldRecord.fieldId) === fieldId ||
+          asString(fieldRecord.fieldIdentifier) === fieldId)
+      )
+    if (!matchesField) {
       continue
     }
     const values = Array.isArray(fieldRecord.values) ? fieldRecord.values : []
@@ -139,6 +139,7 @@ export function compactYunxiaoWorkItem(value: unknown): YunxiaoWorkItem | null {
   const status = asRecord(item.status)
   const workitemType = asRecord(item.workitemType) ?? asRecord(item.workItemType)
   const sprint = asRecord(item.sprint)
+  const space = asRecord(item.space)
   const serialNumber = asString(item.serialNumber) ?? extractWorkItemIdFromValue(item)
   const category = asString(item.categoryId) ?? asString(item.category) ?? 'Req'
   const updatedMillis =
@@ -152,6 +153,8 @@ export function compactYunxiaoWorkItem(value: unknown): YunxiaoWorkItem | null {
     statusId: asString(status?.id) ?? asString(item.statusId),
     statusName: asString(status?.displayName) ?? asString(status?.name) ?? asString(item.status),
     customer: customFieldDisplay(item, '客户'),
+    system: customFieldDisplay(item, '系统', YUNXIAO_SYSTEM_FIELD_ID),
+    spaceName: asString(space?.name) ?? asString(item.spaceName),
     priority:
       customFieldDisplay(item, '优先级') ??
       asString(asRecord(item.priority)?.name) ??

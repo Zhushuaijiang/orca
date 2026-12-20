@@ -7,6 +7,7 @@ import type {
 import { callOfficialYunxiaoTool, getOfficialYunxiaoDefaults } from './client'
 import { normalizeYunxiaoWorkItemDescription } from './work-item-description'
 import { compactYunxiaoWorkItem } from './work-item-list'
+import { buildYunxiaoWorkItemUrl } from './work-item-query'
 import {
   extractWorkItemId,
   extractWorkItemIdFromValue,
@@ -14,16 +15,26 @@ import {
   valueFromPath
 } from './work-item-result-extraction'
 
-function resolveWorkItemUrl(parsed: unknown, workItemId: string): string | null {
+function resolveWorkItemUrl(
+  parsed: unknown,
+  workItemId: string,
+  workItemUrl: string | null
+): string | null {
   const direct = valueFromPath(parsed, ['workItemUrl']) ?? valueFromPath(parsed, ['url'])
   if (direct && /devops\.aliyun\.com\/projex\/(req|task|bug|risk)\b/i.test(direct)) {
     return direct
   }
+  if (workItemUrl && /devops\.aliyun\.com\/projex\/(req|task|bug|risk)\b/i.test(workItemUrl)) {
+    return workItemUrl
+  }
   // Why: get_work_item carries no page URL, and the payload's only devops links are
-  // attachment-file endpoints — deriving from the id is the only stable answer.
-  return /^DFHIS-\d+$/i.test(workItemId)
-    ? `https://devops.aliyun.com/projex/req/${workItemId}`
-    : null
+  // attachment-file endpoints — deriving from the id and category is the only stable answer.
+  if (!/^DFHIS-\d+$/i.test(workItemId)) {
+    return null
+  }
+  const category =
+    valueFromPath(parsed, ['categoryId']) ?? valueFromPath(parsed, ['category']) ?? null
+  return buildYunxiaoWorkItemUrl(workItemId, category)
 }
 
 function resolveWorkItemId(workItemIdOrUrl: string): string {
@@ -67,7 +78,7 @@ export async function getYunxiaoWorkItemDetail(
           ? parsed.description
           : null
       ),
-      url: resolveWorkItemUrl(parsed, workItemId),
+      url: resolveWorkItemUrl(parsed, workItemId, workItem?.url ?? null),
       ...(workItem ? { workItem } : {})
     }
   } catch (error) {

@@ -21,7 +21,11 @@ export const YUNXIAO_DFHIS_CODE_CONSTRAINTS = `代码红线：不得为需求修
 
 export const YUNXIAO_DEEPENING_EVIDENCE_GAP_INSTRUCTION = `需求带“待取证”清单：动手前逐条取证，把结论写回 Requirement Contract；取不到的条目标记 needs_clarification，不得凭猜测编辑代码。`
 
-export const YUNXIAO_REQUIREMENT_COMPACT_WORKFLOW = `执行 $yunxiao-requirement-archiver：先归档证据并建立精简 Requirement Contract，再用事实卡/索引定位候选仓库，验证当前代码后在需求隔离 worktree 中编辑。低风险默认单 builder + 本地验证；只有复合高风险或证据冲突才增加独立评审，禁止因“多仓库”单一因素固定启动四个 reviewer。按改动类型提供新鲜 test/build/runtime/UI/数据证据，推送后再回写云效。详细规则按当前阶段读取 skill references，不得一次性加载全部参考资料。`
+export const YUNXIAO_CLOSEOUT_WORKFLOW = `收尾四步必做（零跳过）：①独立代码Review（0 P0/P1复审通过）；②真实测试验证（单测/构建/运行或UI，涉SQL须按 http://192.168.1.10:18100/s/iYe53rCGTZgzFFY/download 过 check_data_change.py 退出码0）；③验证结果与脱敏截图评论回写云效并回读无误；④全部通过且无冲突后隔离worktree合入16.1（RC_2.16.1_250514）显式推送并 ls-remote 回读远端SHA（须有DFHIS单号、分支含DFHIS-*、commit用精确云效URL）。防误合守卫：任一步失败/冲突严禁推16.1；非标准16.1仓按仓契约（df-web-vte双合16.1+15.3、qc-ai/YGT合master、df-his-api合dev、指定非16.1线按指定线、远端无RC_2.16.1_250514禁盲建）。详表见 delivery-workflow.md。`
+
+export const YUNXIAO_REQUIREMENT_COMPACT_WORKFLOW = `执行 $yunxiao-requirement-archiver：先归档证据并建精简 Requirement Contract，用事实卡/索引定位候选仓库，在需求隔离 worktree 中编辑；禁止因“多仓库”单一因素固定启动四个 reviewer，但全部改动须经独立代码 Review。${YUNXIAO_CLOSEOUT_WORKFLOW}按当前阶段读 skill references，禁一次全量加载。`
+
+export const YUNXIAO_YGT_COMPACT_WORKFLOW = `仅先归档证据并核实实际目标仓库（即便上游引导提到 archiver 也不直接套经典 HIS 规则）：确属医共体平台仓（df-ygt-* / df-web-ygt* / df-web-base）则全程走 $ygt + df-ygt-main harness（独立 Review + 实测 + 脱敏截图评论回写云效并回读无误后落 master，不套经典 HIS 共享契约或发布线）；若归档证实属经典云 HIS 院端仓，立即切回 $yunxiao-requirement-archiver 经典 HIS 四步收尾流程。`
 
 export const YUNXIAO_ORIGIN_COMPACT_WORKFLOW = `执行 $yunxiao-requirement-archiver 的 Customer Request Tracking：ORIGIN 是客户诉求父项，先按 parentId 查子项 DFHIS 并输出只读台账；未定位到具体 DFHIS 子项前不得改代码、不得回写或流转工作项。`
 
@@ -77,13 +81,17 @@ export function applyYunxiaoRequirementPromptGate(prompt: string): string {
   }
   const originOnly = !DFHIS_WORK_ITEM_RE.test(prompt) && ORIGIN_WORK_ITEM_RE.test(prompt)
   const workflowProfileInstruction = originOnly ? null : buildYgtManualPromptInstruction(prompt)
+  const isYgtPrompt = !originOnly && workflowProfileInstruction !== null
   const evidenceGapInstruction = hasDeepeningEvidenceGaps(prompt)
     ? `${YUNXIAO_DEEPENING_EVIDENCE_GAP_INSTRUCTION}\n\n`
     : ''
-  const codeConstraintBlock = originOnly ? '' : `${YUNXIAO_DFHIS_CODE_CONSTRAINTS}\n\n`
+  const codeConstraintBlock =
+    originOnly || isYgtPrompt ? '' : `${YUNXIAO_DFHIS_CODE_CONSTRAINTS}\n\n`
   const workflow = originOnly
     ? YUNXIAO_ORIGIN_COMPACT_WORKFLOW
-    : YUNXIAO_REQUIREMENT_COMPACT_WORKFLOW
+    : isYgtPrompt
+      ? YUNXIAO_YGT_COMPACT_WORKFLOW
+      : YUNXIAO_REQUIREMENT_COMPACT_WORKFLOW
   const identifier = extractYunxiaoRequirementIdentifier(prompt) ?? '云效工作项'
   return `${YUNXIAO_GATE_MARKER}: ${identifier}
 

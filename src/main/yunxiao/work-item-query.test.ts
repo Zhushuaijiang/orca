@@ -11,6 +11,8 @@ const item: YunxiaoWorkItem = {
   statusId: 'status-1',
   statusName: '待开发',
   customer: '东昉',
+  system: '病区护士站',
+  spaceName: '云HIS项目',
   priority: '中',
   assignee: { id: 'user-1', name: '竺帅江' },
   participants: [{ id: 'user-2', name: '沈侠' }],
@@ -26,8 +28,9 @@ describe('Yunxiao work item query matching', () => {
     expect(itemMatchesQuery(item, 'DFHIS-31656')).toBe(false)
   })
 
-  it('matches every search token across displayed fields', () => {
+  it('matches every search token across displayed fields including system', () => {
     expect(itemMatchesQuery(item, '护士站 东昉')).toBe(true)
+    expect(itemMatchesQuery(item, '病区护士站')).toBe(true)
     expect(itemMatchesQuery(item, '护士站 西昉')).toBe(false)
   })
 

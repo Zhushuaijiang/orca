@@ -51,7 +51,7 @@ describe('Yunxiao requirement prompt gate', () => {
     expect(applyYunxiaoRequirementPromptGate(prompt)).toBe(prompt)
   })
 
-  it('wraps manual requirement prompts with the gate when enabled', () => {
+  it('wraps manual requirement prompts with the closeout workflow gate when enabled', () => {
     setYunxiaoRequirementPromptGateEnabled(true)
     const prompt = 'https://devops.aliyun.com/projex/req/DFHIS-31732 修一下'
     const gated = applyYunxiaoRequirementPromptGate(prompt)
@@ -60,6 +60,12 @@ describe('Yunxiao requirement prompt gate', () => {
     expect(gated).toContain('执行 $yunxiao-requirement-archiver')
     expect(gated).toContain('事实卡/索引定位候选仓库')
     expect(gated).toContain('禁止因“多仓库”单一因素固定启动四个 reviewer')
+    expect(gated).toContain('收尾四步必做')
+    expect(gated).toContain('独立代码Review')
+    expect(gated).toContain('check_data_change.py')
+    expect(gated).toContain('RC_2.16.1_250514')
+    expect(gated).toContain('远端无RC_2.16.1_250514禁盲建')
+    expect(gated).not.toContain('低风险默认单 builder')
     expect(gated).toContain('不得为需求修改构建/锁文件')
     expect(gated).toContain('只改业务仓内已废弃的 *-api/DTO/Req/Feign 契约')
     expect(gated).toContain('先修改共享 df-his-api')
@@ -67,9 +73,21 @@ describe('Yunxiao requirement prompt gate', () => {
     expect(gated.length).toBeLessThan(1_200)
   })
 
-  it('adds YGT harness instructions for manual 医共体 requirement prompts', () => {
+  it('does not trigger YGT harness for manual Gongliu 医共体 classic HIS prompts', () => {
     setYunxiaoRequirementPromptGateEnabled(true)
-    const prompt = 'https://devops.aliyun.com/projex/req/DFHIS-31812 公告管理页面体验优化'
+    const prompt =
+      'https://devops.aliyun.com/projex/req/DFHIS-33598 【新疆巩留医共体】村医无法开立草药处方'
+    const gated = applyYunxiaoRequirementPromptGate(prompt)
+
+    expect(gated).toContain('Orca Yunxiao requirement workflow gate: DFHIS-33598')
+    expect(gated).toContain('收尾四步必做')
+    expect(gated).toContain('先修改共享 df-his-api')
+    expect(gated).not.toContain('Orca YGT workflow harness gate')
+  })
+
+  it('adds YGT harness instructions for manual YGT platform prompts without df-his-api or 16.1 conflicts', () => {
+    setYunxiaoRequirementPromptGateEnabled(true)
+    const prompt = 'https://devops.aliyun.com/projex/req/DFHIS-31812 【患者360】页面体验优化'
     const gated = applyYunxiaoRequirementPromptGate(prompt)
 
     expect(gated).toContain('Orca Yunxiao requirement workflow gate')
@@ -77,6 +95,8 @@ describe('Yunxiao requirement prompt gate', () => {
     expect(gated).toContain('必须先使用 $ygt skill')
     expect(gated).toContain('node scripts/harness/ygt-workflow.mjs /ygt')
     expect(gated).toContain('--project auto --json')
+    expect(gated).not.toContain('df-his-api')
+    expect(gated).not.toContain('RC_2.16.1_250514')
   })
 
   it('requires evidence first when the requirement carries deepening gaps', () => {

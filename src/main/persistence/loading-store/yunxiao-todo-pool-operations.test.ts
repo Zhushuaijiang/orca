@@ -129,6 +129,41 @@ describe('Yunxiao todo pool persistence', () => {
     expect(reloaded.getYunxiaoTodoPool()).toEqual([])
   })
 
+  it('persists system and spaceName and does not erase them when refreshed with null fallback fields', async () => {
+    const store = await trackedCreateStore()
+    const item = makeYunxiaoWorkItem({
+      system: '病区医生站',
+      spaceName: '云HIS项目'
+    })
+    store.addYunxiaoTodoPoolItems([item])
+
+    expect(store.getYunxiaoTodoPool()[0]).toMatchObject({
+      system: '病区医生站',
+      spaceName: '云HIS项目'
+    })
+
+    store.addYunxiaoTodoPoolItems([
+      makeYunxiaoWorkItem({
+        title: 'refreshed from cli fallback',
+        system: null,
+        spaceName: null
+      })
+    ])
+
+    expect(store.getYunxiaoTodoPool()[0]).toMatchObject({
+      title: 'refreshed from cli fallback',
+      system: '病区医生站',
+      spaceName: '云HIS项目'
+    })
+
+    store.flush()
+    const reloaded = await trackedCreateStore()
+    expect(reloaded.getYunxiaoTodoPool()[0]).toMatchObject({
+      system: '病区医生站',
+      spaceName: '云HIS项目'
+    })
+  })
+
   it('clears stale claim ownership from terminal Yunxiao pool items on load', async () => {
     writeDataFile({
       ...getDefaultPersistedState(testState.dir),

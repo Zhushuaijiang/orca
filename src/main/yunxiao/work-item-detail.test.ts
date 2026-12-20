@@ -185,6 +185,37 @@ describe('getYunxiaoWorkItemDetail', () => {
       })
     }
   })
+
+  it('derives /projex/bug/ URL for Bug work items and preserves system and spaceName', async () => {
+    reply = () => ({
+      text: JSON.stringify({
+        id: 'bug-1',
+        serialNumber: 'DFHIS-33598',
+        subject: '【新疆巩留医共体】村医无法开立草药处方',
+        categoryId: 'Bug',
+        space: { id: 's-1', name: '云HIS项目' },
+        customFieldValues: [
+          { fieldName: '系统', values: [{ displayValue: '村医系统' }] },
+          { fieldName: '客户', values: [{ displayValue: '新疆巩留医共体' }] }
+        ],
+        description: '详细复现步骤'
+      })
+    })
+
+    const detail = await getYunxiaoWorkItemDetail({ workItemIdOrUrl: 'DFHIS-33598' })
+
+    expect(detail.ok).toBe(true)
+    if (detail.ok) {
+      expect(detail.url).toBe('https://devops.aliyun.com/projex/bug/DFHIS-33598')
+      expect(detail.workItem).toMatchObject({
+        serialNumber: 'DFHIS-33598',
+        category: 'Bug',
+        system: '村医系统',
+        spaceName: '云HIS项目',
+        url: 'https://devops.aliyun.com/projex/bug/DFHIS-33598'
+      })
+    }
+  })
 })
 
 describe('updateYunxiaoWorkItemDescription', () => {

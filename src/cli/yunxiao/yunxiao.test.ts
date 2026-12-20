@@ -518,6 +518,8 @@ describe('orca yunxiao todo-pool', () => {
           statusId: null,
           statusName: null,
           customer: null,
+          system: null,
+          spaceName: null,
           priority: null,
           assignee: null,
           participants: [],

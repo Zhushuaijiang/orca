@@ -22,7 +22,7 @@ export async function writeProjectIndexManifest(config: DfHisEnvironmentConfig):
       knowledgeRoots: config.hisFactCardsRoot ? [config.hisFactCardsRoot] : [],
       historyRoots: config.archiveWorkspacePath ? [config.archiveWorkspacePath] : [],
       historyPriority: 0,
-      repositoryPatterns: ['df-(?!ygt|web-ygt)[a-z0-9-]+']
+      repositoryPatterns: ['df-(?!ygt|web-ygt|web-base)[a-z0-9-]+']
     })
   }
   if (config.ygtWorkspaceRoot) {
@@ -41,7 +41,7 @@ export async function writeProjectIndexManifest(config: DfHisEnvironmentConfig):
         knowledgeRoots: hasYgt ? [ygtRoot] : [],
         historyRoots: config.archiveWorkspacePath ? [config.archiveWorkspacePath] : [],
         historyPriority: 100,
-        repositoryPatterns: ['df-ygt', 'df-web-ygt', '医共体', 'YGT']
+        repositoryPatterns: ['df-ygt', 'df-web-ygt', 'df-web-base']
       })
     }
   }

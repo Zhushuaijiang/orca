@@ -21,7 +21,8 @@ import {
 } from '../../shared/yunxiao-types'
 import {
   YUNXIAO_DFHIS_CODE_CONSTRAINTS,
-  YUNXIAO_REQUIREMENT_COMPACT_WORKFLOW
+  YUNXIAO_REQUIREMENT_COMPACT_WORKFLOW,
+  YUNXIAO_YGT_COMPACT_WORKFLOW
 } from '../../shared/yunxiao-requirement-prompt-gate'
 import {
   buildYgtWorkflowProfileInstruction,
@@ -184,14 +185,23 @@ function buildYunxiaoTodoPoolPrompt(
   basePrompt: string,
   items: readonly YunxiaoTodoPoolItem[]
 ): string {
-  const targets = items
-    .map((item, index) => {
+  const itemProfiles = items.map((item) => ({
+    item,
+    profile: resolveYunxiaoRequirementWorkflowProfile(item)
+  }))
+  const hasDfhis = itemProfiles.some(({ profile }) => profile === 'dfhis')
+  const hasYgt = itemProfiles.some(({ profile }) => profile === 'ygt')
+
+  const targets = itemProfiles
+    .map(({ item, profile }, index) => {
       const target = item.serialNumber ?? item.url ?? item.id
       const workItemUrl = resolveYunxiaoWorkItemUrl(item)
       const metadata = [
         workItemUrl ? `提交信息: ${workItemUrl}` : null,
         `标题: ${item.title}`,
-        `工作流: ${formatWorkflowProfile(resolveYunxiaoRequirementWorkflowProfile(item))}`,
+        `工作流: ${formatWorkflowProfile(profile)}`,
+        item.spaceName ? `项目: ${item.spaceName}` : null,
+        item.system ? `系统: ${item.system}` : null,
         item.typeName ? `类型: ${item.typeName}` : null,
         item.statusName ? `状态: ${item.statusName}` : null,
         item.customer ? `客户: ${item.customer}` : null,
@@ -212,6 +222,44 @@ function buildYunxiaoTodoPoolPrompt(
     })
     .join('\n\n')
   const workflowProfileInstruction = buildYgtWorkflowProfileInstruction(items)
+  const sharedBullets = [
+    '- 代码提交信息必须精确使用 claim 的“提交信息”完整 URL。',
+    '- 自动化结果返回 yunxiaoRequirementOutcomes；阻断时写明合同状态和精确原因。'
+  ].join('\n')
+
+  if (hasYgt && !hasDfhis) {
+    return `${basePrompt.trim() || '处理下一条云效 todo pool 需求。'}
+
+Yunxiao todo pool claim:
+${targets}
+
+用户可见内容使用中文。
+${YUNXIAO_YGT_COMPACT_WORKFLOW}
+${sharedBullets}
+
+${workflowProfileInstruction ?? ''}`.trimEnd()
+  }
+
+  if (hasDfhis && hasYgt) {
+    return `${basePrompt.trim() || '处理下一条云效 todo pool 需求。'}
+
+Yunxiao todo pool claim:
+${targets}
+
+用户可见内容使用中文。
+本批次同时包含经典云 HIS（工作流: dfhis-requirement-gate）与医共体平台（工作流: ygt-harness）工作项，必须严格按每条 claim 的“工作流”分流执行，严禁混用目标分支或共享契约。
+${sharedBullets}
+
+【仅适用于工作流: dfhis-requirement-gate】
+${YUNXIAO_REQUIREMENT_COMPACT_WORKFLOW}
+- 代码根目录按 YUNXIAO_CODE_WORKSPACE_ROOT → YUNXIAO_DEFAULT_CODE_ROOT → DFHIS Setup hisCodeRoot 解析；UI 必须用路由/挂载/import 证据确认真实仓库。
+${YUNXIAO_DFHIS_CODE_CONSTRAINTS}
+
+【仅适用于工作流: ygt-harness】
+${YUNXIAO_YGT_COMPACT_WORKFLOW}
+
+${workflowProfileInstruction ?? ''}`.trimEnd()
+  }
 
   return `${basePrompt.trim() || '处理下一条云效 todo pool 需求。'}
 
@@ -221,10 +269,8 @@ ${targets}
 用户可见内容使用中文。
 ${YUNXIAO_REQUIREMENT_COMPACT_WORKFLOW}
 - 代码根目录按 YUNXIAO_CODE_WORKSPACE_ROOT → YUNXIAO_DEFAULT_CODE_ROOT → DFHIS Setup hisCodeRoot 解析；UI 必须用路由/挂载/import 证据确认真实仓库。
-- 代码提交信息必须精确使用 claim 的“提交信息”完整 URL。
-- 自动化结果返回 yunxiaoRequirementOutcomes；阻断时写明合同状态和精确原因。
+${sharedBullets}
 
-${workflowProfileInstruction ? `${workflowProfileInstruction}\n\n` : ''}
 ${YUNXIAO_DFHIS_CODE_CONSTRAINTS}`
 }
 

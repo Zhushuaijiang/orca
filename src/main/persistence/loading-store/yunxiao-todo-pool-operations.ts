@@ -78,6 +78,8 @@ export class YunxiaoTodoPoolOperations {
       const next: YunxiaoTodoPoolItem = existing
         ? {
             ...normalizedItem,
+            system: normalizedItem.system ?? existing.system ?? null,
+            spaceName: normalizedItem.spaceName ?? existing.spaceName ?? null,
             poolStatus: existing.poolStatus,
             poolOrder: existing.poolOrder,
             addedAt: existing.addedAt,

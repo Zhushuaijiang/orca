@@ -169,6 +169,8 @@ export function normalizeYunxiaoTodoPoolItem(
       typeof candidate.customer === 'string' && candidate.customer.trim()
         ? candidate.customer.trim()
         : null,
+    system: normalizeOptionalNonEmptyString(candidate.system),
+    spaceName: normalizeOptionalNonEmptyString(candidate.spaceName),
     priority:
       typeof candidate.priority === 'string' && candidate.priority.trim()
         ? candidate.priority.trim()

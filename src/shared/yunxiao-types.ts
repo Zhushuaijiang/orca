@@ -84,6 +84,8 @@ export type YunxiaoWorkItem = {
   statusId: string | null
   statusName: string | null
   customer: string | null
+  system?: string | null
+  spaceName?: string | null
   priority: string | null
   assignee: YunxiaoWorkItemPerson | null
   participants: YunxiaoWorkItemPerson[]

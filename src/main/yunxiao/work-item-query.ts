@@ -28,6 +28,8 @@ export function itemMatchesQuery(item: YunxiaoWorkItem, query: string): boolean 
     item.typeName,
     item.statusName,
     item.customer,
+    item.system,
+    item.spaceName,
     item.priority,
     item.assignee?.name,
     item.sprint?.name,
@@ -43,4 +45,28 @@ export function appendUniqueWorkItem(
   item: YunxiaoWorkItem
 ): void {
   itemsById.set(item.serialNumber ?? item.id, item)
+}
+
+const YUNXIAO_PROJEX_WEB_BASE_URL = 'https://devops.aliyun.com/projex'
+
+export function getYunxiaoWorkItemRouteSegment(category: string | null): string {
+  if (category === 'Task') {
+    return 'task'
+  }
+  if (category === 'Bug') {
+    return 'bug'
+  }
+  return 'req'
+}
+
+export function buildYunxiaoWorkItemUrl(
+  serialNumber: string | null,
+  category: string | null
+): string | null {
+  if (!serialNumber) {
+    return null
+  }
+  return `${YUNXIAO_PROJEX_WEB_BASE_URL}/${getYunxiaoWorkItemRouteSegment(
+    category
+  )}/${encodeURIComponent(serialNumber)}`
 }

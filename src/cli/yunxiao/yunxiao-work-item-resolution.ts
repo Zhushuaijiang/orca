@@ -124,6 +124,8 @@ export async function resolveYunxiaoWorkItemForTodoPool(
     statusId: null,
     statusName: null,
     customer: null,
+    system: null,
+    spaceName: null,
     priority: null,
     assignee: null,
     participants: [],
