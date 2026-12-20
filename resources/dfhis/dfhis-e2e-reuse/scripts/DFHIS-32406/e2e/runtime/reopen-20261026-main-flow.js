@@ -1,7 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
-const { chromium } = require(process.env.PW || '/Users/jianzhu/workspace/yunxiao/DFHIS-32821/e2e-run/node/node_modules/playwright-core')
+const { chromium } = (process.env.PW ? require(process.env.PW) : require('../../../_portable_e2e_env.cjs').loadPlaywright())
 
 const OUT_DIR = path.join(__dirname, 'artifacts')
 fs.mkdirSync(OUT_DIR, { recursive: true })

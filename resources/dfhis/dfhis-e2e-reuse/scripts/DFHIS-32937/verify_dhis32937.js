@@ -14,7 +14,7 @@ const path = require('path');
 const fs = require('fs');
 const { chromium } = require(process.env.PW_NM);
 
-const OUT = '/Users/jianzhu/workspace/yunxiao/DFHIS-32937/e2e_artifacts';
+const OUT = require('../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32937/e2e_artifacts');
 fs.mkdirSync(OUT, { recursive: true });
 
 // 口令：仅环境变量，不落盘

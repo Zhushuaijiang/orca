@@ -11,7 +11,7 @@
 //   E2E_EXPECT=bug 用于改前基线（期望只出现最后一个分组且关闭后不再弹窗）。
 const fs = require('fs')
 const path = require('path')
-const {chromium} = require(process.env.PLAYWRIGHT_MODULE || '/Users/jianzhu/workspace/yunxiao/DFHIS-32769/e2e/node_modules/playwright-core')
+const {chromium} = (process.env.PLAYWRIGHT_MODULE ? require(process.env.PLAYWRIGHT_MODULE) : require('../../_portable_e2e_env.cjs').loadPlaywright())
 
 const PORTAL = process.env.DFHIS_BASE_URL || 'http://192.168.1.152:8015'
 const ENTRY = process.env.E2E_ENTRY || '//127.0.0.1:8031'
@@ -23,7 +23,7 @@ const OUT = path.resolve(process.env.E2E_OUT || path.join(__dirname, 'shots-' + 
 fs.mkdirSync(OUT, {recursive: true})
 
 // 从弹窗组件源码(非压缩)反查医嘱状态字段与检查申请单字段名; 不在脚本内写死
-const REPO = process.env.E2E_REPO || '/Users/jianzhu/workspace/yunxiao/DFHIS-33159/code/df-web-zhuyuanysz'
+const REPO = process.env.E2E_REPO || require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-33159/code/df-web-zhuyuanysz')
 function discoverFieldNames () {
   const pagesDir = path.join(REPO, 'src/pages')
   let hit = null

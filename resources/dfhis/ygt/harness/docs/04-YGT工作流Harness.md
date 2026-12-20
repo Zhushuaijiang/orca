@@ -68,8 +68,8 @@ Harness 默认提交 pathspec 会排除日志、压缩日志、`.DS_Store`、`.y
 本地使用前复制环境模板到非 git 路径并填写凭据：
 
 ```powershell
-Copy-Item scripts/harness/ygt-env.example.ps1 D:\workspace\local-secrets\ygt-env.local.ps1
-. D:\workspace\local-secrets\ygt-env.local.ps1
+Copy-Item scripts/harness/ygt-env.example.ps1 "$HOME/.config/ygt/ygt-env.local.ps1"
+. "$HOME/.config/ygt/ygt-env.local.ps1"
 ```
 
 医疗系统排查时不要在汇报里输出患者姓名、身份证、手机号、就诊号等敏感数据。查看日志默认只摘关键错误和脱敏样例。
@@ -275,7 +275,7 @@ node scripts/harness/ygt-workflow.mjs verify --project main --serial-verify
 主应用后端本地启动仍使用项目约定：
 
 ```powershell
-$env:JAVA_HOME = "D:\Program Files\Java\jdk-25.0.2.10-hotspot"
+$env:JAVA_HOME = "<JDK25_HOME>"
 $env:Path = "$env:JAVA_HOME\bin;" + $env:Path
 mvn spring-boot:run "-Dspring-boot.run.arguments=--server.port=8085"
 ```

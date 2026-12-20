@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const BASE = 'http://192.168.1.151:8015';
-const SHOT_DIR = '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32448/evidence/screenshots';
+const SHOT_DIR = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32448/evidence/screenshots');
 const PWD = fs.readFileSync(path.join(__dirname, '.cred.local'), 'utf8').trim();
 
 const failures = [];

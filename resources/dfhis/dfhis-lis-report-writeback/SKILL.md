@@ -151,7 +151,7 @@ group by b.jiluid, b.shenqingdid, b.yangbenhao, b.jianyanzt, b.baogaolx;
 
 ## 证据与边界
 
-- 来源：ORIGIN-11824（transcript `221e7d54`），代码、现场日志、Nacos 配置及终版文档回读；记录在 `/Users/jianzhu/workspace/yunxiao/ORIGIN-11824/CONTINUITY.md`。未改产品代码、未发布。
+- 来源：ORIGIN-11824（transcript `221e7d54`），代码、现场日志、Nacos 配置及终版文档回读；记录在 `<yunxiao-workspace>/ORIGIN-11824/CONTINUITY.md`。未改产品代码、未发布。
 - **根因已定稿**（配置 + 源码 + 日志三面证据）：宕机遗留的 Seata 孤儿锁，详见 `dfhis-seata-orphan-lock`。早期两个假设已撤下——「手工改状态 → CDR 必填字段缺失」「住院异步诊疗计费锁冲突是报告失败原因」（后者是同窗口另一条路径）。
 - 2026-12-01 更新：现场 Seata 三张表的只读结果已回来，与日志推算一致（事务表 0 行、孤儿锁 171 行，只在申请单/条码/申请单日志三张表；明细见 `dfhis-seata-orphan-lock`）。**HIS 接收报告不校验申请单当前状态**（代码：agg `JianYanServiceImpl.java:691-737、850-928`，本地仓 HEAD）——清锁后重传与 LIS 是否手工改过状态无关，这一条尚未实测。仍未证实：现场部署版本、Seata 版本与本地代码是否一致；一笔「HIS 已有报告但标志有差异」的业务判定；住院 34 份补传的计费与出院风险（医技计费是否幂等未查）。**截至 2026-12-01 11:00 恢复 0 笔**：两次补传实测（11-30 20:36、12-01 07:41）都在锁未清时进行，均撞同一把锁、无状态变化；补传后的验收未做过。
 - 云效评论 `24647566`、`24661261` 口径已过时，不能当终版结论；更正稿 `YUNXIAO_COMMENT_DRAFT.md` 在归档目录，用户明确说「评论到云效」才发。

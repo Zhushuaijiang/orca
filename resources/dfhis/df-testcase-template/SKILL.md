@@ -1,6 +1,6 @@
 ---
 name: df-testcase-template
-description: 当用户给出一个 DFHIS/病案首页类需求(工单号、需求描述、云效/Jira 链接),要求生成开发自测版测试用例时使用。产出一句话通俗需求概括 + 紧凑测试用例表格(#、测试步骤、预期、备注截图),按需求点/功能点拆分,优先级高的排前面,每行区分预期与实测状态，边界按业务影响排序,其他行的备注截图列空着。即使用户没明确说"生成测试用例",只要提到自测、测试点、测试模板、本地验证清单、DFHIS 用例,也应当使用本 skill。用例表和自测结果表发云效时用本技能的 700px HTML 表格。交付说明和评审不要套这张四列表。
+description: 当用户给出一个 DFHIS/病案首页类需求(工单号、需求描述、云效/Jira 链接),要求生成开发自测版测试用例时使用。产出一句话通俗需求概括 + 紧凑测试用例表格(#、测试步骤、预期、备注截图),按需求点/功能点拆分,优先级高的排前面,每行区分预期与实测状态，边界按业务影响排序,其他行的备注截图列空着。即使用户没明确说"生成测试用例",只要提到自测、测试点、测试模板、本地验证清单、DFHIS 用例,也应当使用本 skill。用例表和自测结果表发云效时用本技能的 700px HTML 表格。自测结果评论要带验证截图(评论内嵌图片、截图不显示、见下方图)时用本技能的附件永久地址内嵌法。交付说明和评审不要套这张四列表。
 metadata:
   version: "2.0.0"
 ---
@@ -89,6 +89,27 @@ metadata:
 
 - **实测行（含边界）**: `<状态>: <实际观察>; <证据引用>; <版本/环境>`；设计表不预填通过。
 - **待执行设计行**: 备注可留空；实际结果表不能留空或使用填充文字代替执行状态。
+
+### 自测结果评论里内嵌截图(2026-12-09,来源 DFHIS-33479 评论 `24908092`)
+
+- **场景**:「备注截图」列写了证据,但评论里只有文字,测试点开自测结果看不到图。
+- **错误做法**:只把截图传到附件栏、评论里写「见附件」;或只在对话里贴图,评论与归档目录里都没有。
+- **正确做法**:
+  1. 先把**脱敏后**的截图传成工单附件(`yunxiao-requirement-archiver/scripts/upload_yunxiao_attachment.py` 或 `create_workitem_attachment`),记下每张的 `fileId`。
+  2. 在 700px 四列表**下方**追加证据图区,每张图一组「图题 + `<img>`」,`src` 用附件永久地址 `https://devops.aliyun.com/projex/api/workitem/file/url?fileIdentifier=<附件fileId>`。
+  3. 表格「备注截图」列写 `通过: <实际观察>;见下方图N`,图号与图题对应。
+  4. 整条评论用 `formatType: RICHTEXT` 发出(与表格同一条),发后用 `list_work_item_comments` 与 `list_workitem_attachments` 回读评论 ID、fileId 一致,并记入 CONTINUITY 的评论台账。
+
+```html
+<h4>实测验证证据附件图片（已同步上传至工单附件栏）</h4>
+<p><strong>图 1：<这张图证明了什么></strong></p>
+<p><img src="https://devops.aliyun.com/projex/api/workitem/file/url?fileIdentifier=<附件fileId>" alt="verify-01-xxx.png" /></p>
+```
+
+- 图片实体在工单附件栏,评论里只是引用,不要事后删附件。
+- 页面级用例因未部署或本机没有浏览器而没跑时,该行照实写 `未执行（阻塞）` 并注明待谁复测,不要写成通过。
+- 证据边界:写法与 fileId 对账有落盘件为据(该单 `testcases/testcases.html` 与 CONTINUITY「Test Verification Comment」台账);云效页面里的实际渲染效果评审方未独立打开核对。`upload_yunxiao_attachment.py` 返回的是同一地址的 Markdown 形态,发 RICHTEXT 评论时换成上面的 `<img>`。
+- 与四步收尾闭环衔接:本节对应 `yunxiao-requirement-archiver/references/delivery-workflow.md` 收尾 Step 3;须确认脱敏截图附件与验证结果评论回读无误后,方可进入 Step 4 隔离合入 16.1(`RC_2.16.1_250514`)提交推送(三省六部前置门禁任务先落盘草稿与脱敏截图送门下省终审放行后再连续执行 Step 3~4)。
 
 ## 表格列宽样式(适用于富文本/HTML)
 

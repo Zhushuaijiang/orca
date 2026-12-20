@@ -22,7 +22,7 @@
 cd <repo> && yarn serve &           # 等 App running at（8016 被占则 8017）
 cd ../e2e
 set -a; source ~/.dfhis-e2e-env; set +a
-NODE_PATH=/Users/jianzhu/workspace/yunxiao/DFHIS-32945/e2e/node_modules \
+NODE_PATH=${YUNXIAO_WORKSPACE:-$HOME/workspace/yunxiao}/DFHIS-32945/e2e/node_modules \
   node run32964.js --target=治疗卡 --regression=注射卡
 ```
 退出码 0=全部通过；结果落 `../evidence/run32964-result.json`（含 testedHead）。

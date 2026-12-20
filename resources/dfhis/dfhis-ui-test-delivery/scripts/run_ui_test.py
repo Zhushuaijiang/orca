@@ -21,7 +21,7 @@ def main() -> int:
     if not re.fullmatch(r"DFHIS-\d+", work_item):
         parser.error("work_item_id must look like DFHIS-31774")
 
-    root = (args.root or Path(os.getenv("TEST_ARTIFACT_ROOT", r"D:\cursor_wrok\test-output"))).resolve()
+    root = (args.root or Path(os.getenv("TEST_ARTIFACT_ROOT") or (Path.cwd() / "ui-test-artifacts"))).resolve()
     work_root = root / work_item
     script = args.script.resolve()
     if not script.is_file():

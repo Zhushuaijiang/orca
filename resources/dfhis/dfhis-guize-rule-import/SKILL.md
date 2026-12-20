@@ -10,7 +10,7 @@ description: 设计、修改或评审 DFHIS 规则配置系统（df-web-guizeyq�
 - 规则配置系统 = 前端仓 **df-web-guizeyq**（`package.json appId: "83"`）。壳登记在 df-web-main `src/config/apps/apps.prod*.js`：`xiTongId 83 / name df-web-guizeyq / domainName cdss / title 规则配置系统`；登录系统列表显示【830101】规则配置系统。
 - 路径：菜单 -> 规则管理 -> **规则配置管理**（路由 `/apps/83/drools/WeiHu`，页签显示「规则维护」）-> 左树分类 -> 「新增」或行内「编辑」-> 弹窗「批量导入」-> `daoRuXm()` -> `addGuiZeXm.open(clickRow/currentRow)`。
 - 弹窗组件：`src/views/drools/WeiHu/dialog/addGuiZeXm.vue`；`guiZeFl/guiZeFlId` 决定类型（1 诊断、3 检查、4 检验、5 诊疗、**6 手术**、8 费用），标题 `case 6 = '导入手术项目'`。组件只被 `guiZeWhDialog.vue` 使用。
-- **该仓不在主代码根** `his/web/lc` 与 `clone-all-repos.sh` 清单里。规范远端 `git@gitlab.df-mic.com:df-his-frontend/base/df-web-guizeyq.git`（`lc/df-web-guizeyq.git` 是重定向别名，push/pull 均可用）；本机缓存克隆 `/Users/jianzhu/workspace/yunxiao/_git-cache/df-web-guizeyq`。
+- **该仓不在主代码根** `his/web/lc` 与 `clone-all-repos.sh` 清单里。规范远端 `git@gitlab.df-mic.com:df-his-frontend/base/df-web-guizeyq.git`（`lc/df-web-guizeyq.git` 是重定向别名，push/pull 均可用）；本地缓存克隆建议放在 `${YUNXIAO_WORKSPACE:-~/workspace/yunxiao}/_git-cache/df-web-guizeyq` 或 `${HIS_WORKSPACE_ROOT:-~/workspace/code/dongfang/his}/web/base/df-web-guizeyq`。
 
 ## 各分类分页接口的关键字入参（改动前必读）
 

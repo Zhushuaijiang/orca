@@ -1,12 +1,15 @@
 const { spawnSync } = require('node:child_process')
 const { mkdirSync } = require('node:fs')
-const { chromium } = require('playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
+const { resolveCompanyEnvDoc, resolveYunxiaoPath } = require('../../_portable_e2e_env.cjs')
 
 function readUniversalPassword () {
+  const envDoc = resolveCompanyEnvDoc('本地152开发环境.md')
   const source = String.raw`
+import os
 from pathlib import Path
 import psycopg2
-p=Path('/Users/jijiguowangdemac/.codex/skills/dfhis-company-environment/references/company-environment/本地152开发环境.md')
+p=Path(os.environ['DFHIS_ENV_DOC'])
 line=next(x for x in p.read_text().splitlines() if '| postgresql地址' in x)
 cols=[x.strip().replace('\\_','_') for x in line.strip().strip('|').split('|')]
 host,port=cols[1].split(':')
@@ -19,14 +22,14 @@ cur.close(); conn.close()
 if not row or not row[0]: raise SystemExit(2)
 print(row[0], end='')
 `
-  const result = spawnSync('python3', ['-c', source], { encoding: 'utf8' })
+  const result = spawnSync('python3', ['-c', source], { encoding: 'utf8', env: { ...process.env, DFHIS_ENV_DOC: envDoc } })
   if (result.status !== 0 || !result.stdout) throw new Error('无法读取 152 万能口令')
   return result.stdout
 }
 
 ;(async () => {
   const password = readUniversalPassword()
-  const screenshotDir = '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-31955/evidence/screenshots'
+  const screenshotDir = resolveYunxiaoPath('DFHIS-31955', 'evidence', 'screenshots')
   const screenshotPath = `${screenshotDir}/DFHIS-31955-HQMS导出医嘱-本地需求分支.jpg`
   mkdirSync(screenshotDir, { recursive: true })
 

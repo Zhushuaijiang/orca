@@ -1,6 +1,6 @@
 const fs = require('fs')
-const pw = require(process.env.PLAYWRIGHT_PATH || '/Users/jianzhu/workspace/yunxiao/DFHIS-32980/e2e/node_modules/playwright-core')
-const CRED = process.env.DFHIS_E2E_CREDENTIAL_FILE || '/Users/jianzhu/.dfhis-e2e-env'
+const pw = (process.env.PLAYWRIGHT_PATH ? require(process.env.PLAYWRIGHT_PATH) : require('../_portable_e2e_env.cjs').loadPlaywright())
+const CRED = process.env.DFHIS_E2E_CREDENTIAL_FILE || require('path').join(require('os').homedir(), '.dfhis-e2e-env')
 const DUMP_OUT = process.env.TOKEN_DUMP_OUT || require('path').join(__dirname, 'runtime/token-dump.json')
 const TARGET_SYSTEM = process.env.TARGET_SYSTEM || /门.*诊医生站/
 const env = {}

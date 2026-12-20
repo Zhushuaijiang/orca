@@ -18,6 +18,8 @@ DEFAULT_NONE_TEXT = "无"
 FIELD_CLIENT_CHANGE = "客户端变更"
 FIELD_SERVER_CHANGE = "服务端变更"
 FIELD_DATA_CHANGE = "数据变更"
+FIELD_AI_MODIFIED = "是否AI修改"
+DEFAULT_AI_MODIFIED_VALUE = "是"
 
 
 
@@ -115,6 +117,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--skip-data-change-gate", action="store_true",
         help="Emergency bypass only for documented >16,000-char or special legacy exceptions (must explain in comment).",
+    )
+    parser.add_argument(
+        "--ai-modified",
+        default=DEFAULT_AI_MODIFIED_VALUE,
+        choices=["是", "否", ""],
+        help="Value for the '是否AI修改' custom field (default: '是'; pass '' to skip updating this field).",
     )
     return parser
 
@@ -254,6 +262,27 @@ def find_field_id(field_config: list[dict], field_name: str) -> str:
     raise RuntimeError(f"custom field {field_name!r} not found in field config")
 
 
+def find_field_config(field_config: list[dict], field_name: str) -> dict | None:
+    for field in field_config:
+        if field.get("name") == field_name:
+            return field
+    return None
+
+
+def resolve_list_option_id(field: dict, target_value: str) -> str:
+    for option in field.get("options") or []:
+        if not isinstance(option, dict):
+            continue
+        if target_value in {
+            option.get("id"),
+            option.get("value"),
+            option.get("displayValue"),
+            option.get("valueEn"),
+        }:
+            return str(option.get("id") or option.get("value") or target_value)
+    return target_value
+
+
 def user_id(value: object) -> str:
     if isinstance(value, dict):
         return str(value.get("id") or "")
@@ -368,11 +397,14 @@ def main() -> int:
         client_field_id = find_field_id(field_config, FIELD_CLIENT_CHANGE)
         server_field_id = find_field_id(field_config, FIELD_SERVER_CHANGE)
         data_field_id = find_field_id(field_config, FIELD_DATA_CHANGE)
+        ai_modified_field = find_field_config(field_config, FIELD_AI_MODIFIED)
+        ai_modified_field_id = str((ai_modified_field or {}).get("id") or "")
 
         # Read current field values before deciding update targets
         current_client = get_current_field_value(before, FIELD_CLIENT_CHANGE)
         current_server = get_current_field_value(before, FIELD_SERVER_CHANGE)
         current_data = get_current_field_value(before, FIELD_DATA_CHANGE)
+        current_ai_modified = get_current_field_value(before, FIELD_AI_MODIFIED) if ai_modified_field_id else ""
 
         # Determine final values: append mode merges with existing; explicit args replace
         if args.append_client is not None:
@@ -399,6 +431,10 @@ def main() -> int:
             intended_fields[server_field_id] = final_server
         if data_file_mode or args.data_change is not None or args.append_data is not None:
             intended_fields[data_field_id] = final_data
+        final_ai_modified = current_ai_modified
+        if ai_modified_field_id and args.ai_modified:
+            final_ai_modified = args.ai_modified
+            intended_fields[ai_modified_field_id] = resolve_list_option_id(ai_modified_field, args.ai_modified)
 
         # Overwrite safety: warn when replacing a non-empty value with something different
         overwrite_warnings: list[str] = []
@@ -488,9 +524,35 @@ def main() -> int:
             FIELD_SERVER_CHANGE: get_values_by_field(after, FIELD_SERVER_CHANGE) == [final_server],
             FIELD_DATA_CHANGE: get_values_by_field(after, FIELD_DATA_CHANGE) == [final_data],
         }
+        if ai_modified_field_id and ai_modified_field_id in intended_fields:
+            verification[FIELD_AI_MODIFIED] = get_values_by_field(after, FIELD_AI_MODIFIED) == [final_ai_modified]
         if handoff_assignee:
             verification["assignedTo"] = user_id(after.get("assignedTo")) == handoff_assignee
         ok = all(verification.values())
+        target_payload = {
+            "status": args.status_name,
+            "assignedTo": handoff_assignee or user_id(before.get("assignedTo")),
+            "participants": sorted(participants),
+            FIELD_CLIENT_CHANGE: final_client,
+            FIELD_SERVER_CHANGE: final_server,
+            FIELD_DATA_CHANGE: final_data,
+        }
+        previous_payload = {
+            FIELD_CLIENT_CHANGE: current_client or DEFAULT_NONE_TEXT,
+            FIELD_SERVER_CHANGE: current_server or DEFAULT_NONE_TEXT,
+            FIELD_DATA_CHANGE: current_data or DEFAULT_NONE_TEXT,
+        }
+        actual_payload = {
+            "status": after.get("status"),
+            "participants": after.get("participants"),
+            FIELD_CLIENT_CHANGE: get_values_by_field(after, FIELD_CLIENT_CHANGE),
+            FIELD_SERVER_CHANGE: get_values_by_field(after, FIELD_SERVER_CHANGE),
+            FIELD_DATA_CHANGE: get_values_by_field(after, FIELD_DATA_CHANGE),
+        }
+        if ai_modified_field_id:
+            target_payload[FIELD_AI_MODIFIED] = final_ai_modified
+            previous_payload[FIELD_AI_MODIFIED] = current_ai_modified
+            actual_payload[FIELD_AI_MODIFIED] = get_values_by_field(after, FIELD_AI_MODIFIED)
         print(
             json.dumps(
                 {
@@ -500,26 +562,9 @@ def main() -> int:
                     "organizationId": organization_id,
                     "projectId": project_id,
                     "updateResult": update_result,
-                        "target": {
-                            "status": args.status_name,
-                            "assignedTo": handoff_assignee or user_id(before.get("assignedTo")),
-                            "participants": sorted(participants),
-                        FIELD_CLIENT_CHANGE: final_client,
-                        FIELD_SERVER_CHANGE: final_server,
-                        FIELD_DATA_CHANGE: final_data,
-                    },
-                    "previous": {
-                        FIELD_CLIENT_CHANGE: current_client or DEFAULT_NONE_TEXT,
-                        FIELD_SERVER_CHANGE: current_server or DEFAULT_NONE_TEXT,
-                        FIELD_DATA_CHANGE: current_data or DEFAULT_NONE_TEXT,
-                    },
-                    "actual": {
-                        "status": after.get("status"),
-                        "participants": after.get("participants"),
-                        FIELD_CLIENT_CHANGE: get_values_by_field(after, FIELD_CLIENT_CHANGE),
-                        FIELD_SERVER_CHANGE: get_values_by_field(after, FIELD_SERVER_CHANGE),
-                        FIELD_DATA_CHANGE: get_values_by_field(after, FIELD_DATA_CHANGE),
-                    },
+                    "target": target_payload,
+                    "previous": previous_payload,
+                    "actual": actual_payload,
                     "verification": verification,
                 },
                 ensure_ascii=False,

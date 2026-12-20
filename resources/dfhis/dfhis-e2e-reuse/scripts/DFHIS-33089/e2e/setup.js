@@ -1,7 +1,7 @@
 const fs = require('fs');
 function env() {
   const out = {};
-  for (const line of fs.readFileSync('/Users/jianzhu/.dfhis-e2e-env', 'utf8').split(/\r?\n/)) {
+  for (const line of fs.readFileSync(require('path').join(require('os').homedir(), '.dfhis-e2e-env'), 'utf8').split(/\r?\n/)) {
     const i = line.indexOf('=');
     if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
   }

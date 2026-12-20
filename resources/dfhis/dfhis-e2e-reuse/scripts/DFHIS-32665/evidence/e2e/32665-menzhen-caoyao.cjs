@@ -6,7 +6,7 @@
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
-const { chromium } = require('D:/MacRestore/workspace/yunxiao/DFHIS-32723/e2e/node_modules/playwright-core')
+const { chromium } = require('../../../_portable_e2e_env.cjs').loadPlaywright()
 
 const MODE = process.env.MODE || 'probe'
 const SHOT_DIR = path.resolve(__dirname, '..', 'screenshots')

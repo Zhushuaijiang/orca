@@ -4,7 +4,7 @@ const path = require('path');
 const { chromium } = require('playwright-core');
 const { login, installFuYinRoute, openPage } = require('./setup');
 
-const SHOTS = '/Users/jianzhu/workspace/yunxiao/DFHIS-33089/evidence/screenshots';
+const SHOTS = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-33089/evidence/screenshots');
 const NOTE = 'E2E-' + Date.now();
 const DICT_CODE = 'ZZTEST' + Date.now().toString().slice(-6);
 
@@ -152,7 +152,7 @@ async function fillItem(dialog, page, label, value) {
   assert(disabledText.includes('0 停用'), 'dictionary disabled');
   await page.screenshot({ path: path.join(SHOTS, 'dfhis-33089-dictionary-disabled.png'), fullPage: true });
 
-  fs.writeFileSync('/Users/jianzhu/workspace/yunxiao/DFHIS-33089/e2e/last-run.json', JSON.stringify({ NOTE, DICT_CODE, errors }, null, 2));
+  fs.writeFileSync(require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-33089/e2e/last-run.json'), JSON.stringify({ NOTE, DICT_CODE, errors }, null, 2));
   log('ERRORS', JSON.stringify(errors.filter(e => !/专用浏览器|AppActivated/.test(e))));
   log('DONE');
   await browser.close();

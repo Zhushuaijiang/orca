@@ -8,7 +8,7 @@
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
-const { chromium } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32980/e2e/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 
 const OUT = path.resolve(__dirname, 'hlyy-evidence')
 fs.mkdirSync(OUT, { recursive: true })

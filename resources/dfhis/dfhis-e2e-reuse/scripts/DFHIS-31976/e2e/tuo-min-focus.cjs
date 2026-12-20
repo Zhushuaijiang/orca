@@ -1,11 +1,11 @@
 // DFHIS-31976 DfTuoMinInput 聚焦行为双分支验证（证据专用，不提交业务仓库）
-// 运行：NODE_PATH=/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-31955/e2e/node_modules node tuo-min-focus.cjs
+// 运行：NODE_PATH=${YUNXIAO_WORKSPACE:-$HOME/workspace/yunxiao}/DFHIS-31955/e2e/node_modules node tuo-min-focus.cjs
 const { chromium } = require('playwright-core')
 const fs = require('fs')
 const path = require('path')
 
 const BASE = 'http://localhost:8034/demo.html'
-const OUT = '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-31976/evidence/screenshots'
+const OUT = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-31976/evidence/screenshots')
 fs.mkdirSync(OUT, { recursive: true })
 
 const results = []
@@ -98,7 +98,7 @@ function record (id, desc, pass, detail) {
   await browser.close()
   const allPass = results.every(r => r.pass)
   fs.writeFileSync(
-    '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-31976/evidence/tuo-min-focus-results.json',
+    require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-31976/evidence/tuo-min-focus-results.json'),
     JSON.stringify({ generatedAt: new Date().toISOString(), allPass, results }, null, 2)
   )
   console.log(allPass ? 'ALL PASS' : 'HAS FAILURE')

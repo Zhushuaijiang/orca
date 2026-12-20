@@ -4,12 +4,12 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const { chromium } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32963/compatibility-proof/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 
 const BASE = process.env.BASE || 'http://192.168.199.101:8015'
 const APP = '/apps/12'
 const HULIDJ = process.env.HULIDJ || '1105' // 199: 一般护理记录单
-const CHROME = '/Users/jianzhu/Library/Caches/ms-playwright/chromium-1161/chrome-mac/Chromium.app/Contents/MacOS/Chromium'
+const CHROME = require('../../_portable_e2e_env.cjs').findChromiumExecutable()
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 function log (...a) { console.log(new Date().toISOString().slice(11, 19), ...a) }
 

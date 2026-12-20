@@ -1,4 +1,4 @@
-# YGT company development environment.
+﻿# YGT company development environment.
 # Dot-source before running local verification or workflow scripts:
 # . .\scripts\harness\ygt-env.company-dev.ps1
 #
@@ -193,10 +193,46 @@ Set-YgtDefault "YGT_DEPLOY_HOST" "192.168.199.42"
 Set-YgtDefault "YGT_DEPLOY_USER" "root"
 Set-YgtDefault "YGT_K8S_NAMESPACE" "prod"
 
+function Resolve-YgtJava25Home {
+    if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME "bin")) -and ($env:JAVA_HOME -match "25")) {
+        return $env:JAVA_HOME
+    }
+    $homeDir = if ($env:HOME) { $env:HOME } elseif ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath("UserProfile") }
+    $patterns = @(
+        (Join-Path $homeDir ".jdks/jdk-25*"),
+        (Join-Path $homeDir ".jdks/*25*"),
+        (Join-Path $homeDir ".sdkman/candidates/java/*25*"),
+        "/Library/Java/JavaVirtualMachines/*25*/Contents/Home",
+        (Join-Path $homeDir "Library/Java/JavaVirtualMachines/*25*/Contents/Home"),
+        "/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home",
+        "/usr/local/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home",
+        "/usr/lib/jvm/*25*",
+        "C:\Program Files\Java\jdk-25*",
+        "C:\Program Files\Eclipse Adoptium\jdk-25*",
+        "D:\Program Files\Java\jdk-25*"
+    )
+    foreach ($pattern in $patterns) {
+        $matches = Get-Item -Path $pattern -ErrorAction SilentlyContinue | Sort-Object FullName -Descending
+        foreach ($item in $matches) {
+            if (Test-Path (Join-Path $item.FullName "bin")) {
+                return $item.FullName
+            }
+        }
+    }
+    return $null
+}
+
 # Local backend verification.
-Set-YgtDefault "JAVA_HOME" "D:\Program Files\Java\jdk-25.0.2.10-hotspot"
-if ($env:JAVA_HOME -and ($env:Path -notlike "$env:JAVA_HOME\bin*")) {
-    $env:Path = "$env:JAVA_HOME\bin;" + $env:Path
+$detectedJava25 = Resolve-YgtJava25Home
+if ($detectedJava25) {
+    Set-YgtDefault "JAVA_HOME" $detectedJava25
+}
+if ($env:JAVA_HOME) {
+    $javaBin = Join-Path $env:JAVA_HOME "bin"
+    $pathSep = [System.IO.Path]::PathSeparator
+    if ((Test-Path $javaBin) -and ($env:Path -notlike "$javaBin*")) {
+        $env:Path = "$javaBin$pathSep" + $env:Path
+    }
 }
 Set-YgtDefault "YGT_LOCAL_BACKEND_PORT" "8085"
 Set-YgtDefault "YGT_LOCAL_BACKEND_RUN_ARGS" "--server.port=8085"

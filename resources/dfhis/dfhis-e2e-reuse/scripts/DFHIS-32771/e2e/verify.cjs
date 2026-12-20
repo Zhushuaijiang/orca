@@ -1,8 +1,8 @@
 const fs = require('fs'); const path = require('path');
-const {chromium} = require('D:/MacRestore/workspace/yunxiao/DFHIS-32723/e2e/node_modules/playwright-core');
+const {chromium} = require('../../_portable_e2e_env.cjs').loadPlaywright();
 const out = path.resolve(__dirname, '../evidence'); fs.mkdirSync(out, {recursive:true});
 const childEntry=process.env.CHILD_ENTRY||'//localhost:8041';
-const envFile = 'D:/MacRestore/.agents/skills/dfhis-company-environment/references/company-environment/本地开发环境信息.md';
+const envFile = require('../../_portable_e2e_env.cjs').resolveSkillPath('dfhis-company-environment/references/company-environment/本地开发环境信息.md');
 const cols = fs.readFileSync(envFile,'utf8').split('\n').find(l=>l.includes('web入口地址')).split('|').map(x=>x.trim()).filter(Boolean);
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-web-security','--disable-site-isolation-trials','--no-proxy-server']});
 const page=await browser.newPage({viewport:{width:1600,height:1000}}); const errors=[]; const result={errors};

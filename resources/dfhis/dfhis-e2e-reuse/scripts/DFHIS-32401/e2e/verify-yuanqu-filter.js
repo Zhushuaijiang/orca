@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const BASE = 'http://192.168.1.151:8015';
-const SHOT_DIR = '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32401/evidence/screenshots';
+const SHOT_DIR = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32401/evidence/screenshots');
 const PWD = fs.readFileSync(path.join(__dirname, '.cred.local'), 'utf8').trim();
 
 const failures = [];
@@ -320,7 +320,7 @@ async function handleDeptDialog (page, logs) {
     !bizErr.some(e => /qiankun|bootstrap|mount|CORS|LOCAL8005-FAILED|import-html-entry/i.test(e)),
     bizErr.length ? bizErr.slice(0, 5).join(' | ') : '无错误');
 
-  fs.writeFileSync('/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32401/e2e/run-logs.txt',
+  fs.writeFileSync(require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32401/e2e/run-logs.txt'),
     logs.concat(['', '== localhost:8005 请求 =='], localReqs.slice(0, 20), ['', '== 业务 API 请求 =='], apiReqs, ['', '== console errors =='], consoleErrors).join('\n'));
   console.log('\n---- localhost:8005 请求样例 ----');
   console.log(localReqs.slice(0, 8).join('\n') || '(无)');

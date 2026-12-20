@@ -1,7 +1,7 @@
 ---
 name: dfhis-frontend-unit-test-guide
 description: >-
-  DFHIS 前端项目（df-web-*、Vue 2 + Vue CLI 4 + Jest）单元测试编写与交付门禁。默认基线 Vue 2 + Vue CLI 4 + @vue/cli-plugin-unit-jest + jest；例外：df-web-main 无测试运行器，用 tests/*.test.mjs + node 直跑；df-web-vte 用 node --test tests/unit/*.test.mjs。触发词：前端单测、jest、spec.js、vue unit test、component test、覆盖率、test scaffolding、纯函数抽取、可编辑复制、新建 utils 写测试、feign 字段归一、runInBand 全量存量失败、基线同样失败、存量红项用户点名要求修复、验收漏项、@babel/parser Unexpected token、zhuyuanysz 单测失败判读、menzhenysz 单测失败判读、无 Git 历史回归、固定 SHA 测试前置、TZ=UTC 日期断言、node assert 测试链注册与跨测试 require 耦合、真实源码方法抽取、sourceMethodTestUtil、with(this) 假 ctx、新测试证明旧代码失败、vue-jest buble 模板编译失败、parseComponent 整脚本提取、SFC 整脚本测试、dfhis33048_extract、worktree yarn --offline 离线装依赖、no-new-func 复核打回、vm.runInThisContext 跨 realm deepStrictEqual、改动文件定向 lint 零错误门禁、df-web-vte prettier 门禁、docs 格式化失败、format:check、接口来源切换后既有 mock 失效、Number of calls: 0、import provenance 回归、Vue 2.7 mapActions 与 mixin computed 同名、夹具用了不存在的枚举、单测绿但线上不触发、映射管线回归、handler 全接线回归。当在 df-web-* 前端仓新增 utils 纯函数、为 DFHIS 需求写前端测试、CI 报"零测试交付"、Reopen 修复需补回归测试时使用。
+  DFHIS 前端项目（df-web-*、Vue 2 + Vue CLI 4 + Jest）单元测试编写与交付门禁。默认基线 Vue 2 + Vue CLI 4 + @vue/cli-plugin-unit-jest + jest；例外：df-web-main 无测试运行器，用 tests/*.test.mjs + node 直跑；df-web-vte 用 node --test tests/unit/*.test.mjs。触发词：前端单测、jest、spec.js、vue unit test、component test、覆盖率、test scaffolding、纯函数抽取、可编辑复制、新建 utils 写测试、feign 字段归一、runInBand 全量存量失败、基线同样失败、存量红项用户点名要求修复、验收漏项、@babel/parser Unexpected token、zhuyuanysz 单测失败判读、menzhenysz 单测失败判读、无 Git 历史回归、固定 SHA 测试前置、TZ=UTC 日期断言、node assert 测试链注册与跨测试 require 耦合、真实源码方法抽取、sourceMethodTestUtil、with(this) 假 ctx、新测试证明旧代码失败、vue-jest buble 模板编译失败、parseComponent 整脚本提取、SFC 整脚本测试、dfhis33048_extract、worktree yarn --offline 离线装依赖、no-new-func 复核打回、vm.runInThisContext 跨 realm deepStrictEqual、改动文件定向 lint 零错误门禁、df-web-vte prettier 门禁、docs 格式化失败、format:check、接口来源切换后既有 mock 失效、Number of calls: 0、import provenance 回归、Vue 2.7 mapActions 与 mixin computed 同名、夹具用了不存在的枚举、单测绿但线上不触发、映射管线回归、handler 全接线回归、同值夹具假绿、源码切片误锚定。当在 df-web-* 前端仓新增 utils 纯函数、为 DFHIS 需求写前端测试、CI 报"零测试交付"、Reopen 修复需补回归测试时使用。
 ---
 
 # DFHIS 前端单元测试
@@ -127,6 +127,15 @@ description: >-
 - 用 `setTimeout`/`await new Promise(r => setTimeout(r, 100))` 等待异步 → 应 mock 异步函数而非等真实时间
 - 为测试改生产代码（如把 `if (xxx) return` 改 `return xxx && func()`）→ 牺牲可读性换测试方便
 
+## 同值夹具与源码切片会造成假绿（2026-12-08 实证）
+
+来源：DFHIS-33457 急诊预检分诊前后端候选，第二轮独立评审打回前端首版；修复后 13 个新增场景与 38 个既有权限场景通过。证据为最终 `tests/yuJianFenZhen/yuJianCiShuKz.test.js` 及 his-deliver 两轮评审回执。
+
+- **场景**：断言请求字段来自指定 DTO 属性，或断言「校验在保存 try 之前、取消分支不清空表单」这类组件接线顺序。
+- **错误做法**：把多个候选来源字段在夹具里都填成同一个值，字段映射写错仍能通过；用 `indexOf('try {', checkIdx)` 找保存块，实际命中的是校验 helper 自己的异常处理 try；又把取消分支的切片终点放在该 try，导致断言根本没覆盖真正的拦截分支。
+- **正确做法**：候选来源字段分别填可区分的值，并逐键断言完整载荷；先定位真实保存 API 调用，再用 `lastIndexOf('try {', saveApiIdx)` 找包含该调用的保存块，接线顺序和禁止调用的断言覆盖从校验前到保存块之间的完整区域。对「移到保存 try 内」「取消时调用清空方法」「改取另一个同值字段」分别做变异实验，确认原测试会红；不能用测试与实现共享同一错误假设来代替负向对照。
+- **边界**：源码字符串断言只证明静态接线，仍需执行真实生产函数验证运行行为；源码切片锚点必须带存在性与先后顺序断言，找不到锚点时直接失败，不能退化成空片段上的恒真断言。
+
 ## 防抖测试与 lint 证据边界（2026-10-21 实证）
 
 来源：DFHIS-32406 门诊草药按贴退费前端回归（`df-web-menzhenysz`），两处均被评审打回后返工。
@@ -174,7 +183,7 @@ description: >-
 
 ## 例外仓：df-web-vte 的 Node 内置 test runner（2026-11-10 实证）
 
-`df-web-vte`（主检出 `/Users/jianzhu/workspace/yunxiao/DFHIS-32963/code/df-web-vte`，GitLab `df-his-frontend/lc/df-web-vte`；独立 Vue 2.7 + webpack5，VTE 系统 DFHIS-32963）不装 Jest/Vitest（2026-11-10 P1 工作台骨架会话 `d1e5d1dc` 实证）：
+`df-web-vte`（检出目录 `<yunxiao-workspace>/DFHIS-32963/code/df-web-vte` 或 `<his-workspace>/web/lc/df-web-vte`，GitLab `df-his-frontend/lc/df-web-vte`；独立 Vue 2.7 + webpack5，VTE 系统 DFHIS-32963）不装 Jest/Vitest（2026-11-10 P1 工作台骨架会话 `d1e5d1dc` 实证）：
 
 - `npm test` = `node --test tests/unit/*.test.mjs`；用例是 `.mjs`，首行 `import assert from 'node:assert/strict'`，单文件跑 `node --test tests/unit/<file>.test.mjs`。
 - 纯逻辑抽到 `src/**/*.mjs`（如 `src/views/workbench/display.mjs`、`src/adapters/evaluation.mock.mjs`），组件薄调用；不要为测试引入 Jest 或 `@vue/test-utils`。
@@ -208,6 +217,7 @@ description: >-
 - **判定法（禁止 git stash）**：`git worktree add --detach /tmp/<tag> <基线commit>` → `ln -s` 主检出 node_modules → 复跑同样 suite，同样 0 tests 失败即证存量。清理时先 `rm -f` worktree 内软链，并显式 `cd` 回仓库目录再 `git worktree remove --force`（harness 在命令跑出工作目录后会重置 shell cwd，落在非 git 目录执行 remove 会报 `not a git repository`）。
 - **报告口径**：单列存量失败 suite 名 + 根因签名 + 基线复跑证据（基线 commit 与结果），明确"与本次改动无关、有效用例 N/N 通过"；不要把 6 个 suite 失败写成回归，也不要为它们改测试代码。
 - 有效期：主检出重装依赖或 @babel/parser 版本回退后需重新基线验证。
+- **借来的 node_modules 必须与本仓锁定的 Vue 版本一致**（DFHIS-33490，2026-12-09，基线 `RC_2.16.1_250514`）：worktree 无依赖时软链了另一工位的 `node_modules`（`vue@2.7.14`），Jest/构建触发 `vue-native-prop-types-loader` 报错；改链到与本仓 `yarn.lock` SHA256 相同的工位 `node_modules`（`vue@2.6.12`）后 5 套件 59/59 全绿、ESLint 0 错。错误做法：随手找一份同仓名的 `node_modules` 就链。正确做法：链之前比对两仓 `yarn.lock` 哈希与 `node_modules/vue/package.json` 的版本，不一致就按本仓锁文件离线重装；回执里写明借用来源与 Vue 版本（证据等级：被审会话 CONTINUITY 自述，评审未复跑）。
 
 ## 例外仓：df-web-zhuyuanhsz 全量单测的存量失败与 vm 沙箱锚点（2026-11-02 实证）
 
@@ -216,7 +226,7 @@ description: >-
 - **存量失败**：`tests/unit/yiZhuZhengLiTimeDisabled.spec.js`（DFHIS-32307 医嘱整理页，import `@/pages/yiZhuZhengLi/yiZhuZhengLiUtils`，与护理记录单改动零交集）3 例在基线上即失败。判定法同上（独立基线 worktree 复跑），且**禁止对共享当前树 git stash 取证**：本次实施 worker 用 stash 证明预存在却没留单独日志，主 agent 打回要求基线只读提取/临时 worktree 补精确证据——"声称复跑过"不算证据，基线复跑结论必须有独立日志落档。报告单列存量失败，不算回归。**2026-11-16 状态更新（用户纠正）**：这两个套件已按要求修掉，不要再按「存量红项」上报——VTE 合 `RC_2.16.1_250514` 时用户连问「—2 个存量失败套件问题修复了吗？？」「把这两个存量测试问题修了」，最终提交 `d928053b` 推 RC，`37/37` 套件、`403/403` 用例全绿。修法都是测试侧：`nursingRecordMultiselectDisplay` 把他机绝对路径改为 `path.resolve(__dirname, '../../src/...')`；`yiZhuZhengLiTimeDisabled` 让测试显式传 `originRow` 页面快照，对齐 DFHIS-32307 已文档化的契约，生产逻辑未动。**「不为它改测试代码」只适用于尚未被用户点名的存量红项**；用户点名后要按测试侧缺陷修，不能拿「基线就红」收口。清单随基线演进，以基线复跑为准。
 - **vm 沙箱提取真实方法体**的既有范例在 `tests/unit/advanceConfigSave.spec.js`（大组件不整体 mount，extractBlock 提取方法体 + 真实模块依赖注入）；护理记录单链路新增锚点 `tests/unit/nursingRecordOptionPersistence.spec.js`（覆盖矩阵与"async 方法无返回值、断言取 editedHuLiJlMap"等构造要点见 `dfhis-huli-jilu-edit-save-chain`）。
 - **vm/new Function 提取的适用边界**（2026-11-04 DFHIS-33031 协调者纠正）：提取路线只适合同步、this 依赖少的方法体；被测方法含 `await`、深度 `this` 耦合或模板语法时会连环踩坑（new Function 体里 await 语法错误、this 工厂失真）。此时停止在抽法上反复修补，直接按上面第 82 行路线把判定/装配/合并/回调处理抽成 `src/<module>/utils/xxx.js` 纯函数、组件薄调用，测试原生 import util 断言（DFHIS-33031 的 `chongFuTiXingMode4.js` 即此形态，jest 16/16 一次跑通）。已用 vm 路线跑通则不必返工，不为统一风格重写既有 spec。
-- **2026-11-10 二次实证（DFHIS-32963 B23 VTE 显示列，基线＝栈顶 `zhushuaijiang/dfhis33047-delivery`）**：全量 jest 18/19 套件、136/139 例，红套件为 `yiZhuZhengLiTimeDisabled` 3 例（与本次 4 个改动文件 import 图零交集）。同分支后续全量（23 suites、218 例）多出第二个固定红项 `tests/unit/nursingRecordMultiselectDisplay.spec.js`：suite 级 ENOENT，spec 内硬编码 `/Users/ygd/Documents/DF/df-web-zhuyuanhsz/...`（他人机器绝对路径，非本机），与业务改动无关；两个红项当时均未改（2026-11-16 已按用户指令修复，见上条），套件/用例数随基线演进，以基线复跑为准。同次实证：**全量 `yarn lint --no-fix` 崩在未触碰的 `src/components/base/xm-form.vue:259`**（`TypeError: Cannot read properties of null (reading 'range')`，Node 18/22 均复现，与 menzhenysz/yewugymk 的 `template-curly-spacing` 崩溃同族）→ 报告按 DFHIS-32406 口径拆两行：「本次改动文件定向 lint 0 新增（附 hunk 证明未触碰基线报错行）」+「全量基线崩在哪个文件哪行」。`yarn build` 会改写版本戳类文件（`public/config.json` 一类），构建成功后原样还原再核对 `git status`。
+- **2026-11-10 二次实证（DFHIS-32963 B23 VTE 显示列，基线＝栈顶 `zhushuaijiang/dfhis33047-delivery`）**：全量 jest 18/19 套件、136/139 例，红套件为 `yiZhuZhengLiTimeDisabled` 3 例（与本次 4 个改动文件 import 图零交集）。同分支后续全量（23 suites、218 例）多出第二个固定红项 `tests/unit/nursingRecordMultiselectDisplay.spec.js`：suite 级 ENOENT，spec 内硬编码了他人开发机绝对路径（`<other-dev-home>/Documents/DF/df-web-zhuyuanhsz/...`），与业务改动无关；两个红项当时均未改（2026-11-16 已按用户指令修复，见上条），套件/用例数随基线演进，以基线复跑为准。同次实证：**全量 `yarn lint --no-fix` 崩在未触碰的 `src/components/base/xm-form.vue:259`**（`TypeError: Cannot read properties of null (reading 'range')`，Node 18/22 均复现，与 menzhenysz/yewugymk 的 `template-curly-spacing` 崩溃同族）→ 报告按 DFHIS-32406 口径拆两行：「本次改动文件定向 lint 0 新增（附 hunk 证明未触碰基线报错行）」+「全量基线崩在哪个文件哪行」。`yarn build` 会改写版本戳类文件（`public/config.json` 一类），构建成功后原样还原再核对 `git status`。
 - **复核轮定向 lint 口径＝改动文件零错误，不是"0 新增"（2026-11-10 同日复核打回实证）**：首版交付按 DFHIS-32406 口径报"改动文件定向 lint 0 新增（附 hunk 证明三处 error 均为基线既有：comma-dangle 尾逗号、no-multiple-empty-lines 空行、no-new-func）"，复核仍打回要求修复——改动文件内的 lint 错误必须清到 **0 error / 0 warning** 才算过；全仓崩溃点（xm-form.vue:259）复核方明示豁免，不算交付方的。修复方式：可 --fix 项直接修；`new Function` 求值改 `node:vm` 执行转换后的源码（"仓内已有同类 new Function"挡不住复核），确需保留违规才写行内 `eslint-disable-next-line` 并附理由。
 - **`vm.runInNewContext` 跨 realm 让 `deepStrictEqual` 误判（2026-11-10 实证）**：用 `node:vm` 执行转换后的函数源码时，`runInNewContext` 开新 realm，其 Array 原型与主 realm 不同，`assert.deepStrictEqual` 把内容相等的数组误判为不等（表现为"业务逻辑失败"的假红）。正确做法：`vm.runInThisContext`（同一 Node realm）包装具名执行函数，无需改断言。
 
@@ -232,9 +242,9 @@ description: >-
 - **证明新测试能抓到旧缺陷**：只在新代码上通过不能说明测试有效。先 `git diff > /tmp/fix.patch` 保存修复，还原旧代码跑新 spec（应失败），再 `git apply` 恢复补丁重跑（应通过），并用 `git diff --stat` 核对还原/恢复完整；DFHIS-33053 由此得到修复前 13/15 失败、修复后 15/15 通过。同一轮还可用 `git archive HEAD | tar -x -C /tmp/<tag>` 导出**不含未提交修复和 untracked 新 spec** 的 HEAD 基线，再 `ln -s <worktree>/node_modules /tmp/<tag>/node_modules` 跑全量；不注册 git worktree、不动当前树，套件数比修复版少 1（新 spec 未纳入），通过数差应等于新增用例数（DFHIS-33053：83 套件/884 通过 vs 84/899）。全量基线仍按上文独立基线 worktree 复跑：本次修复后 `npx jest tests/unit` 为 4 套件/63 例失败（与修复前相同）、899 通过（884 + 新增 15），无新增失败。
 - 需求隔离 worktree 无 node_modules 时，可从同仓其他 worktree `ln -s <sibling>/node_modules node_modules` 后 `npx jest ...`，验证结束删除软链（否则 sibling 被清理后留下 dangling 链接）；DFHIS-33053 从 DFHIS-32980 工作区软链；2026-11-16 门诊工位沿用的旧软链指向原始仓，其 node_modules 缺 `@vue/cli-plugin-unit-jest`，跑 jest 直接报 `Cannot find module '@vue/cli-plugin-unit-jest'`——先核软链目标是否含所需插件，改链 sibling 即可，别急着安装。该做法只用于跑测试，不改锁文件与依赖。没有可软链的兄弟检出时，`yarn install --offline --ignore-engines` 走本机 yarn cache 可秒级装出（DFHIS-33048 实测 8.6s、未改 lockfile）——前提是缓存里已有全套私服 tarball（连 RC 顶死链的 `df-utils@0.8.47` 都命中），缓存缺席仍会失败，报告须注明安装口径与结果。
 - **只读工位自检：不落软链的借依赖跑法（2026-11-10 DFHIS-32963 B23 VTE 显示列自检实证）**。总控常派"跑指定单测、不写文件、不 push"的工位自检。**错误做法**：`npx vue-cli-service test:unit ...` —— npx 只把 cli-service 拉进 `~/.npm/_npx`，运行即报 `Cannot find module '@vue/cli-plugin-babel'`（Require stack 指向 `~/.npm/_npx/...`），像缺包，实际是该 worktree 从来没有 `node_modules`；本机默认 `node -v` 还是 v22.23.3。**正确做法**：借同级工位的依赖且不在当前树落任何文件（软链方案会改动工作树，不符合"不写文件"约束）：
-  `S=<sibling-worktree>/node_modules; PATH="$HOME/.nvm/versions/node/v18.20.8/bin:$PATH" NODE_PATH="$S" "$S/.bin/vue-cli-service" test:unit tests/unit/<spec>.spec.js`
+  `NODE18_BIN=<node18-bin-dir>; S=<sibling-worktree>/node_modules; PATH="$NODE18_BIN:$PATH" NODE_PATH="$S" "$S/.bin/vue-cli-service" test:unit tests/unit/<spec>.spec.js`（Node 18 目录优先用 `his-project-runtime.mjs` 自动发现，或 `nvm exec 18` / `fnm` / `volta` / Windows `nvm-windows`）
   本次 10/10、`git status --porcelain` 保持干净。必须显式把 Node 18 放进 PATH：Vue CLI 4 仓在 Node 22 下会踩 OpenSSL/依赖差异。
-- **`test:unit` 摘要里的 "Ran all test suites matching <a>|<b>" 不代表两个文件都跑了**：`tests/ChuangWeiPai/vteXianShi.test.js` 是纯 node assert 脚本、在 `jest.config.js` 的 `testMatch` 之外（只收 `tests/unit/**/*.spec.js` 与 `tests/yiZhuChuLi/shouFeiCdssSaveGuard.test.js`）。把两个路径一起传进去，摘要仍打印两条路径，但实际 `Test Suites: 1 total`、10 例全来自 spec——只数用例数会误判纯 node 脚本已通过。以 `Test Suites: N total` 核对文件数，纯 node 脚本另跑一次 `"$HOME/.nvm/versions/node/v18.20.8/bin/node" tests/ChuangWeiPai/vteXianShi.test.js`。
+- **`test:unit` 摘要里的 "Ran all test suites matching <a>|<b>" 不代表两个文件都跑了**：`tests/ChuangWeiPai/vteXianShi.test.js` 是纯 node assert 脚本、在 `jest.config.js` 的 `testMatch` 之外（只收 `tests/unit/**/*.spec.js` 与 `tests/yiZhuChuLi/shouFeiCdssSaveGuard.test.js`）。把两个路径一起传进去，摘要仍打印两条路径，但实际 `Test Suites: 1 total`、10 例全来自 spec——只数用例数会误判纯 node 脚本已通过。以 `Test Suites: N total` 核对文件数，纯 node 脚本另跑一次 `"$NODE18_BIN/node" tests/ChuangWeiPai/vteXianShi.test.js`。
 - **test 环境 babel 会剥掉 `console.info`（`transform-remove-console`）**：本仓 `babel.config.js` 的 `env.test` 配了 `['transform-remove-console', { exclude: ['clear', 'error'] }]`，所以 `jest.spyOn(console, 'info')` 永远不被调用，看起来像"埋点没接"。别为它改产品代码，也别把埋点降级成 `console.error` 迁就测试；改用源码字符串断言埋点存在（DFHIS-32963 A08，2026-11-10 首跑假红，锚点 `tests/unit/vteXianShiSource2.spec.js`）。
 - **纯 `.mjs` 工具没有 Jest transform**：本仓 preset 只处理 `.js`/`.vue`，`require('xxx.mjs')` 直接失败。沿用仓内 vm 沙箱加载：读源文件 → `source.replace(/export\s+/g, '')` → 追加 `module.exports = { … }` → `vm.runInThisContext('(function (module, exports) {…})')(mod, mod.exports)`；用 `runInThisContext`，`runInNewContext` 跨 realm 会让 `deepStrictEqual` 假红（见上文 2026-11-10 条）。锚点 `tests/unit/vteShellsJ03J04J07.spec.js`（DFHIS-32963 W48，三个壳 15 例）、`tests/unit/vteLegCircumference.spec.js`（W40）。
 - **嵌套 `.mjs` 与 SFC import 是另外两道门（2026-11-11 DFHIS-32963 W54 实证）**：上面的单层 vm 配方只覆盖无内部相对 import 的模块；被测 `.mjs` 若还有 `import { x } from './dep.mjs'`，只删 `export` 仍无法执行，须把相对 import 改写成递归 `__load()`，按解析后的绝对路径做 module cache，再执行并导出（完整锚点 `tests/unit/vteW54Wiring.spec.js`）。但 `.vue` 的依赖不能靠 spec 私有 vm loader 解决：SFC import `.mjs` 会让 Jest 在转换依赖图时直接失败，故被组件 import 的共享 util 应落成 `.js`（本次 `vte-entry.mjs`→`vte-entry.js`）；`.mjs` 只保留给不进 SFC/Jest 依赖图、由 spec 显式 vm 加载的纯模块。
@@ -255,7 +265,7 @@ description: >-
 来源：DFHIS-33151 医保信息弹窗「关联诊断」下拉遮挡确定按钮（共享业务组件仓 df-web-bui，应用号 00，部署路径 `/apps/00/`）。
 
 - **仓定位**：同一仓在本机有**两处克隆**——正本 `~/workspace/code/dongfang/his/web/base/df-web-bui`（GitLab `df-his-frontend/base/df-web-bui.git`），另一处 `~/workspace/code/dongfang/web/base/df-web-bui` 是**过期副本**（HEAD 与发布线不一致）。建 worktree、软链 node_modules、提交前先确认在正本上；package name `web-gymk-bui`。
-- **Node 版本**：webpack 4 在 Node 22 下 OpenSSL 报错，jest 与生产构建都用 Node 18（`~/.nvm/versions/node/v18.20.8/bin`）+ `NODE_OPTIONS=--openssl-legacy-provider`。
+- **Node 版本**：webpack 4 在 Node 22 下 OpenSSL 报错，jest 与生产构建都用 Node 18 LTS（通过 `his-project-runtime.mjs`、`nvm`、`fnm`、`volta` 或 `nvm-windows` 切换）+ `NODE_OPTIONS=--openssl-legacy-provider`。
 - **需求隔离 worktree 里的 node_modules**：软链主检出的 `node_modules` 即可，不要为此改锁文件。但 `.gitignore` 只有 `node_modules/`（目录规则），**对符号链接不生效** → 软链会变成未跟踪文件，有被误提交进 diff 的风险；把 `node_modules` 追加到 `git rev-parse --git-path info/exclude`（= 主检出 `.git/info/exclude`）后再提交，并在提交后核对 `git status`。
 - **基线差分法（证明"无新增失败"）**：另建 detached worktree 到基线 commit（本次 d655c3f / `origin/RC_2.16.1_250514`）+ 同款 node_modules 软链 → 基线与修复分支各跑一次全量 jest → 比对**失败套件/用例集合**（不是只比失败数）。本仓基线存量失败 5 套件 / 29 例（`dxTableBaoBiao`、`hui-zhen-yj-import-btns-overlay`、`permit-button-auto-register`、`yi-bao-xx-ba-man-bing`、`yi-bao-xx-ba-shengyu-fields`），修复分支同为 5 套件 / 29 例且通过数 +5。存量清单随基线演进，以基线复跑为准，不为它们改测试代码。
 - **收证据日志的写法**：要同时留 stdout 与 stderr 必须 `> file 2>&1`；写成 `2>&1 > file` 会把 stderr 留在终端、文件为空——空文件会被误读成"基线没有失败"。收完立刻确认文件非空再解读。

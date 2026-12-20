@@ -39,4 +39,4 @@ USE_LOCAL_BUI=1 node yibao-zhen-duan-dropdown.js     # 修复态（本地 BUI �
 - 业务仓：`df-web-bui`（共享业务组件仓，应用号 00，部署路径 `/apps/00`），
   修复提交 `d0a0d0e`，分支 `hotfix-DFHIS-33166`；修复点为 `df-page-select` 加 `:popper-append-to-body="false"`
   + `select-wrap-class` 限高 + 弹窗体预留展开空间。
-- 交付目录：`/Users/jianzhu/workspace/yunxiao/DFHIS-33166`（含 evidence、评论与云效回写日志）。
+- 交付目录：`${YUNXIAO_WORKSPACE:-$HOME/workspace/yunxiao}/DFHIS-33166`（含 evidence、评论与云效回写日志）。

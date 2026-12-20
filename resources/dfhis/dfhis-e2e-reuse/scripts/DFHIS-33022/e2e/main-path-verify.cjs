@@ -7,7 +7,7 @@ const fs = require('fs')
 const path = require('path')
 const os = require('os')
 
-const PW_DIR = '/Users/jianzhu/workspace/yunxiao/DFHIS-32769/e2e/node_modules'
+const PW_DIR = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32769/e2e/node_modules')
 const { chromium } = require(path.join(PW_DIR, 'playwright-core'))
 
 const PORTAL = 'http://192.168.1.151:8015/'
@@ -15,7 +15,7 @@ const SUBAPP_KEY = 'df-web-menzhenysz'
 const SUBAPP_ENTRY = process.env.SUBAPP_ENTRY || '//127.0.0.1:8022'
 const DEPT = process.env.DEPT || '高血压病科门诊'
 const PATIENT = process.env.PATIENT || '测试用'
-const SHOT_DIR = '/Users/jianzhu/workspace/yunxiao/DFHIS-33022/evidence/ui'
+const SHOT_DIR = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-33022/evidence/ui')
 const RESULT_FILE = path.join(SHOT_DIR, 'main-path-result.json')
 
 const username = process.env.DFHIS_USERNAME

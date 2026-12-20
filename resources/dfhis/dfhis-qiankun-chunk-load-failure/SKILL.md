@@ -1,6 +1,6 @@
 ---
 name: dfhis-qiankun-chunk-load-failure
-description: 云HIS 子应用按需异步组件 chunk 加载失败（门诊医生站「检查分类」点了没反应、「组套」白屏抽屉，切患者或反复点击都不恢复、必须整页刷新；控制台有 chunk-*.js/.css 404、load failed with status 404、jianYanJcRef 加载超时）的根因链与修法。用于 qiankun 动态 script、import-html-entry scriptCache、Vue 2 异步组件工厂失败锁死、发版后旧会话 chunk 404、df-web-main child-view 自定义 fetch、lazyComponent 重试与工厂复位相关需求或排障。触发词：chunk 404、ChunkLoadError、白屏抽屉、组套白屏、检查分类打不开、scriptCache、factory.owners、import-html-entry、queBaoRefByShow、ensureAsyncRef、153分钟、切患者后旧任务误关抽屉、超时重挂不重试、404 事件误熔断、关闭重开后旧请求迟到 404、挂载任务代次隔离。来源 DFHIS-33364（2026-12-01，新疆佳音医院；修复在流水线评审中）。
+description: 云HIS 子应用按需异步组件 chunk 加载失败（门诊医生站「检查分类」点了没反应、「组套」白屏抽屉，切患者或反复点击都不恢复、必须整页刷新；控制台有 chunk-*.js/.css 404、load failed with status 404、jianYanJcRef 加载超时）的根因链与修法。用于 qiankun 动态 script、import-html-entry scriptCache、Vue 2 异步组件工厂失败锁死、发版后旧会话 chunk 404、df-web-main child-view 自定义 fetch、lazyComponent 重试与工厂复位相关需求或排障。触发词：chunk 404、ChunkLoadError、白屏抽屉、组套白屏、检查分类打不开、scriptCache、factory.owners、import-html-entry、queBaoRefByShow、ensureAsyncRef、waitAsyncRef、cancelAsyncRefWait、153分钟、切患者后旧任务误关抽屉、超时重挂不重试、404 事件误熔断、关闭重开后旧请求迟到 404、挂载任务代次隔离、零全局任务。来源 DFHIS-33364（2026-12-01，新疆佳音医院；含多次评审后形成的 v34 零全局任务方案）。
 ---
 
 # 云HIS 子应用异步 chunk 加载失败：按钮静默 / 白屏抽屉
@@ -42,15 +42,17 @@ description: 云HIS 子应用按需异步组件 chunk 加载失败（门诊医�
 - 工单标题里的「153分钟」指 `release_2.15.3` 分支（同理 151 = 2.15.1、161 = 2.16.1）；预发 `192.168.199.101:8015/apps/04` 是门诊医生站。
 - 与「切患者后整页空白 / 页归属竞态」区分：本缺陷的判据是控制台 chunk 404，那类问题见 `dfhis-cross-app-patient-context`、`dfhis-menzhenysz-frontend-map`。
 
-## 修法（计划口径，`ready_to_build`）
+## 修法（v34 候选源码实读；R1 已过，尚未最终交付）
 
-1. **门户**：`start({ fetch: createQiankunResilientFetch() })`。只对 `/apps/<id>/(js|css)/chunk-*` 的临时错误做最多 2 次退避重试（在进 `scriptCache` 之前化解）；404 不重试，派发 `dfhis:subapp-chunk-load-error` 事件。
-2. **子应用**：
-   - `lazyComponent()` 包装 `() => import(...)`：失败时 `resetAsyncComponentFactory` 复位工厂，再由 `importWithRetry` 重拉；
-   - `ensureAsyncRef` 替换 `queBaoRefByShow`：首轮等待 + 404 快速熔断 + 卸载后重挂重试；
-   - `watchSubAppChunkError` 同时监听门户自定义事件与 `unhandledrejection`，保证子应用单独运行时也生效；
-   - 抽屉（`drawerZuTao` / `drawerLiShiBingli`）在最终失败时关闭并提示，不留白屏。
-3. **不做**：不改 `node_modules` / `package.json` / 锁文件；不自动 `location.reload()`；不碰非 chunk 的业务接口请求。
+1. **门户**：`start({ fetch: createQiankunResilientFetch() })`。只匹配 GET 且路径为 `/apps/<id>/(js|css)/chunk-*.(js|css)` 的请求；网络错误（不含 AbortError）、408、429、5xx 最多额外退避重试 2 次，在进 `scriptCache` 之前化解。404 不重试，调用 `onStaleChunk` 并派发 `dfhis:subapp-chunk-load-error`；非 chunk 请求原样透传。
+2. **子应用不再维护全局挂载任务表，也不用全局 404 事件主动熔断任务**：
+   - `lazyComponent()` 包装 `() => import(...)`。每次工厂执行递增 `factory._loadGen`；只有当前代次才能 `resolve/reject`、写 `_failedGen/_lastError` 并调度工厂复位，旧代次迟到成功或失败都直接丢弃。`importWithRetry` 对 404 不重试，其他失败最多额外重试 2 次。
+   - `resetAsyncComponentFactory()` 只在 `factory.resolved === undefined` 时清理 `owners/loading/error/errorComp/loadingComp`，已成功缓存的组件绝不清。
+   - `waitAsyncRef()` 替换 `queBaoRefByShow`：按「Vue 实例 + key」维护单调 `_asyncRefSeq`，每次等待都检查 `!vm._isDestroyed && !vm._inactive && seq 匹配`。`autoOpen=true` 用于点击打开，开关已为 true 却无 ref 时先复位并 false → nextTick → true；`autoOpen=false` 用于 watcher 已打开的抽屉，只等待，绝不主动把开关置回 true。
+   - 最终仍在有效代次且没有 ref 时才复位工厂、关闭当前界面并提示。404 或近期 chunk 404 提示「页面资源已更新，请刷新页面后重试」，其他错误提示可重试；旧等待失效后不得复位工厂、关闭新界面或弹旧错误。
+   - 关闭时 `cancelAsyncRefWait()` 递增对应 seq，并只复位未 resolved 的工厂。全局事件与 `unhandledrejection` 只记录最近 404 时间戳，供任务自身失败/超时后的文案判断，不参与任务路由。
+3. **接入点**：检查分类与病历页的 `components` 经 `wrapLazyComponents` 包装；组套/历史病历 watcher 的 true 分支用 `waitAsyncRef(autoOpen:false)`，false 分支取消等待；`asyncComponentInstance` 失败时复位对应工厂、恢复 `config.visible=false` 并区分 404 提示。
+4. **不做**：不改 `node_modules` / `package.json` / 锁文件；不自动 `location.reload()`；不碰非 chunk 的业务接口请求。
 
 ## 流水线评审打回清单（写同类修复前先逐条设计）
 
@@ -67,12 +69,7 @@ description: 云HIS 子应用按需异步组件 chunk 加载失败（门诊医�
 - **错误做法**：给事件手工补上 `name` / `ownerKey` 再断言「无关事件不误熔断」；给「无关组件不误伤」用例显式传 `chunkNames`，绕开生产的默认推导路径；用很快 reject 的 loader 去测「超时后重试」；「关闭再打开」用例让旧请求永远 pending、只断言旧任务最终 aborted（第 4 次打回：测不到旧请求迟到 404 被新任务接收）；测试里直接 `h(factory)` 渲染懒组件，而页面经 `components` 注册，ref 名推导组件名、复位工厂的路径与生产不同。
 - **正确做法**：事件用生产方真实派发的形态；超时分支才用永不 settle 的 loader，「旧任务迟到失败」用例必须让旧请求在新任务在途时真的 reject（404）；每个调用点至少一条「旧任务迟到失败 + 新任务在途」的用例；单 Vue 实例的恢复测试不算跨患者时序的覆盖；测试像页面一样经 `components` 注册懒组件（`wrapLazyComponents` 语义），任务管理逻辑照抄调用点（同一次打开内复用在途任务）。
 
-**候选里已出现的机制（转录自流水线 dispatch 14 / 16 的编辑清单，未读源码、未验证）**：
-
-- `attempt` 轮次：超时卸载重挂时递增，旧轮次迟到的 404 / 失败不熔断新一轮（第 5 条证明它单独不够）；
-- `setVisible` 回调里置 `task.internalRemount`：`ensureAsyncRef` 超时重挂会短暂 false→true，抽屉 watcher 不能当成用户关闭去作废正在重试的任务；
-- watcher 的关闭分支调 `cancelDrawerMountTask(refName)`：用户关闭才作废并移除任务，重开必开新任务；
-- 工厂执行代次 `execSeq`：旧一轮失败后的 `resetAsyncComponentFactory` 只在执行代次未变时才复位，不清除新一轮在途状态。
+**方案转折（v34）**：前四版的 `activeMountTasks`、事件总线路由、`ownerKey + attempt` 等机制不再继续叠加修补。全局事件没有天然组件/患者归属，靠不断丰富路由键仍会漏掉「同患者、同组件、同 attempt 的关闭重开」。v34 改为两个局部代次——工厂 `_loadGen` 隔离每次异步加载，Vue 实例 `_asyncRefSeq[key]` 隔离每次界面等待；全局 404 只留时间戳用于错误文案，不再决定任何任务生死。R1 对关闭重开旧 404、切患者、已 resolved 工厂保护及三处接线均判 pass，但最终交付与端到端验证仍未完成。
 
 ## 验证
 
@@ -81,7 +78,12 @@ description: 云HIS 子应用按需异步组件 chunk 加载失败（门诊医�
 
 ## 证据与边界
 
-- 来源：`DFHIS-33364/PRD_AND_CODE_ANALYSIS.md`（2026-12-01 12:08，Antigravity 分析，状态 `ready_to_build`）。修复尚未落地，端到端效果未验证。
-- 评审轮未重读 `qiankun` / `import-html-entry` / Vue 源码；行号对应 `release_2.15.3_250515`（`df-web-main` `f6c72d01`、`df-web-menzhenysz` `73834c4f`），其他版本线可能不同。
-- **流水线状态（2026-12-01 14 点后第三次核）**：修复仍在 `his-deliver` 评审中，没有 `delivery.json`，也没有 `his-deliver-status-ready.json`。dispatch 2 报错、4 / 8 / 11 / 14 / 16 是修订、6 是风险分析、7 / 10 / 13 / 18 是评审 `fix`；20 与 22 都不是评审结论，`result.json` 只有 `engineer CLI 调用超时（900s）`，即回应第 4 次打回的编码模型调用连续两次超时（处置见 `his-deliver`「`blocked` 的两类常见原因与恢复」：先按报错用 `ranges` 缩上下文，单轮确实重再把 `HIS_DELIVER_MODEL_TIMEOUT` 调到 1800；本轮未核该单是否已调）；24 已启动未出结果。上一轮核对的候选带 `ownerKey`、`isCurrent`、`task.invalidated`、在途加载记录 `{ name, ownerKey }` 与 `chunkNames`；dispatch 14 / 16 又加了上面「候选里已出现的机制」（只读了编辑清单，未读候选源码）；dispatch 18 的结论是打回清单第 5 条，回应它的新候选未出。上面「打回清单」转录自四次评审结论，最终形态与端到端效果都还没有证据，到 `stage=ready` 后回填本节与「修法」。
+- 根因来源：`DFHIS-33364/PRD_AND_CODE_ANALYSIS.md`（2026-12-01 12:08）。本轮另直接核读 v34 `his-deliver-plan.json`、候选 `lazyComponent.js` 全文与 dispatch 48 的 R1 pass 回执；评审轮未重跑测试、未做端到端验证。
+- 评审轮未重读 `qiankun` / `import-html-entry` / Vue 源码；根因行号对应 `release_2.15.3_250515`（`df-web-main` `f6c72d01`、`df-web-menzhenysz` `73834c4f`），其他版本线可能不同。
+- **流水线状态（2026-12-01 16:17 后核）**：dispatch 7 / 10 / 13 / 18 是仅有的四次评审 `fix`，20 / 22 / 24 为编码调用 900 秒超时；v34 改为上述零全局任务方案后，dispatch 48 R1 pass，回执明确覆盖迟到失败、关闭重开、切患者、已 resolved 工厂保护与三处接线。17 点后复核：dispatch 49 R2 pass，其后 52 / 54 无评审结论、55 / 56 均 pass，`his-deliver` 到达 `stage=ready`（`version=58`；编码 `kimi-code-cn/k3.1-pro`，风险与两轮评审由异构 `135-glm/glm-5.4` 承担，均 pass；报告 `his-deliver/evidence/3805ba96…/delivery.json`）。
+  - **已交付（双仓，基线 `origin/release_2.15.3_250515`；转录自 `DFHIS-33364/CONTINUITY.md` 与 `delivery_comment.md`）**：
+    - `df-web-main` `hotfix-DFHIS-33364` @ `08eefeda`。门户壳 `child-view.vue` 的 `qiankun start({...})` 原先没有注入自定义 `fetch`，`import-html-entry` 会把失败的动态 chunk 永久缓存成失败 Promise（`scriptCache[url]`）并吞错、不触发 `script.onerror`，所以网络波动或发版 404 之后同一会话一直挂起。新增 `src/utils/qiankunChunkFetch.mjs` 并注入 `fetch: createQiankunResilientFetch()`：只对 GET `/apps/<id>/(js|css)/chunk-*.(js|css)` 的 408 / 429 / 5xx 与网络异常退避重试（最多 2 次）；404 不重试，改派发 `dfhis:subapp-chunk-load-error` 事件；其余请求原样透传。
+    - `df-web-menzhenysz` `hotfix-DFHIS-33364` @ `ed6f4d4`。`src/utils/lazyComponent.js` 落了 v34 方案（零全局任务队列，工厂 `_loadGen` / `_failedGen` + 单调代次 `_asyncRefSeq`；`importWithRetry`、`resetAsyncComponentFactory`、`wrapLazyComponents`、`waitAsyncRef`、`cancelAsyncRefWait`；不自动强刷页面，404 提示「页面资源已更新，请刷新页面后重试」）；`cmpJianChaCz.vue` 真身经 `components` 接入 `wrapLazyComponents`，`queBaoRefByShow` 委托 `waitAsyncRef` 并映射 8 个真实 `refName`；`menZhenBl/index.vue` 守护两个抽屉挂载、关闭时 `cancelAsyncRefWait`；`mixins/asyncComponentInstance.js` 补全 8 个弹窗 `componentKey`，失败时复位工厂并关闭 `config.visible`。
+    - 验证：`df-web-main` 单测 12/12（Node 22），`df-web-menzhenysz` 单测 24/24（Node 18），两仓 `vue-cli-service build --mode test` 通过；全仓业务终审首轮发现 3 处局部映射 / 微任务竞态遗漏，回走 `his-deliver` 修正后复核通过。云效评论 `24689416`，状态「开发测试」。
+    - **边界**：状态是「已推分支、待合入发布后实机验证」。两仓机制转录自任务记录，评审轮未读 diff，也没有在真实门户做过 502 / 404 拦截；复验步骤见任务目录 `delivery_comment.md` 第 4 节（502 放行后应自愈，404 应关抽屉并提示刷新，快速切患者与开关抽屉不串、不留白屏）。
 - 原分析实测：预发当期 `app.*.js` 引用的 98 个 JS chunk 全部 200，排除了「路径拼错」这一解释；截图 1 的时间戳（11-30 11:38）早于 12-01 的部署，与截图 2 的 chunk 404 吻合。

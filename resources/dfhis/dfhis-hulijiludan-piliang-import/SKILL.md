@@ -63,13 +63,14 @@ description: DFHIS 病区护士站「护理记录单批量录入」页病情单�
 
 ## 6. 修法与验证
 
-修复已交付（2026-12-01 13:00 推送、13:03 回写云效）：`hotfix-DFHIS-33346` @ `c2eb2895`，父提交即基线 `d22ca89ab`，整棵树与候选相同。候选来自 `his-deliver`（`stage=ready`，`rounds=1`，候选 HEAD `5c595ad2`），只改 3 个文件（+347 行）：
+修复已交付（2026-12-01 首轮 `c2eb2895`、二轮 `aff6439a0`、三轮深度审查闭环 `752aa4b50`）：分支 `hotfix-DFHIS-33346` @ `752aa4b50`，共涉及 4 个文件：
 
-| 文件 | 改法 | 对应根因 |
+| 文件 | 改法 | 对应根因 / 审查边界 |
 |---|---|---|
-| `editingComponents.vue` | 新增 `bingQingText()` 把 `null`/`undefined` 归一为空串，`upData()` / `choseSpecialCharacters()` 拼接前调用；editLx=10 模板包成 `bing-qing-editor`（纵向 flex）/ `bing-qing-editor-entries` / `bing-qing-editor-textarea`，文本域高度 `100%`、内部滚动 | 第 1、3 条 |
+| `editingComponents.vue` | `readRowFieldValue()` 在 `editLx === '10'` 缺模板字段自有属性时回退读取 `row.column.field`（`created`/`setFromAte` 共用）；`insertBingQingContent()` + `restoreBingQingCursor()` 供 `upData` 与 `choseSpecialCharacters` 共用（空值/类型归一、未锚定存量默认追加文末、`selectionIndex` 夹紧至 `[0, text.length]`、清除易泄露的 `onChoseSpecialCharacters` 并在 `$nextTick` 恢复光标）；`focus()` 首开判空并置于文末；editLx=10 纵向 flex 布局 | 第 1、3 条 + 四阶段同源/连选光标 |
 | `index.vue` | `getformatterkey()` `case '10'`：模板字段与列字段不一致且行上有模板字段时读模板字段，其余仍读列字段 | 第 2 条 |
-| `tests/unit/huiLiJiLuDanPiLiangBingQing.spec.js`（新增） | 12 例；未修改基线 10 红 3 绿（3 绿是不回归守卫），候选全绿 | 区分力 |
+| `loadTable.vue` | `func1()` 用 `this.$set` 写 `config.field` 并同步 `editLx === '10'` 漂移列字段，且限定仅 `config.field === 'ceLiangSj'` 时更新 `historyCeLiangSjTimeList`（防病情文本覆盖单病人测量时间判重数组）；`getbingQingJlNr()` 缺模板字段时回退 `tempName`；`headerClickMenu` 移除残留 `debugger`，「填充」修正 `nowIndex`、用 `this.$set` 同步双字段与 `dtoState`；`clickMenu` / `clickMenuTop` 漂移复制粘贴同步并用 `this.$set` 写回 | 漂移四阶段闭环与时间判重隔离 |
+| `tests/unit/huiLiJiLuDanPiLiangBingQing.spec.js`（新增） | 28 例（ESLint `--max-warnings 0` 零警告，`extractMethod` 跳过单/多行注释，`df-input` 替身对齐真实 `div.df-textarea > textarea.df-textarea__inner`）；另配仓外 `contract-checks/bingQing.contract.spec.js` 13 例 | 区分力与可维护性 |
 
 - 缺陷由来：原代码把清空写成 `this.textarea = ''`（应为 `this.formValue = ''`）。兄弟弹窗 `hu-li-ji-lu-dan/dialog/xinZeng.vue`、`hu-li-ji-lu-dan-table/dialog/xinZeng.vue` 的同类拼接自带空值保护，批量页是唯一漏保护处。RC（16.1）线该文件与 15.3 相同、同样有此缺陷，本单未处理——往 RC 移植时连同第 5 节的 `loadTable.vue` 差异一起核对。
 - 影响面（15.3 基线行号）：`upData` 只有 `loadTable.vue:483` 的 `exportSave` 调用；`getformatterkey` 只在 `index.vue:971/988` 使用；`editingComponents.vue` 只被该页路由引用。改这两个函数不会波及别的页面。
@@ -117,6 +118,7 @@ description: DFHIS 病区护士站「护理记录单批量录入」页病情单�
 - 修复效果：单测与仓外合同 spec 已证明（基线红、候选绿）；交付构建挂 199 真实门户复测 8/8，真实保存 1 次并经重新查询与库回读确认持久化。**未做**：发版后的 199 复测与客户现场复测——本次是 199 真实门户挂本地修复包，未走发布，需先把 `hotfix-DFHIS-33346` 合入 `release_2.15.3_250515` 并发布到 199。
 - 只有代码级推断：其他记录单上「存量 NULL 记录空格导入」，由单测 null 用例覆盖。
 - 交付状态截至 2026-12-01 13:10：`hotfix-DFHIS-33346` @ `c2eb2895` 已推送，远端与本地一致，`release_2.15.3_250515` 仍是 `d22ca89ab`；云效已回写并只读回读一致（内容区截图 7 张、评论 `24676736`、客户端变更=`df-web-zhuyuanhsz：hotfix-DFHIS-33346`、服务端/数据变更为空、状态「开发测试」，负责人=唯一参与者，取本页历史提交作者）。之后的状态以任务目录 `CONTINUITY.md` 头部为准。
+- **二轮增量的证据边界（2026-12-01 16:50）**：分支 @ `aff6439a0`（父 `c2eb2895`）已推送并回读一致，`his-deliver` `stage=ready`（候选 `c5677a70`；编码方 `zhipu/glm-5.4` 被自动冷却后故障转移到 `135-glm/glm-5.4`）。二轮证据只有仓外合同 spec 15/15、全量 `jest` 45 套件 533 例、改动文件 ESLint 0 error / 0 warning 与生产构建。**199 真实门户的 8/8 复测和那一次真实保存都是对首轮构建（`c2eb2895`）做的**，二轮新增的 `$set` 双字段写入、光标恢复、复制/粘贴同步没有运行期证据，发版后复测要补这几项。
 - 首轮内容转录自任务记录（`CONTINUITY.md`、`prompt-evidence-analysis.md`），当次评审未重读源码、候选 diff 和复现脚本；行号以 15.3 线 `758b4efd` 为准。第 7 节另核对了 `c2eb2895` 工作区的 `editingComponents.vue`、`loadTable.vue`、15 例仓外合同检查与二轮计划，但本次没有会话 transcript，未据此推断用户纠正。
 - 首轮沉淀评审核过当时可见的用户消息：只有认领粘贴、一张截图和一条后台任务通知，没有纠正或返工指令。
 

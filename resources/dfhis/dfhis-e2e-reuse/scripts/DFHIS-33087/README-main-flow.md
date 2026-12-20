@@ -16,7 +16,7 @@
 
 ```sh
 cd code/df-web-zhuyuanhsz
-PATH=$HOME/.nvm/versions/node/v18.20.8/bin:$PATH npx vue-cli-service serve --port 8045
+PATH="${NODE18_BIN:-$HOME/.nvm/versions/node/$(ls -1 $HOME/.nvm/versions/node 2>/dev/null | grep ^v18 | tail -1)/bin}:$PATH" npx vue-cli-service serve --port 8045
 ```
 
 确认启动日志出现 `App running at` 且进程 cwd 是本需求 worktree。8016 被占时不要杀其它需求进程，按实际端口调整脚本 `E2E_GRAY_PORT`。

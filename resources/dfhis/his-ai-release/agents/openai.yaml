@@ -1,0 +1,4 @@
+interface:
+  display_name: "HIS AI 发布"
+  short_description: "一键完成 HIS AI 小助手双端打包、服务发布与验收"
+  default_prompt: "Use $his-ai-release to compile, package, publish, and verify the HIS AI assistant release."

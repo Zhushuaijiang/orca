@@ -15,7 +15,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const http = require('node:http')
-const { chromium } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32918/e2e/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 
 const EVIDENCE = path.join(__dirname, 'evidence-union')
 const USER = process.env.DFHIS_USERNAME || 'DBA'
@@ -152,7 +152,7 @@ async function assertState (page, state, expectWeicai, expectYaopin) {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ returnCode: 1, returnData: STUB_ROWS, returnMessage: 'success' }) })
   })
   page.on('console', m => { if (m.type() === 'error') log(`console.error: ${m.text().slice(0, 160)}`) })
-  page.on('pageerror', err => log(`pageerror: ${String(err.message).slice(0, 160)}`)})
+  page.on('pageerror', err => log(`pageerror: ${String(err.message).slice(0, 160)}`))
 
   // 1. 登录（复用 32679/一轮 32948 配方）
   await page.goto('http://localhost:9000/', { waitUntil: 'networkidle', timeout: 90000 }).catch(e => log(`goto: ${e.message}`))

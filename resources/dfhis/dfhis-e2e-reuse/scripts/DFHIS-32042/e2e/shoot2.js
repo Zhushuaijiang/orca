@@ -2,7 +2,7 @@
 const { chromium } = require('playwright-core');
 const fs = require('fs');
 const path = require('path');
-const OUT = '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32042/evidence/screenshots';
+const OUT = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32042/evidence/screenshots');
 const CRED = JSON.parse(fs.readFileSync(path.join(__dirname, 'credentials.local.json'), 'utf8'));
 const consoleErrors = [];
 

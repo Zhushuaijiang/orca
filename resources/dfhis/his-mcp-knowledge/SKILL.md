@@ -1,6 +1,6 @@
 ---
 name: his-mcp-knowledge
-description: 通过 HIS MCP（192.168.1.10:9020，服务名 his-knowledge）给其他智能体用东昉 HIS 知识库。用于查表结构、标准事实卡、报表、Graphify 摘要和只读 SQL，也用于排查工具可见数与 allowlist 配置（knowledge-external 19 / knowledge 48 / 服务端全量 75）；禁止把 df-knowledge 当文件系统外接，禁止默认走 dfhis_agent_chat。
+description: 通过 HIS MCP（192.168.1.10:9020，服务名 his-knowledge）给其他智能体用东昉 HIS 知识库。用于查表结构、标准事实卡、报表、Graphify 摘要和只读 SQL，也用于排查工具可见数与 allowlist 配置（knowledge-external 19 / knowledge 48 / 服务端全量 75；2026-12-08 view_dev v2 上线后实测为匿名 66 / 知识档 73 / 全量注册 100），以及写或评审取数视图、报表数据集 SQL 时的视图开发工具 view_dev_*（13 个，先 view_dev_rules 再 view_dev_lint_sql），以及给 Hermes 钉钉 Bot 开通 MCP 新增工具（控制面 probe_service → set_tool_enabled → publish_service → bot 绑定 → profile 白名单 → 网关重启；让 bot 用上新工具、mcp_bot_bindings、tool_allowlist、mcp-runtime-status.json、MAX_PACKAGE_TOOLS）；禁止把 df-knowledge 当文件系统外接，禁止默认走 dfhis_agent_chat。
 ---
 
 # HIS MCP 知识外接
@@ -90,6 +90,36 @@ KNOWLEDGE_TOOLS = [
 - `dfhis_table_info` 同款缺陷：`limit` 声明为 `string`（默认 20 是 int），传 `"80"` 或省略都报同一 `'>=' not supported between instances of 'int' and 'str'`，2026-11-16 两次复现。查表结构别卡在这里：改用 `run_readonly_sql` 查 `information_schema.columns`（按 `table_schema`/`table_name` 过滤），或 `query_live_table_schema` / `dfhis_pg_live_schema`。
 - 这是工具自身入参缺陷，不是 token/网络问题，也**不能证明目标 OAPI 路由不存在**；不要据此回答“没有这个接口”。
 - 需要路由清单时改用源码 `rg`（`@RequestMapping`、方法名）、`oapi_search_documents` 或接口文档；修复前不要把该工具结果当唯一证据。
+
+## 视图开发工具 `view_dev_*` v2（2026-12-08 上线）
+
+场景：写或评审 CloudHIS 取数视图、报表数据集 SQL 时，先查规范与同款参考视图，再过 lint；不要凭记忆写。
+
+- **13 个工具**（匿名档即可见，已登记在 `get_knowledge_map` 的 `view_dev` 分组）：`view_dev_rules`（规范）、`view_dev_contract`（顶层契约 v2）、`view_dev_lint_sql`（SQL 门禁）、`view_dev_search_templates` / `view_dev_get_template`（参考视图模板）、`view_dev_search_dictionary` / `view_dev_get_dataset_spec`（数据集字典）、`view_dev_list_vendors` / `view_dev_collection_script` / `view_dev_analyses` / `view_dev_domain_guide` / `view_dev_review_checklist` / `view_dev_pitfalls`（厂商目录、采集脚本、分析、领域指引、评审清单、踩坑 P01~P18）。顺序：`view_dev_rules` → `view_dev_search_templates` → 写 SQL → `view_dev_lint_sql` → `view_dev_review_checklist`。
+- **契约 v2**＝语义 + CloudHIS SQL 发布规范 + 性能三合一门禁，已与 `sql-release-developer-rules.md`（规则 1.1~6.4）对齐，旧 v1 与规则 2.3 关于 `WITH` 的口径冲突已消除（参考库 269 个金标准视图均无 `WITH`；细则以 `view_dev_rules` 实际返回为准）。数据变更 SQL 的硬门禁仍是 `dfhis-data-change-sql` 的 `check_data_change.py`，`view_dev_lint_sql` 是取数视图/数据集侧的补充校验，两者不互相替代。
+- **服务器布局（`192.168.1.10`）**：知识库 `/opt/view-dev-mcp/data/view_dev_kb.sqlite`（54 Schema / 4,345 表 / 150,610 列 / 396 条高频 JOIN 边，含多院参考视图库）；规则与契约 `/opt/view-dev-mcp/lib/`；工具源码 `/root/mcp-servers/view-dev/view_dev_tools.py`；服务 `his-mcp.service`，解释器用 `/opt/workspace/github/hermes-agent-main/venv311/bin/python3`（Python 3.11：f-string 表达式里不能带反斜杠）。
+- **新增工具族的坑**——错误做法：只注册工具、不改 `get_knowledge_map`。正确做法：新工具族必须在 `his_mcp_server.py` 的 `get_knowledge_map` 分组表（`groups`，锚点为 `"status"` 那一行）里登记，否则 `tools/list` 可见但地图不列出，按「先调地图再查工具」规则工作的智能体永远发现不了（本次上线末段就是靠补 `view_dev` 分组收口）。改完 `systemctl restart his-mcp.service`，再从本机跨网段探测回读 `view_dev_count`。
+- **档位边界**：`view_dev_*` 不在 `chat` 档，被拒属预期；Hermes 钉钉 Bot 的 49 个 profile 都是显式 `tools.include`，只有 `bot2` 含旧 5 个工具——注册≠Bot 可用，要让 Bot 用新工具须走下面「让 Hermes 钉钉 Bot 用上新增工具」的控制面发布＋绑定＋profile 白名单（只改 profile 不够）。已连接的 IDE/客户端须重连 MCP 才能看到新工具 schema。
+- **回滚**：`/opt/backups/view-dev-mcp-20261208.tar.gz` 及三份 `*.bak-view-dev-20261208`（`view_dev_tools.py`、`mcp_access.py`、`his_mcp_server.py`）。
+- **证据边界**：档位数与 25/25 端到端结果取自 2026-12-08 升级会话的收口汇报与末段回执，未另行回读服务器复核，以 `server_status` / `get_knowledge_map` 实时返回为准。本地归档插件 `HIS-VIEW/plugins/dfhis-view-copilot` 仍有 19 个错表名与品牌错字未修。
+
+### 让 Hermes 钉钉 Bot 用上新增工具（2026-12-08 bot2 实证）
+
+场景：服务端已注册新工具（本次 `view_dev_*` 5 → 13），要让指定 Bot 立刻用上、其余 Bot 不受影响。Bot 能不能用由两层决定：**控制面**（`192.168.1.10` 的 `hermes-bot-manager.service`，模块 `/opt/workspace/github/hermes-agent-260623/bot_manager/mcp_service_admin.py`，状态在 PG 表 `mcp_service_versions` / `mcp_bot_bindings` / `mcp_admin_actions`）和该 Bot profile 的 `config.yaml` 白名单。
+
+- **错误做法**：以为「服务端注册 + `KNOWLEDGE_TOOLS` 可见」就等于 Bot 可用；或只改 `/root/.hermes/profiles/<bot>/config.yaml` 的 `tools.include` 而不动控制面——两边不一致，管理端后续保存／发布会按控制面记录回写（收口原话「避免后续被管理端覆盖」）。
+- **正确顺序**（先控制面，后 profile，再重载，最后回读）：
+  1. `probe_service("his-knowledge")` 重新探测 `http://127.0.0.1:9020/mcp`，把新注册工具纳入控制面（本次探到 66 个，`last_probe_status='ready'`）。
+  2. `set_tool_enabled`：保留原有启用项，只启用新增工具（本次该 Bot 启用数 23 → 31）。
+  3. `publish_service("his-knowledge")` 发布新的不可变版本（本次 `v1.0.6`）。
+  4. 只把目标 Bot 的 `mcp_bot_bindings` 升到新版本（其余 Bot 的绑定不动），再给该 Bot 的 `config.yaml` **增量**追加白名单行，并同步它引用这些工具的技能文档；改前留 `.bak-view-dev-<日期>` 备份。
+  5. 标准 systemd 重启该 Bot 的网关 `hermes-gateway-<bot>.service`，不动其他 Bot。
+  6. 回读：`hermes -p <bot> mcp list` 显示 `N selected ✓ enabled`；`hermes -p <bot> mcp test his-knowledge` 发现网关全量工具且新工具描述为最新版；PG `mcp_admin_actions` 有 `mcp.tool.status_changed`、`mcp.service.published`、`mcp.service.binding_changed` 审计记录。
+- **运行态是懒刷新**：`cache/mcp-runtime-status.json` 要等该 Bot 的**第一条新对话**加载 MCP 时才刷新，历史会话的工具列表不会热变更——验收要在钉钉发新对话，不能只看 `mcp list`。
+- **给其他 Bot 开通**：版本已在控制面，在 `/admin/mcp-services?server_id=his-knowledge` 给目标 Bot 勾选新增工具并重启该 Bot 即可，不必再发布版本。
+- **`MAX_PACKAGE_TOOLS = 64` 不是阻碍**：它只限制上传的能力包 zip（`mcp_service_admin.py` 的导入校验），不限制服务探测／发布的工具数。
+- **本机 IDE / CLI 客户端**：`~/.gemini/settings.json`、`~/.claude.json`、`~/.codex/config.toml` 里的 `his` MCP 配置没有 `tools.include` / `exclude` 过滤，重连或新开会话即可看到全部工具（Antigravity 的工具缓存在 `~/.gemini/antigravity/mcp/his/`）；重连后仍不见再查客户端过滤。
+- **证据边界**：流程与数字取自 2026-12-08 升级会话（Antigravity `b1c9f8e7`）的收口汇报，未另行回读服务器复核；钉钉新对话里 `bot2` 实际看到 13 个 `view_dev_*` 属待现场确认项。
 
 ## 禁止
 

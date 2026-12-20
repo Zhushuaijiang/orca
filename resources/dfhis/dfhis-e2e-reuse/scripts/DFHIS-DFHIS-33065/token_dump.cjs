@@ -1,8 +1,8 @@
 // 152 直登导出 sessionStorage（token/vuex/userInfo/gatewayPort 等，s: 前缀存 sessionStorage、l: 前缀存 localStorage），供本地壳注入复用登录态。
 // 配套 smoke_inject_prod.cjs。口令不在本文件：从 DFHIS_E2E_CREDENTIAL_FILE（0600 格式 KEY=VALUE）运行时读取；导出的 token-dump.json 只落在本地，never 入库/上传。
 const fs = require('fs')
-const pw = require(process.env.PLAYWRIGHT_PATH || '/Users/jianzhu/workspace/yunxiao/DFHIS-32918/e2e/node_modules/playwright-core')
-const CRED = process.env.DFHIS_E2E_CREDENTIAL_FILE || '/Users/jianzhu/.dfhis-e2e-env'
+const pw = (process.env.PLAYWRIGHT_PATH ? require(process.env.PLAYWRIGHT_PATH) : require('../_portable_e2e_env.cjs').loadPlaywright())
+const CRED = process.env.DFHIS_E2E_CREDENTIAL_FILE || require('path').join(require('os').homedir(), '.dfhis-e2e-env')
 const DUMP_OUT = process.env.TOKEN_DUMP_OUT || require('path').join(__dirname, 'token-dump.json')
 const env = {}
 for (const line of fs.readFileSync(CRED, 'utf8').split('\n')) {

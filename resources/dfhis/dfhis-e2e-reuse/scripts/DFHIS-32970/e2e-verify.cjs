@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { chromium } = require('playwright-core')
 
-const ROOT = '/Users/jianzhu/workspace/yunxiao/DFHIS-32970/e2e'
+const ROOT = require('../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32970/e2e')
 const SHOT_DIR = path.join(ROOT, 'screenshots')
 const PORTAL = 'http://192.168.1.151:8015/'
 const CHILD = '//localhost:8022'

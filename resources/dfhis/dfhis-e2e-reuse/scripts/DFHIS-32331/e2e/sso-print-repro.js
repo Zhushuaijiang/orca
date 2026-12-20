@@ -44,7 +44,7 @@ const URL = `${BASE}/sso?clientId=ZEd3rZqeeecNtHIm&clientSecret=${CLIENT_SECRET}
   await page.waitForTimeout(15000);
   const bodyText = await page.evaluate(() => (document.body.innerText || '').slice(0, 500)).catch(() => '');
   logs.push(`[step] 15s后页面文本: ${bodyText.replace(/\n+/g, ' | ').slice(0, 400)}`);
-  await page.screenshot({ path: '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32331/e2e/01-after-oauth.png', fullPage: false });
+  await page.screenshot({ path: require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32331/e2e/01-after-oauth.png'), fullPage: false });
 
   // 等病人 tab / 病历页出现（最多 60s）
   await page.waitForTimeout(5000);
@@ -71,7 +71,7 @@ const URL = `${BASE}/sso?clientId=ZEd3rZqeeecNtHIm&clientSecret=${CLIENT_SECRET}
   }).catch(e => [{ err: String(e) }]);
   logs.push(`[diag.printBtn] ${JSON.stringify(printBtnDiag).slice(0, 600)}`);
   await page.waitForTimeout(8000);
-  await page.screenshot({ path: '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32331/e2e/02-menZhenBl.png', fullPage: false });
+  await page.screenshot({ path: require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32331/e2e/02-menZhenBl.png'), fullPage: false });
 
   // 用 DOM 方式直接点击工具栏“打印”按钮（精确匹配文本）
   const netLog = [];
@@ -99,7 +99,7 @@ const URL = `${BASE}/sso?clientId=ZEd3rZqeeecNtHIm&clientSecret=${CLIENT_SECRET}
   logs.push(`[step] 打印弹窗元素出现: ${dlgOpen}`);
   logs.push(`[step] 点击后页面文本(截取): ${afterPrintText.replace(/\n+/g, ' | ').slice(-500)}`);
   logs.push(`[net] 打印点击后相关请求: ${netLog.slice(-12).join(' ; ')}`);
-  await page.screenshot({ path: '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32331/e2e/03-print-dialog.png', fullPage: false });
+  await page.screenshot({ path: require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32331/e2e/03-print-dialog.png'), fullPage: false });
 
   // 若打印弹窗出现，点弹窗底部“打印”
   try {
@@ -130,14 +130,14 @@ const URL = `${BASE}/sso?clientId=ZEd3rZqeeecNtHIm&clientSecret=${CLIENT_SECRET}
       if (toast) { logs.push(`[toast@${(i + 1) * 0.5}s] ${toast.slice(0, 200)}`); break }
     }
     await page.waitForTimeout(8000);
-    await page.screenshot({ path: '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32331/e2e/04-after-print-click.png', fullPage: false });
+    await page.screenshot({ path: require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32331/e2e/04-after-print-click.png'), fullPage: false });
     logs.push(`[net.after] ${netLog.slice(-15).join(' ; ')}`);
   } catch (e) {
     logs.push(`[step] 弹窗打印点击异常: ${String(e).slice(0, 200)}`);
   }
 
   await page.waitForTimeout(3000);
-  require('fs').writeFileSync('/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32331/e2e/logs.txt', logs.join('\n'));
+  require('fs').writeFileSync(require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32331/e2e/logs.txt'), logs.join('\n'));
   console.log('==== LOGS ====');
   console.log(logs.slice(-80).join('\n'));
   await browser.close();

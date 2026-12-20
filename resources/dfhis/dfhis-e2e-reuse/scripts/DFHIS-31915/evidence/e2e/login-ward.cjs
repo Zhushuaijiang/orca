@@ -4,7 +4,7 @@ const { chromium } = require('/tmp/dfhis31915-playwright/node_modules/playwright
 const scanValue = process.env.DFHIS_UDI_VALUE || ''
 const forceLibrary = process.env.DFHIS_UDI_FORCE_LIBRARY || ''
 
-const environmentFile = '/Users/jijiguowangdemac/.agents/skills/dfhis-company-environment/references/company-environment/本地开发环境信息.md'
+const environmentFile = require('../../../_portable_e2e_env.cjs').resolveSkillPath('dfhis-company-environment/references/company-environment/本地开发环境信息.md')
 const webEntryRow = fs.readFileSync(environmentFile, 'utf8')
   .split('\n')
   .find(line => line.includes('web入口地址'))

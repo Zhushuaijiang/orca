@@ -9,9 +9,9 @@
  */
 const fs = require('fs')
 const path = require('path')
-const { chromium } = require('D:/MacRestore/workspace/yunxiao/DFHIS-32679/e2e/node_modules/playwright-core')
+const { chromium } = require('../_portable_e2e_env.cjs').loadPlaywright()
 
-const REQ = 'D:/MacRestore/workspace/yunxiao/DFHIS-32678'
+const REQ = require('../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32678')
 const EV = path.join(REQ, 'evidence')
 const PORT = process.env.SUBAPP_PORT || '8033'
 const MAIN = 'http://192.168.1.151:8015'
@@ -33,7 +33,7 @@ async function gwFetchJson (request, apiPath, postBody) {
   }
 
   const browser = await chromium.launchPersistentContext(path.join(REQ, 'evidence', 'pw-profile-fresh'), {
-    executablePath: 'C:/Users/13406/AppData/Local/ms-playwright/chromium-1223/chrome-win64/chrome.exe',
+    executablePath: require('../_portable_e2e_env.cjs').findChromiumExecutable(),
     headless: false,
     viewport: { width: 1680, height: 950 },
     args: ['--disable-web-security', '--disable-features=SameSiteByDefaultCookies,CookiesWithoutSameSiteMustBeSecure']

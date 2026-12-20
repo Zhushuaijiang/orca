@@ -2,7 +2,7 @@
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
-const { chromium } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32814/e2e/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 const out = path.resolve(__dirname, '../evidence/upload2')
 fs.mkdirSync(out, { recursive: true })
 const envFile = path.join(os.homedir(), '.agents/skills/dfhis-company-environment/references/company-environment/本地开发环境信息.md')

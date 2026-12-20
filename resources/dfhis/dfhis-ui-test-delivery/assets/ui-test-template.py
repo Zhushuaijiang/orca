@@ -8,7 +8,7 @@ from playwright.sync_api import Page, sync_playwright
 
 
 WORK_ITEM_ID = os.getenv("TEST_WORK_ITEM_ID", "DFHIS-00000")
-ARTIFACT_ROOT = Path(os.getenv("TEST_ARTIFACT_ROOT", r"D:\cursor_wrok\test-output"))
+ARTIFACT_ROOT = Path(os.getenv("TEST_ARTIFACT_ROOT") or (Path.cwd() / "ui-test-artifacts"))
 EVIDENCE_DIR = ARTIFACT_ROOT / WORK_ITEM_ID / "evidence"
 SCREENSHOT_DIR = EVIDENCE_DIR / "screenshots"
 VIDEO_DIR = EVIDENCE_DIR / "videos"

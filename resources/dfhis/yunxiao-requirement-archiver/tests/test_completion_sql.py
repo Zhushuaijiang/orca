@@ -126,6 +126,20 @@ class SqlFieldDeliveryTest(unittest.TestCase):
             delivery.get_current_field_value(work_item, delivery.FIELD_CLIENT_CHANGE),
         )
 
+    def test_ai_modified_defaults_to_yes_when_field_exists(self):
+        self.before['customFieldValues'].append({'fieldName': delivery.FIELD_AI_MODIFIED, 'values': []})
+        self.assertEqual(0, self.run_delivery('--append-client', 'df-web-two：feature-example'))
+        self.assertEqual('是', self.updates[0]['customFieldValues'][delivery.FIELD_AI_MODIFIED])
+
+    def test_ai_modified_can_be_overridden_or_skipped(self):
+        self.before['customFieldValues'].append({'fieldName': delivery.FIELD_AI_MODIFIED, 'values': []})
+        self.assertEqual(0, self.run_delivery('--append-client', 'df-web-two：feature-example', '--ai-modified', '否'))
+        self.assertEqual('否', self.updates[0]['customFieldValues'][delivery.FIELD_AI_MODIFIED])
+
+        self.updates.clear()
+        self.assertEqual(0, self.run_delivery('--append-client', 'df-web-two：feature-example', '--ai-modified', ''))
+        self.assertNotIn(delivery.FIELD_AI_MODIFIED, self.updates[0]['customFieldValues'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -9,7 +9,7 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const { chromium } = require(process.env.PW || '/Users/jianzhu/workspace/yunxiao/DFHIS-32769/e2e/node_modules/playwright-core')
+const { chromium } = (process.env.PW ? require(process.env.PW) : require('../_portable_e2e_env.cjs').loadPlaywright())
 
 const PORTAL = process.env.PORTAL || 'http://192.168.1.151:8015'
 const DEPT = process.env.DEPT || ''

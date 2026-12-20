@@ -1,0 +1,4 @@
+interface:
+  display_name: "Orca Desktop Release"
+  short_description: "Build and verify Orca desktop packages"
+  default_prompt: "Use $orca-macos-release to rebuild, install, and verify an Orca desktop package."

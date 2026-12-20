@@ -8,7 +8,7 @@ const SHOT_DIR = path.resolve(__dirname, '..', 'screenshots')
 const STATE_FILE = path.resolve(__dirname, 'zhuyuan-stageA-state.json')
 const SUBAPP_HOST = 'localhost:8028'
 
-const environmentFile = '/Users/jijiguowangdemac/.agents/skills/dfhis-company-environment/references/company-environment/本地开发环境信息.md'
+const environmentFile = require('../../../_portable_e2e_env.cjs').resolveSkillPath('dfhis-company-environment/references/company-environment/本地开发环境信息.md')
 const webEntryRow = fs.readFileSync(environmentFile, 'utf8')
   .split('\n')
   .find(line => line.includes('web入口地址'))

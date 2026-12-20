@@ -61,7 +61,7 @@ DFHIS-32636（c954e469a，2026-10-08 合入 15.3 SP20）给 `menZhenTfMessage` �
 - **修复必须落到客户所在发布线（2026-11-04 补正，已闭环）**：只推 hotfix 分支不算修复落地。SP20 tip 曾到 `3fce49db8`（11-03）仍带两处过滤调用、hotfix `511b6e13d` 未合入；用户要求直接合入（原话"你得想办法修复问题，不要废话"）。合入判据与流程见 `his-release-merge`「正向合并：缺陷 hotfix 分支合入客户所在发布线」。本次执行结果：隔离 worktree `code/df-mic-jj-menzhen-sp20` 上 `git merge --no-ff hotfix-DFHIS-32884` 零冲突，合并提交 **`39b3da5f7`**，合后 `filterBenCiTuiFei` 计数=0；在**合并后**代码上重跑定向单测 **10/10**（JDK11 + Gradle 6.8.3；基线坏测试 `HouZhenSjSzServiceImplTest` 缺 mockito 导入挡 compileTestJava，临时移出→测完移回，`git status` 干净）；已推 `release_2.15.3_SP20_261013` `3fce49db8`→`39b3da5f7` 并远端回读 `is-ancestor 511b6e13d` 成立；云效评论 24048111 + 服务端变更字段追加合并记录。
 - **开放环（本条之后接手先做）**：① SP20 出包含 `39b3da5f7` 的包并在现场重放（整退→jifeibz 回清→退诊放行）；② 存量滞留行按数据变更 SQL 核验式修复。本次直接推共享发布分支、未走 MR，回退只需 revert `39b3da5f7`；团队若规定发布线必须走 MR，下次改开 MR。
 
-状态（2026-10-26 独立评审第 1 轮时点，结论 ORCA_REVIEW_VERDICT: changes_requested）：hotfix-DFHIS-32884 已推进到 511b6e13d（8e9f3dfb1+511b6e13d，基线 beb613951，4 文件 +182/−173），定向单测 10/10（评审核对过 JUnit XML），云效已有评论（23826660 保留待办）。未决两件事：① P1 `/menZhenQt` 全退入口未被修复覆盖（见"全退入口取数不对称"节，待原实现方逐条回应或现场取证推翻）；② P2 现场证据缺口——SP20 主路径复现、现场部署包 jar 取证、存量滞留 SQL 演练均未做，在此之前"现场根因已闭环"只能表述为待部署包与消息证据确认。接手读归档 `/Users/jianzhu/workspace/yunxiao/DFHIS-32884/`。
+状态（2026-10-26 独立评审第 1 轮时点，结论 ORCA_REVIEW_VERDICT: changes_requested）：hotfix-DFHIS-32884 已推进到 511b6e13d（8e9f3dfb1+511b6e13d，基线 beb613951，4 文件 +182/−173），定向单测 10/10（评审核对过 JUnit XML），云效已有评论（23826660 保留待办）。未决两件事：① P1 `/menZhenQt` 全退入口未被修复覆盖（见"全退入口取数不对称"节，待原实现方逐条回应或现场取证推翻）；② P2 现场证据缺口——SP20 主路径复现、现场部署包 jar 取证、存量滞留 SQL 演练均未做，在此之前"现场根因已闭环"只能表述为待部署包与消息证据确认。接手读归档 `<yunxiao-workspace>/DFHIS-32884/`。
 
 ## 关联技能
 

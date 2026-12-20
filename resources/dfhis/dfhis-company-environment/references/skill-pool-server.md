@@ -140,6 +140,7 @@ ORDER BY total DESC, bot_name;
 - 无 UI 时的触发方式（运行中的 Orca 提供 runtime RPC）：读 `~/Library/Application Support/orca/orca-runtime.json` 拿 `authToken` 和 `transports[0].endpoint`（unix socket），按行写入 NDJSON：`{"id":"...","authToken":"...","method":"dfhisEnvironment.install","params":{}}`。**`params` 传 `{}` 或不传时使用已保存配置；传具体字段会先 `saveDfHisEnvironmentConfig` 落盘覆盖设置**，非必要不要传。
 - 验证口径：`~/Library/Application Support/orca/dfhis-workflow-pack-cache/metadata.json` 的 `manifestVersion` 应等于服务端 `dfhis-skill-pack.json` 的 `version`（`appVersion` 只是拉取时的 Orca 版本，不能当新鲜度判断）；再把缓存 `dfhis/` 下文件与服务端 manifest 逐文件 SHA256 对齐。`retainCacheAcrossAppUpgrades: true` 保证升级不会用旧的内置包把已下载包盖回去。
 - 该操作只覆盖**本机当前用户**的 Orca；其他机器/其他用户的家目录仍需各自触发，不能把一次成功当成全队已更新。被问“那么多人怎么下发”时，正确回答是：服务端包是唯一分发渠道，各客户端下次 install/首次启动拉取，不存在从一台机器群发到全队的通道；本地 RPC 只用于自机验收，别把它说成集体下发。
+- **同名软链接会导致 `Install / repair` 整批中断（2026-12-01 实证）**：若本地 `~/.codex/skills/<name>`、`~/.claude/skills/<name>` 等目录存在与远程包同名的 symlink，Orca `copyBundledSkillPack` 调用 Node `fs.cp` 覆盖时会抛 `EISDIR: Cannot overwrite non-directory with directory` 并中断 `Promise.all` 分发（下载缓存已更新但回退旧包）。排查见 `DFHIS skill pack pull failed: ... EISDIR` 时，先删除与远程包同名的软链接再触发 `Install / repair`；同时注意 Orca `planSkillSync` 对本地已手工改过的技能会输出 `kept local modifications` 保留本地修改、不强行覆盖。
 
 ### 2026-10-26 远程包回退与收录边界
 

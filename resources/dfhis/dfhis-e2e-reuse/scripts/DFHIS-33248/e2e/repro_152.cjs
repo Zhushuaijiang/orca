@@ -2,10 +2,10 @@
 // 保存含°文本 -> 抓 saveHuLiJl / getProcessedHuLiJl / generatePDF 请求响应；DB 字节另查
 const fs = require('fs')
 const path = require('path')
-const { chromium } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32963/compatibility-proof/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 
 const BASE = process.env.BASE || 'http://192.168.1.152:8015'
-const OUT = '/Users/jianzhu/workspace/yunxiao/DFHIS-33248/e2e'
+const OUT = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-33248/e2e')
 const PATIENT_NAME = process.env.PATIENT_NAME || '李测试'
 const BR_ZY_ID = process.env.BR_ZY_ID || '159074'
 const WARD = process.env.E2E_WARD || '胸外科病区'
@@ -18,7 +18,7 @@ async function appFrame (page) { for (const f of page.frames()) { if (f.url().st
 async function navInFrame (f, relUrl) { await f.evaluate(u => { history.pushState(null, '', u); window.dispatchEvent(new PopStateEvent('popstate')) }, relUrl); await sleep(6000) }
 
 ;(async () => {
-  const browser = await chromium.launch({ headless: true, executablePath: '/Users/jianzhu/Library/Caches/ms-playwright/chromium-1161/chrome-mac/Chromium.app/Contents/MacOS/Chromium' })
+  const browser = await chromium.launch({ headless: true, executablePath: require('../../_portable_e2e_env.cjs').findChromiumExecutable() })
   const context = await browser.newContext({ viewport: { width: 1920, height: 1000 } })
   await context.addInitScript(() => {
     sessionStorage.setItem('devDebug', 'test'); sessionStorage.setItem('df-web-zhuyuanhsz', '//localhost:8016')

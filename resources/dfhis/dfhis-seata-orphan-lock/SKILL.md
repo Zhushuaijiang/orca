@@ -112,7 +112,7 @@ python3 -I "$SEATA_SKILL/scripts/render_seata_sql.py" verify-pg \
   --schema seata --cutoff "2026-11-29 12:00:00+08" --date-tag 20261201 --bootstrap-micromamba
 ```
 
-岳西历史成稿存档在 `/Users/jianzhu/workspace/yunxiao/ORIGIN-11824/`（`SEATA_READONLY_DIAG_v2.sql`、`SEATA_CLEANUP_PLAN_v2.sql`；**11-30 无 `_v2` 原版因缺 `seata.` 模式名已作废**）。
+岳西历史成稿存档在 `<yunxiao-workspace>/ORIGIN-11824/`（`SEATA_READONLY_DIAG_v2.sql`、`SEATA_CLEANUP_PLAN_v2.sql`；**11-30 无 `_v2` 原版因缺 `seata.` 模式名已作废**）。
 
 清理原则（生产写操作：单独授权，低峰执行）：
 
@@ -174,8 +174,18 @@ python3 -I "$SEATA_SKILL/scripts/render_seata_sql.py" verify-pg \
 
 ## 证据与边界
 
-- 来源：ORIGIN-11824（transcript `221e7d54`）。证据来自现场 Nacos 配置实读、官方 Seata 1.4.2 源码逐行回读、HIS 日志（Loki）、现场库只读结果；记录在 `/Users/jianzhu/workspace/yunxiao/ORIGIN-11824/CONTINUITY.md`。
+- 来源：ORIGIN-11824（transcript `221e7d54`）。证据来自现场 Nacos 配置实读、官方 Seata 1.4.2 源码逐行回读、HIS 日志（Loki）、现场库只读结果；记录在 `<yunxiao-workspace>/ORIGIN-11824/CONTINUITY.md`。
 - **现场只读结果已证实机制**（2026-12-01 现场执行只读 SQL，8 张截图与日志推算逐项核对一致）：`global_table` 0 行；`lock_table` 171 行全部无主，只在申请单表（77）、条码表（34）、申请单日志表（60）三张表，加锁日期 11-28、11-29（UTC）；`branch_table` 215 行孤儿分支，可见部分状态码 0、客户端只有申请中心。
 - **截至 2026-12-01 11:00 仍 0 笔恢复**：v2 清理脚本已写好、已获授权、已在本地 PG 16 实测，但是否已被现场执行、执行到哪一步未确认；**清理脚本未经现场验证**，补传后的验收未做过。两次补传实测（11-30 20:36、12-01 07:41）都在锁未清时进行，均撞同一把锁、无状态变化。
 - 评审轮（12-01）只核读了任务记录与公司配置台账三行，未重读 Seata 源码、未读现场；行号转录自任务记录。现场 Seata 版本、数据库版本、部署版本与本地代码是否一致未核。孤儿锁涉及事务的精确数、被锁记录与失败清单的逐号比对未做。
 - 相关技能：`dfhis-lis-report-writeback`（LIS 报告回写链路与补传口径）、`todesk-remote-terminal`（ToDesk 远程 PowerShell 脚本化取证与焦点守护）、`dfhis-company-environment`（环境与日志通道）。
+
+## 产品化需求 DFHIS-33382（在途，PRD 阶段，未交付）
+
+2026-12-01 用户把这次事故的处置经验立成产品类需求「运维平台申请单查询支持 Seata 残留全局锁巡检清理与 LIS 入站检验报告安全重放」（`df-sapi` + 运维前端 `df-his-op-web`，迭代 20261217，基线 `RC_2.16.1_250514`）。以下转录自任务目录 `DFHIS-33382/PRD_AND_CODE_ANALYSIS.md`（`ready_to_build`）与 `requirement.md`，流水线当时仍在途；交付后以 `CONTINUITY.md` 与候选代码为准，再回填本节。
+
+- **为什么要做**：现场禁止终端直连生产库，运维平台又没有孤儿锁查看与清理页面，只能研发写 SQL、再找有库权限的人手改模式名执行，耗一整天；入站报告回传一直报统一的「数据库异常」，实施看不出是残留全局锁。
+- **现状链路缺口（PRD 标已证实，行号转录）**：`POST /LIS/saveJianYanBg` 已接 `inboundInteractionLogger.capture("LIS", "检验报告回写", "REPORT", …)`（`JianYanController.java:149-158`）；`InboundInteractionLogger.businessRefs` 对 `DTO_WB_JianYanBg` 逗号分隔的 `jianYanSqdId` 不拆分，整串写 `jk_jiekourz_yw.yewuid`（`varchar(64)`），多申请单合并报告按单张申请单号查不到，或超长写入失败（`InboundInteractionLogger.java:243-246`）；出站 `ApplicationResendService` 执行后固定 `store.markUnknown(...)` 等第三方人工核实，不能承载入站重放。
+- **运维页归属**：`df-his-op-web` 的 `src/views/mq/ShenQingDanCfNew.vue` 直调 `/df-sapi/interaction-log/*` 与 `/df-sapi/application-resend/*`，自带 `tests/*.test.cjs` 沙箱单测。现有「批量补发」是 HIS→LIS 重推申请单，方向与入站重放相反，误点会重置申请单状态。
+- **方案口径（决策台账）**：入站重放走独立控制器 `/inbound-report-replay/submit`，同步调 `saveJianYanBgOdin` 并用 `JianYanBgApi` 回读核验，不进出站 `UNKNOWN` 状态机、不占出站防重槽；孤儿锁清理的备份写固定审计表 `df_waibujk.jk_seata_gusuo_shenji`（`df-sapi` 数据源属主就是 `df_waibujk`，不在 `seata` 模式动态建表）；清理必须匹配 `expectedOrphanCount`，SQL 带 `NOT EXISTS (SELECT 1 FROM global_table)`，只删孤儿锁，在途事务锁不动；重放前核实关联的全部申请单当前都没有有效报告（`jianYanZt=1 && quXiaoSj is null`），住院报告必须显式勾选确认医技计费风险；两个能力各挂配置开关 `df.sapi.seata-lock-ops.enabled`、`df.sapi.inbound-report-replay.enabled`，前后端双门控；锁冲突（`LockConflictException / get global lock fail`）在交互详情里翻译成被锁表名与业务主键的可读提示。
+- **端到端验收点**：`seata` 与 `public` 两种模式都能探测到；审计备份与删除在同一事务；在途事务锁 100% 保留；重放后报告回读校验；数据变更 SQL 过门禁。

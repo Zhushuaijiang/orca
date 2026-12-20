@@ -1,7 +1,7 @@
 // 探针：登录→选科室→病人列表状态
-const pw = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32769/e2e/node_modules/playwright-core')
+const pw = require('../_portable_e2e_env.cjs').loadPlaywright()
 const fs = require('fs')
-const CRED = JSON.parse(fs.readFileSync('/Users/jianzhu/workspace/yunxiao/DFHIS-32856/e2e/.cred', 'utf8'))
+const CRED = JSON.parse(fs.readFileSync(require('../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32856/e2e/.cred'), 'utf8'))
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
 ;(async () => {
   const browser = await pw.chromium.launch({ channel: 'chrome', headless: true, args: ['--disable-web-security', '--no-proxy-server', '--proxy-server=direct://'] })
@@ -30,7 +30,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
     if (b) b.click()
   })
   await page.waitForTimeout(20000)
-  await page.screenshot({ path: '/Users/jianzhu/workspace/yunxiao/DFHIS-32981/evidence/probe-after-login.png' })
+  await page.screenshot({ path: require('../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32981/evidence/probe-after-login.png') })
   // 任意对话框状态
   const dlgs = await page.evaluate(() => [...document.querySelectorAll('.df-dialog')].filter(d => d.offsetParent).map(d => (d.innerText || '').replace(/\s+/g, ' ').slice(0, 120)))
   log('可见对话框:', JSON.stringify(dlgs))
@@ -49,7 +49,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
     await page.waitForTimeout(2500)
   }
   await page.waitForTimeout(12000)
-  await page.screenshot({ path: '/Users/jianzhu/workspace/yunxiao/DFHIS-32981/evidence/probe-after-dept.png' })
+  await page.screenshot({ path: require('../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32981/evidence/probe-after-dept.png') })
   const state = await page.evaluate(() => ({
     cards: document.querySelectorAll('.is-card').length,
     cardTexts: [...document.querySelectorAll('.is-card')].slice(0, 12).map(c => (c.innerText || '').replace(/\s+/g, ' ').slice(0, 60)),

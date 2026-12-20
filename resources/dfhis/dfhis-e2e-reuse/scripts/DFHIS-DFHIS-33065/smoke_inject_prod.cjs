@@ -4,7 +4,7 @@
 // 注意：走胡必先 goto 壳根 / 再 history.pushState+popstate 进菜单深链——直跳 /apps/21/... 会命中 152 nginx SPA fallback 拿到线壳 index.html（测错对象）。
 const fs = require('fs')
 const path = require('path')
-const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/Users/jianzhu/workspace/yunxiao/DFHIS-32918/e2e/node_modules/playwright-core')
+const { chromium } = (process.env.PLAYWRIGHT_PATH ? require(process.env.PLAYWRIGHT_PATH) : require('../_portable_e2e_env.cjs').loadPlaywright())
 
 const BASE = "http://localhost:9100"
 const OUT = path.join(__dirname)

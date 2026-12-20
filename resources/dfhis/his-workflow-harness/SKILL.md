@@ -7,7 +7,7 @@ description: Run deterministic, evidence-driven HIS and DFHIS verification and r
 
 Use `scripts/his-workflow.mjs` as the executable backbone for general HIS work. Use the YGT skill and its own harness for `df-ygt-*` repositories.
 
-**YGT 与 HIS 的分界按工作项项目归属，不按标题或客户名关键词（2026-11-30 DFHIS-33362、DFHIS-33365 用户纠正）**：Todo-pool 认领粘贴可能带整段「YGT workflow harness gate」，但客户名含「医共体」（新疆巩留医共体）的 `DFHIS-*` 工单归档后是 `Project: 云HIS项目`，属 HIS，走本技能与 `yunxiao-requirement-archiver`；不要因 gate 写着「不允许绕过」就先跑 `ygt-workflow.mjs` intake。判定与首条进展消息写法见 `yunxiao-requirement-archiver` 的 Intake。
+**YGT 与 HIS 的分界按云效 `系统` 字段 + 实际业务功能/目标仓归属判定，不按客户名关键词，也不单凭 `Project: 云HIS项目` 一刀切（2026-12-20 根治升级）**：真 YGT 平台需求与经典云 HIS 院端需求共用 `Project: 云HIS项目` 与 `DFHIS-*` 编号；客户名含「医共体」（如新疆巩留/霍城/库尔勒/察县医共体）但业务归属院端经典 HIS 仓（`df-web-*`/`df-mic-*`/`df-agg-*`/`df-bff-*`）的工单走本技能与 `yunxiao-requirement-archiver`（不跑 `ygt-workflow.mjs`）；只有业务与目标仓确属 `df-ygt-*`/`df-web-ygt*`/`df-web-base` 的需求才走 `$ygt` 落 `master`。判定细则见 `yunxiao-requirement-archiver` 的 Intake。
 
 **运行脚本前确认技能树（2026-11-10 DFHIS-33088 实证）**：`Skill` 给出的技能基目录可能是 `~/.claude/skills` 旧快照，正本在 `~/.agents/skills`；两棵树会漂移，快照里的脚本可能缺少已修好的补丁。实证：`.agents` 的 `his-jenkins-client.mjs` 已把 crumb 响应的 set-cookie 回放到触发 POST（152 由 403→201），`.claude` 快照仍是裸 crumb 头旧版；`full --environment local-152` 从快照路径启动时 verify/database 全过、jenkins 阶段固定 `HTTP 403`，手工 cookie jar curl 却立即 201。遇到“文档说已修但脚本仍失败”先 diff 两棵树的同名脚本；能走正本就直接 `node ~/.agents/skills/his-workflow-harness/scripts/his-workflow.mjs ...`，修复后用 `resume --state-file <report-dir>/run-state.json` 复用已过阶段，不要只用手工 curl 绕过（会跳过 harness 的 deploy/smoke 证据链）。152 的 cookie jar 触发配方见 `dfhis-company-environment/references/company-environment/本地152开发环境.md`。
 
@@ -315,6 +315,7 @@ When a command is blocked, classify the exact failure and consult the environmen
 - A Jenkins job with `branchMode: fixed` must match the current branch. A job with `branchMode: unknown` is blocked unless a supervised run explicitly passes `--allow-unverified-jenkins-branch`.
 - Interrupted Jenkins monitoring resumes from its persisted queue/build URL. Interrupted deployment requires `deployCheckCommand`; post-deployment smoke exhaustion invokes `rollbackCommand` when configured and otherwise leaves an explicit rollback-required gate.
 - Use `his-release-merge` before this harness when the task is a release-branch cherry-pick batch.
+- When executing a formal release/deployment rollout that passes online smoke verification, immediately send a concise DingTalk release notification (version/branch, key changes, verified target environment) per the `dingtalk-group-notify` skill without waiting to be asked (skip for single-item local dev debugging or dry-run checks).
 - For login gates, prove system/tenant/site selection, required fields, account response, and active application before retrying. Do not guess passwords or manufacture only a token; use the approved environment lookup or an existing authorized session.
 - Clean up temporary browsers, test shims, servers, and occupied ports after verification. Do not leave a passing screenshot backed by a stale process or package.
 - Run `selftest` after changing this skill:

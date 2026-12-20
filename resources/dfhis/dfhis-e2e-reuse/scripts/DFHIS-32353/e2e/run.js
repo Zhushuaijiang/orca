@@ -2,7 +2,7 @@
  * DFHIS-32353 实测脚本：本地 qiankun 栈（门户:9001 + 门诊医生站:8023 + bui:8034，代理 152 网关）
  * 验证：参数【医嘱_草药超量用药剂数】>0 时保存校验弹出“草药超量提醒”弹窗并要求填写超量理由；
  *       参数=0 时不弹窗。通过直取 menZhenBl 页面 vm 调用新增校验步骤 StepOfValiDateCaoYaoJiShuLimitV1。
- * 用法: NODE_PATH=/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32046/e2e/node_modules node run.js
+ * 用法: NODE_PATH=${YUNXIAO_WORKSPACE:-$HOME/workspace/yunxiao}/DFHIS-32046/e2e/node_modules node run.js
  */
 const { chromium } = require('playwright-core')
 const fs = require('fs')

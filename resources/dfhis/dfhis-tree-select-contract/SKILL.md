@@ -1,9 +1,9 @@
 ---
 name: dfhis-tree-select-contract
-description: DFHIS `@df_scope/df-ui` 的 `df-tree-select` 树形下拉使用契约与三个坑（只 emit change/clear 不 emit input、清空时值为 undefined、内置 filterable 必须传 filter-node-method 否则抛 [Tree] filterNodeMethod is required when filter），以及主数据管理「医嘱项目管理」项目分类由平铺 df-select 改树形下拉的口径（三个弹窗变体 yiZhuXmDialog / _xsby / _zzszfc、复用左侧 orgTree[0].children 并剔除虚拟根「全部」）。用于把平铺下拉升级为树形下拉、树形下拉 v-model 不生效、清空后保存值为 undefined、一输入关键字就报 filterNodeMethod、同名小类分不清所属大类、医嘱/检查/检验项目维护弹窗的分类选择相关需求或排障。触发词：df-tree-select、树形下拉、项目分类、filterNodeMethod、orgTree、shangJiFls、yiZhuFlId、yiZhuXmDialog、df-cascader。来源 DFHIS-33372（2026-12-01，新疆佳音医院；已交付开发测试，发版后页面自测未做）。
+description: DFHIS `@df_scope/df-ui` 树形选择组件契约。`df-tree-select` 树形下拉三个坑：只 emit change/clear 不 emit input、清空值为 undefined、内置 filterable 必须传 filter-node-method；含主数据「医嘱项目管理」分类三弹窗改造口径。`df-tree` 多级复选树三态协议：半选必须用 node.setChecked('half', false)，不能 tree.setChecked(key, 'half', false)；含过滤态仅操作可见科室、机构虚拟键隔离、历史停用 ID 保留与父子科室勾选口径。用于平铺下拉/穿梭框改树形选择、v-model 不生效、清空保存 undefined、filterNodeMethod 报错、半选变全选、搜索后误勾隐藏节点、同名科室/小类分不清归属等需求或排障。触发词：df-tree-select、df-tree、树形下拉、复选树、半选、indeterminate、check-strictly、项目分类、科室树、filterNodeMethod、orgTree、shangJiFls、yiZhuFlId、yiZhuXmDialog、df-cascader。来源 DFHIS-33372 与 2026-12-08 VTE 默认单据配置科室树改造。
 ---
 
-# df-tree-select 使用契约与医嘱项目分类树形下拉
+# df-tree / df-tree-select 使用契约与树形选择
 
 ## 适用场景
 
@@ -21,6 +21,20 @@ description: DFHIS `@df_scope/df-ui` 的 `df-tree-select` 树形下拉使用契�
 
 - **错误做法**：只把标签名换成 `df-tree-select`、其余（`v-model`、原过滤逻辑）照搬。
 - **过滤写法**：`filterNodeMethod` 里同时匹配节点名称、输入码（拼音码/五笔码/自定义码）与父大类名称；命中父大类时保留下级，命中子类时保留上级链路。
+
+## df-tree 多级复选树三态与过滤勾选（VTE 默认单据配置）
+
+**场景**：机构/院区/科室等多级树包含非业务虚拟节点，需要手动维护父子科室级联、搜索过滤后的可见集，以及历史已选 ID。`df-tree` 开 `show-checkbox`、`check-strictly=true`，业务选择集与组件显示态分开计算。
+
+- **错误做法**：用 `tree.setChecked(key, 'half', false)` 设置半选；`'half'` 是真值，会被当成勾选，半选变全选。未选也不能写真值字符串，必须是布尔 `false`。
+- **正确做法**：先算 `checkedKeySet` 与 `indeterminateKeySet`，再逐节点执行 `tree.getNode(key).setChecked(state, false)`，其中 `state` 只能是 `true`、`'half'`、`false`。需要半选时不要走 `tree.setChecked`。
+- **错误做法**：过滤后直接对该节点的全部后代调用级联勾选，或把 `getCheckedKeys()` 原样提交。这会误选隐藏科室，并可能把机构/院区虚拟 key 落库。
+- **正确做法**：单独计算 `visibleDeptIdSet`，过滤态父子勾选、全选、半选判定都只作用于「后代业务 ID 与可见集的交集」；无关键词用 `null` 表示不裁剪。提交前剔除虚拟前缀 key，只保存真实业务主键，不能用名称或可能重复的编码代替主键。
+- **历史兼容**：当前树中不存在的历史已选 ID 默认保留，在已选清单标为 missing 并允许单独移除，不能因为重建树而静默清空。若历史数据允许「只选父科室」，回显时不要自动展开成选中全部子科室；勾选/取消子节点时再按明确规则同步父科室。
+- **数据防线**：`parentId` 为空、`0`、自引用按根处理；孤儿节点提升为根；构树必须有 visited 防环，机构树缺失或为空时按业务字段降级成树，避免脏数据导致递归溢出或整页不可用。
+- **验证**：至少覆盖 true/half/false 三态、过滤后勾选父节点不碰隐藏兄弟、清空过滤恢复半选、历史 missing ID、虚拟 key 不入库、自环/孤儿数据。纯函数测试之外，再用真实组件或浏览器桩环境检查节点视觉态；医院联机数据与保存回读另行验收。
+
+证据：`df-web-vte` 提交 `453cd490540a2dcfac6abe49ef7073e437a610c9`；22 条树纯函数用例、全量前端 976 条测试及 stub BFF 浏览器场景通过，并已合入 16.1/15.3/SP20。真实多院区环境联调仍待验证，不能当作线上已验收。
 
 ## 医嘱项目分类（DFHIS-33372）
 

@@ -56,27 +56,43 @@ Code review is not runtime evidence. If a material edit follows verification, re
 
 ## Commit and push
 
-For todo-pool claims, the commit message is exactly the claim's full Yunxiao URL. Push the explicit requirement branch and verify upstream tracking with `git status -sb`.
+**HIS 零豁免硬闸**：任何 HIS 代码修复（含生产加急热修）必须先有真实 `DFHIS-*` 云效单号（建单默认先指派竺帅江 `64f14341e7be53b98de143c1`），需求分支名含 `DFHIS-*`（`feature-DFHIS-<ID>`），commit message 精确使用该工作项的完整云效 URL（`/req/DFHIS-*` 或 `/bug/DFHIS-*`，与 claim「提交信息」完全一致）。Push the explicit requirement branch and verify upstream tracking with `git status -sb`.
 
-**为什么必须显式 refspec**：`prepare_local_worktree.py` 从本地克隆建需求分支时，分支 upstream 会被设为切基的 RC 基线——`git status -sb` 显示 `## feature-DFHIS-xxxx...origin/RC_2.16.1_250514`（DFHIS-33089 2026-11-08 实测）。此时裸 `git push` 会把需求提交推上共享 RC 线。正确做法：`git push -u origin feature-DFHIS-xxxx:feature-DFHIS-xxxx`（显式 refspec 顺带把 upstream 修正回需求分支），推送后 `git status -sb` 应显示 `...origin/feature-DFHIS-xxxx`。
+**为什么必须显式 refspec**：`prepare_local_worktree.py` 从本地克隆建需求分支时，分支 upstream 会被设为切基的 RC 基线——`git status -sb` 显示 `## feature-DFHIS-xxxx...origin/RC_2.16.1_250514`（DFHIS-33089 2026-11-08 实测）。此时裸 `git push` 会把需求提交误推上共享 RC 线。正确做法：`git push -u origin feature-DFHIS-xxxx:feature-DFHIS-xxxx`（显式 refspec 顺带把 upstream 修正回需求分支），推送后 `git status -sb` 应显示 `...origin/feature-DFHIS-xxxx`。
 
-Do not push a shared RC branch (except the explicitly authorized repositories below). Do not change build definitions or a project-local API module to bypass unpublished shared contracts.
+开发阶段禁止把未审未验的 `feature-*` 提交误推上共享 RC 分支；Do not change build definitions or a project-local API module to bypass unpublished shared contracts.
 
-### 仓库直合例外：`qc-ai` 与 `df-web-vte`（2026-12-08 DFHIS-33472 用户授权）
+### 四步必做收尾闭环与 16.1（`RC_2.16.1_250514`）隔离合线授权（2026-12-20 老板常设授权）
 
-以下两仓获用户明确长期授权，**完成本地开发、验证与复核后直接合并推送目标主线/发布线**，不再仅停留在 `feature-DFHIS-*`（仍在隔离 worktree 中操作，禁止污染原始仓库目录；推送后均须 `git ls-remote` 回读确认远端 tip）：
+单条云效需求完成代码实现后，统一执行以下**四步必做闭环**，任一步未通过或存在冲突/硬阻断时**严禁推送 16.1**：
 
-- **`qc-ai`**：直接合并推送到真实 GitLab 远端的 **`master`** 分支（推送前先跑 `git remote -v` 确认远端指向 GitLab 而非本地迁移 bundle）。
-- **`df-web-vte`**：将本需求净改动同时合并/cherry-pick 推送到 **16.1（`RC_2.16.1_250514`）** 与 **15.3（`release_2.15.3_250515`）** 两条分支（**不含** `release_2.15.3_SP20_*`，除非另行指定）；每条目标线整理为 1 条干净 commit（提交信息为云效工作项完整 URL，注意排除 `npm run build` 副作用自动改写的 `public/config.json`），使用显式 refspec 推送，严禁 force-push。
-- **云效字段与通知**：`服务端变更` / `客户端变更` 按实际交付分支逐行填写 `仓库：分支`（中文冒号、无空格、无哈希）；若本次推送属于正式发版合并且已完成独立复核，按 `dingtalk-group-notify` 发送群通知（未完成复核或仅预发演练时勿抢发）。
-- **其余 HIS 前后端仓**：维持默认红线，严禁直推共享 `RC_*` / `release_*` 分支。
+1. **Step 1 — 独立代码 Review**：所有代码改动必经独立代码 Review；检出 P0/P1 阻断项必须修复并复审清零（0 P0 / 0 P1），不得口头跳过。
+2. **Step 2 — 真实测试验证（不得出错）**：按改动类型执行单测、构建、运行态或页面真机/沙箱验证；凡涉库表/SQL/参数/字典/菜单/视图/索引，必先核对最新在线 SQL 权威规则 `http://192.168.1.10:18100/s/iYe53rCGTZgzFFY/download`（规则 1.1~6.4，严禁旧链 `LBKLMHQaZJdWsz3`）并跑通 `check_data_change.py`（退出码 0）。
+3. **Step 3 — 验证结果与脱敏截图评论回写云效并独立回读**：推送 `feature-DFHIS-*` 后，将验证结果（用例覆盖、单测/构建/运行态输出、仓库/分支/提交 SHA、未验证边界）与**核验已脱敏**的截图上传工单附件并内嵌至云效评论（单次发送，400 特殊符号预清洗），同步回写结构化字段（含 `是否AI修改=是`），并通过 `list_work_item_comments` / `list_workitem_attachments` / `get_work_item` 只读回读确认全部无误。*三省六部前置门禁衔接*：若任务要求先送门下省终审，则先将脱敏截图、验证证据与评论草稿落盘归档目录送门下省裁决，获「准予放行」后再连续执行 Step 3 正式写云效与 Step 4 合线推送。
+4. **Step 4 — 全部通过且无阻断后，隔离合入 16.1（`RC_2.16.1_250514`）提交推送、远端回读与钉钉群通知**：
+   - 在**隔离 worktree / 独立本地 clone**（严禁污染原始聚合源码仓）基于最新 `origin/RC_2.16.1_250514` 按 `his-release-merge` 规范 `cherry-pick -x` 本需求实际提交（不整并分支世系、整理干净 commit、提交信息为云效完整 URL、排除 `npm run build` 副作用改写的 `public/config.json`），执行 `his-release-merge` §5.7 完整性核对（0 冲突标记 + 文件清单覆盖 + 零上下文 patch-id / 新增行命中 + 目标线编译/单测校验）；
+   - 使用显式 refspec 推送（`git push origin ${SHA}:refs/heads/RC_2.16.1_250514`，严禁 `--force` 或改写共享历史），执行 `git ls-remote origin refs/heads/RC_2.16.1_250514` 回读远端 SHA 与本地 HEAD 完全一致；
+   - 在云效 `服务端变更` / `客户端变更` 按实际交付分支逐行补记 `仓库：RC_2.16.1_250514`（中文冒号、无空格、无哈希），推送成功且远端回读一致后按 **`dingtalk-group-notify`** 发送钉钉群合并通知（若为被主会话派发且任务书明示由主会话统一通知则按指令跳过并留痕；Review 未过、测试失败、冲突未解或仅预发演练时严禁发群通知），最后清理临时隔离目录。
 
-GitLab 网络、认证、显式推送和远端 SHA 回读统一使用 `gitlab-network-delivery`，本文件不维护第二份网络命令副本。云效侧只负责分支提交信息、推送后的服务端变更和评论回写。
+#### 防误合守卫与非标准 16.1 仓分支矩阵
+
+| 阻断 / 仓库类型 | 判定条件 | 执行动作 |
+|---|---|---|
+| **质量 / 冲突硬阻断** | Review 存在 P0/P1、测试/构建失败、SQL 门禁非 0、云效评论回读失败、`cherry-pick` 冲突无法按原 diff 安全解开或目标线测试变红 | **严禁推送 16.1**；必须先修复重验闭环，无法闭环则显式标记 `blocked` 汇报精确原因 |
+| **常规 CloudHIS 前后端仓**（`df-web-*`、`df-mic-*`、`df-agg-*`、`df-bff-*`、`df-sapi` 等） | `git ls-remote origin refs/heads/RC_2.16.1_250514` 存在 | 推 `feature-DFHIS-<ID>` 并在四步全绿后隔离合入推送 `RC_2.16.1_250514` + `ls-remote` 回读 + 钉钉群通知 |
+| **`df-web-vte`**（2026-12-08 双线直合授权） | VTE 前端仓 | 四步全绿后同时合入推送 **16.1（`RC_2.16.1_250514`）+ 15.3（`release_2.15.3_250515`）** 双线（不含 `SP20`，排除 `public/config.json`） |
+| **`qc-ai`**（2026-12-08 直合授权） | 独立质控平台仓，无 `RC_2.16.1_250514` | 核对 `git remote -v` 指向真实 GitLab 后，四步全绿合入推送 **`master`** |
+| **共享契约仓 `df-his-api`** | 仅有 `dev` 集成分支，无 `RC_2.16.1_250514` | 合入推送 **`dev`**，严禁自建 `RC_2.16.1_250514` |
+| **YGT 医共体平台仓（`df-ygt-*`、`df-web-ygt*`、`df-web-base`）** | 统一 `master` 主线，无 `RC_2.16.1_250514` | 走 `$ygt` + `df-ygt-main` harness，合入推送 **`master`** |
+| **远端无 `RC_2.16.1_250514` 的特殊/医保/老仓**（如 `df-mic-yibao-xinjiang`） | `git ls-remote origin refs/heads/RC_2.16.1_250514` 返回空 | **严禁盲目新建远端 `RC_2.16.1_250514`**！按该仓契约处理（医保无 15.3/16.1 线可按确认落 `dev`，其余仓仅推 `feature-DFHIS-<ID>` 并显式声明「远端无 `RC_2.16.1_250514`，未新建分支」） |
+| **工单/用户显式指定非 16.1 目标线**（如 `15.3` / `SP20` / `SP21` / 客户专属线） | 正文、评论或用户指令明确指定发布线 | 严格按指定发布线执行（未经单独授权不得擅自直推未授权 `release_2.15.3_*` / `SP*` 线）；仅在明确要求同时合 16.1 时再额外合入 `RC_2.16.1_250514` |
+
+GitLab 网络、认证、显式推送和远端 SHA 回读统一使用 `gitlab-network-delivery`，本文件不维护第二份网络命令副本。云效侧负责分支提交信息、推送后的结构化变更字段、评论回写与 16.1 闭环对账。
 
 
 ### 数据变更门禁（发云效与发版之前，硬门禁）
 
-需求只要有数据库结构 / SQL / 参数 / 字典 / 菜单 / 视图 / 索引变更，**每个需求都必须强制通过 `dfhis-data-change-sql`（含 CloudHIS 智能运维管理平台 [sql-release-developer-rules.md](../../dfhis-data-change-sql/references/sql-release-developer-rules.md) 规则 1.1~6.4），并把 SQL 正文直接写进云效「数据变更」字段，门禁退出码 0 后才允许发评论/传附件/回写字段/构建发版**。2026-10-27 全量扫 1357 条工单整改 68 条，2026-11-26 平台《SQL规则不通过清单》再次集中拦截裸对象（5.3）、部分索引（4.5）、同列序重复索引与重复段（4.6）、同列重复改类型（6.3.3）、`DROP VIEW` 缺 `IF EXISTS`/未紧邻 `CREATE VIEW`（6.4）。
+需求只要有数据库结构 / SQL / 参数 / 字典 / 菜单 / 视图 / 索引变更，**每个需求都必须先核对最新在线权威规则 `http://192.168.1.10:18100/s/iYe53rCGTZgzFFY/download`（严禁使用已失效旧链 `LBKLMHQaZJdWsz3`），强制通过 `dfhis-data-change-sql`（含 CloudHIS 智能运维管理平台 [sql-release-developer-rules.md](../../dfhis-data-change-sql/references/sql-release-developer-rules.md) 规则 1.1~6.4），并把 SQL 正文直接写进云效「数据变更」字段，门禁退出码 0 后才允许发评论/传附件/回写字段/合入 16.1/构建发版**。2026-10-27 全量扫 1357 条工单整改 68 条，2026-11-26 平台《SQL规则不通过清单》再次集中拦截裸对象（5.3）、部分索引（4.5）、同列序重复索引与重复段（4.6）、同列重复改类型（6.3.3）、`DROP VIEW` 缺 `IF EXISTS`/未紧邻 `CREATE VIEW`（6.4）。
 
 发云效或合入发布线前必须跑通（退出码 0）：
 
@@ -114,7 +130,7 @@ For reopened work, pass `--handoff-evidence /path/to/reopen-evidence.json` to `u
 1. **先写「数据变更」字段正文并跑门禁**（见上节），再处理其它交付物：UI 截图按需用 `upload_yunxiao_attachment.py` 上传并核对 name/size/id；SQL 脚本不再作为唯一载体放附件。
 2. Post a comment with `comment_yunxiao.py` containing repo, branch, commit, changed files, fix summary, test/build evidence, screenshot links when relevant, and the handoff path. **若开工阶段尚未按 `requirement-plain-brief` 上传脱敏大白话评论（全分页查 `list_work_item_comments`，按无右括号前缀 `【需求大白话解读` 及历史语义兜底检索均未命中，且未命中零写豁免），须先补发（使用 `--format-type MARKDOWN` 或直调 MCP `create_work_item_comment` 显式传 `formatType: "MARKDOWN"`；轻量豁免见该技能）**。Keep all auto-posted comment IDs so they can be excluded manually when resolving the last requirement commenter (`update_yunxiao_completion_fields.py` does not auto-filter them).
 3. Comment publishing is single-shot. Yunxiao has no comment-delete tool, so a re-send leaves a permanent duplicate. When the first run's output is truncated, swallowed by a pipe (`grep`/`tail`), or otherwise unclear, do **not** re-send to "find out" — first verify via a read-back (`list_work_item_comments`) whether the comment already exists, and only then decide. Redirect/tee the first run's output to a file inside that same command. Recurrence #10 (2026-10-20, DFHIS-32809): a tool-call response was truncated, judged failed, and re-sent, producing duplicate comments 23719101/23719210; same family as pipe-swallowed first runs. Even when the loaded copy of this skill lacks this rule, follow it.
-4. Read current custom fields before writing. For incremental deliveries use `--append-client`, `--append-server`, or `--append-data`; never replace existing entries with `无`.
+4. Read current custom fields before writing. For incremental deliveries use `--append-client`, `--append-server`, or `--append-data`; never replace existing entries with `无`. `update_yunxiao_completion_fields.py` defaults `是否AI修改` to `是` whenever the work item type defines that field (override with `--ai-modified 否` or skip with `--ai-modified ""`).
 5. Resolve a suitable enabled developer under `yunxiao-contacts`. After verification, do not leave a `开发测试` item assigned to 竺帅江 or retain him as a participant. Prefer an eligible last requirement commenter; when comments are absent or that author is ineligible, autonomously choose another in-service developer from the directory, verify `ENABLED` plus `userId`, and do not stop merely to ask the user to choose. Run `update_yunxiao_completion_fields.py --handoff-assignee <chosenUserId>`; set only fields matching actual changes, preserve unrelated values, move to or keep `开发测试`, and require read-back of that same assignee, exactly one matching participant, and no 竺帅江 in either field. Explicit user recipient instructions take priority.
 6. Keep final acceptance separate from delivery. Before release use `code_pushed_pending_release_validation`; after release verify the deployed child bundle and UI. Missing post-release evidence does not erase completed code delivery, but it does block a claim of final production acceptance.
 

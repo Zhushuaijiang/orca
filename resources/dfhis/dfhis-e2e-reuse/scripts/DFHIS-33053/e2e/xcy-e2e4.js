@@ -7,7 +7,7 @@ const PASSWORD = process.env.E2E_PASSWORD || process.env.DFHIS_PASSWORD
 const PORT = process.env.APP_PORT || '8022'
 const DOSE = process.env.DOSE_VALUE || '2'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const shots = '/Users/jianzhu/workspace/yunxiao/DFHIS-33053/e2e/shots/'
+const shots = (require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-33053/e2e/shots') + require('path').sep)
 const report = { steps: [], reads: {}, shots: [] }
 async function frameWith (page, fn, timeoutMs = 60000, interval = 1200) {
   const deadline = Date.now() + timeoutMs
@@ -65,7 +65,7 @@ async function main () {
     try { const v = await fn(); report.steps.push({ name, ok: true, ms: Date.now() - t }); console.log('OK', name, JSON.stringify(v === undefined ? '' : v).slice(0, 400)); return v }
     catch (e) { report.steps.push({ name, ok: false, ms: Date.now() - t, error: e.message }); console.log('FAIL', name, e.message.slice(0, 200)); await shot('f4-' + name); throw e }
   }
-  const save = () => fs.writeFileSync('/Users/jianzhu/workspace/yunxiao/DFHIS-33053/e2e/xcy-e2e4.result.json', JSON.stringify(report, null, 2))
+  const save = () => fs.writeFileSync(require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-33053/e2e/xcy-e2e4.result.json'), JSON.stringify(report, null, 2))
   try {
     await step('login', async () => {
       await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 60000 })

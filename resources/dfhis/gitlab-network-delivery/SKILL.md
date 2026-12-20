@@ -43,7 +43,15 @@ import json
 import sys
 import urllib.request
 
-sys.path.insert(0, "/Users/jianzhu/.agents/skills/yunxiao-requirement-archiver/scripts")
+from pathlib import Path
+
+for _cand in [
+    Path.cwd() / ".agents/skills/yunxiao-requirement-archiver/scripts",
+    Path.home() / ".agents/skills/yunxiao-requirement-archiver/scripts",
+]:
+    if _cand.is_dir():
+        sys.path.insert(0, str(_cand))
+        break
 from run_direct_archive import load_dfhis_config
 
 config = load_dfhis_config()
@@ -125,7 +133,7 @@ subprocess.run([
 ], env=env, check=True)
 ```
 
-需求交付通常使用 `feature-DFHIS-xxxxx:feature-DFHIS-xxxxx`，但分支名由所属工作流决定。禁止把需求提交推到共享 RC，禁止为了“推送成功”改写共享历史。
+需求开发推送通常使用 `feature-DFHIS-xxxxx:feature-DFHIS-xxxxx`，但分支名由所属工作流决定。开发阶段严禁把 `feature-*` 需求分支误推到共享 RC；若已按 `yunxiao-requirement-archiver/references/delivery-workflow.md` 完成四步收尾闭环并获授权执行 16.1 隔离合线，须在隔离 worktree 基于最新 `origin/RC_2.16.1_250514` cherry-pick 后使用显式 refspec `${SHA}:refs/heads/RC_2.16.1_250514` 推送，严禁 `--force` 或为了“推送成功”改写共享历史。
 
 ## 6. 独立回读验收
 
@@ -142,7 +150,7 @@ subprocess.run(["git", "status", "--short", "--branch"], check=True)
 完成标准：
 
 1. 远端 SHA 与本地 HEAD 完全一致。
-2. upstream 是 `origin/<requirement-branch>`，不是 RC。
+2. 需求开发分支的 upstream 是 `origin/<requirement-branch>`，不是 RC；若执行经授权的隔离 16.1 合并推送，则直接以 `git ls-remote` 回读 `refs/heads/RC_2.16.1_250514` 的远端 SHA 与本地隔离提交一致。
 3. remote URL 不含用户名、密码或 token。
 4. 云效服务端变更和补充评论反映最新推送状态，旧“未推送”说明由新评论纠正，不重复发送相同评论。
 

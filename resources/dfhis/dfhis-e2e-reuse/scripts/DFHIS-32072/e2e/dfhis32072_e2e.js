@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const REQ = '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32072';
+const REQ = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32072');
 const SHOTS = path.join(REQ, 'evidence/screenshots');
 const SHELL = 'http://192.168.1.151:8015';
 const PW = fs.readFileSync(path.join(REQ, '.e2e_pw'), 'utf8').trim();

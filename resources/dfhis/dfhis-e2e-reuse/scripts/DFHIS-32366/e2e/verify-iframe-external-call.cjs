@@ -1,4 +1,4 @@
-const { chromium } = require('/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32338/e2e/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 const fs = require('fs')
 const path = require('path')
 

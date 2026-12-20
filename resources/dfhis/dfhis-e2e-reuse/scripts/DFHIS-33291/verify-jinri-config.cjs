@@ -1,6 +1,6 @@
 const fs = require('fs')
 const path = require('path')
-const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/Users/jianzhu/workspace/yunxiao/DFHIS-32980/e2e/node_modules/playwright-core')
+const { chromium } = (process.env.PLAYWRIGHT_PATH ? require(process.env.PLAYWRIGHT_PATH) : require('../_portable_e2e_env.cjs').loadPlaywright())
 
 const BASE = 'http://127.0.0.1:9147'
 const CHILD = 'http://127.0.0.1:8130'

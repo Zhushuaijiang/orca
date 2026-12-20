@@ -2,7 +2,7 @@
 // 复用制造错位的手法，确认补丁后界面不再滞后
 const fs = require('fs')
 const path = require('path')
-const { chromium } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32769/e2e/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 
 const PORTAL = 'http://192.168.1.151:8015'
 const SHOT_DIR = path.resolve(__dirname, 'shots')

@@ -7,7 +7,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { chromium } = require('playwright-core')
 
-const EVIDENCE = '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32659/evidence'
+const EVIDENCE = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32659/evidence')
 const USER = process.env.DFHIS_LOGIN_USER || 'DBA'
 const PASS = process.env.DFHIS_LOGIN_PASS || ''
 const APP_URL = process.env.DFHIS_APP_URL || '/apps/18/ShouShuAnPaiDj?chaXunTs=30&diaoYongCs=4'

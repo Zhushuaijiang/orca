@@ -14,17 +14,18 @@
 - 数据库口令：`DFHIS-31889/e2e/step-full-final.js` 用 `E2E_PG_PASSWORD` 环境变量。
 - 账号 `DBA` 是通用测试账号，直接可用。
 
-## 机器特定路径（跑到哪改到哪）
+## 跨平台与跨机器路径约定（`_portable_e2e_env.cjs`）
 
-脚本里可能残留两类别人的绝对路径，语义是「输出目录 / 依赖位置 / 口令文件」，替换成你机器的对应位置即可：
+本目录提供公共辅助模块 `_portable_e2e_env.cjs`，统一解析跨机器/跨操作系统（macOS / Windows / Linux）的路径与依赖，禁止在脚本中写死个人用户目录：
 
-| 残留样式 | 含义 | 替换成 |
+| 环境变量 / 辅助函数 | 默认解析规则 | 用途 |
 | --- | --- | --- |
-| `/Users/jijiguowangdemac/workspace/yunxiao/...`、`D:/MacRestore/workspace/yunxiao/...` | 截图/证据输出目录、`NODE_PATH` 借用的 node_modules、`.cred` 位置 | 你的云效归档工作区同结构路径（取 dfhis-environment.json 的 `archiveWorkspacePath`） |
-| `C:/Users/.../ms-playwright/chromium-.../chrome` | chromium executablePath | 删掉该参数用默认，或 `channel: 'chrome'` |
-| `~/.agents/skills/dfhis-company-environment/...`、`~/.codex/skills/...` | 公司环境资料（口令来源） | 你机器上的技能安装目录 |
+| `YUNXIAO_WORKSPACE` / `resolveYunxiaoPath(...)` | `$YUNXIAO_WORKSPACE` -> `$ARCHIVE_WORKSPACE_PATH` -> `~/workspace/yunxiao` | 截图、证据输出与归档目录 |
+| `DFHIS_SKILLS_ROOT` / `resolveSkillPath(...)` | 当前技能根目录（自动相对解析）-> `~/.agents/skills` | 公司环境资料、其他 keeper 脚本 |
+| `PLAYWRIGHT_NODE_MODULES` / `NODE_PATH` / `loadPlaywright()` | 标准 `require('playwright-core'\|'playwright')` -> 环境变量路径 -> `~/.dfhis-e2e-env/node_modules` | 跨机加载 Playwright |
+| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` / `findChromiumExecutable()` | 环境变量 -> macOS/Linux/Windows `ms-playwright` 缓存 -> 系统 Chrome/Edge | Chromium 可执行路径 |
 
-注意 `DFHIS-32041/e2e/shoot-yizhukaili.js` 读的是 `DFHIS-32042/e2e/credentials.json`（跨工单借用）、`DFHIS-32366` 借 `DFHIS-32338` 的 node_modules——这类跨目录引用按同结构在你机器上摆好即可。
+注意 `DFHIS-32041/e2e/shoot-yizhukaili.js` 读的是 `DFHIS-32042/e2e/credentials.local.json`（跨工单借用），跑前按需放置本地凭据文件或改读 `E2E_PASSWORD`。
 
 ## 收录与更新
 

@@ -12,7 +12,7 @@
  */
 const fs = require('node:fs')
 const path = require('node:path')
-const { chromium } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32918/e2e/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 
 const EVIDENCE = path.join(__dirname, 'evidence')
 const USER = process.env.DFHIS_USERNAME || 'DBA'

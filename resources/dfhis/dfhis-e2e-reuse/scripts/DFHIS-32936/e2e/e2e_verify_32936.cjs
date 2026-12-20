@@ -6,7 +6,7 @@
  */
 const fs = require('node:fs')
 const path = require('node:path')
-const { chromium } = require('/Users/jianzhu/.nvm/versions/node/v22.23.3/lib/node_modules/zcode-app-cli/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 
 const EVIDENCE = path.join(__dirname, 'evidence')
 const PERM = process.env.PERM === '1' ? '1' : '0'

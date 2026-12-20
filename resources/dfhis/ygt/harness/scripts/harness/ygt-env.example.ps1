@@ -1,6 +1,7 @@
 # YGT workflow harness environment template.
-# Copy this file to a local-only location, fill credentials there, then dot-source it:
-# . D:\path\to\ygt-env.local.ps1
+# Copy this file to a local-only location (e.g. ~/.config/ygt/ygt-env.local.ps1),
+# fill credentials there, then dot-source it:
+# . "$HOME/.config/ygt/ygt-env.local.ps1"
 
 $env:YGT_MAIN_URL = "http://192.168.199.41:8001"
 $env:YGT_GATEWAY_URL = "http://192.168.199.41:9000/console"
@@ -23,6 +24,12 @@ $env:YGT_NACOS_PASSWORD = "<nacos-password>"
 $env:YGT_DORIS_USER = "<doris-user>"
 $env:YGT_DORIS_PASSWORD = "<doris-password>"
 
-# Local backend verification.
-$env:JAVA_HOME = "D:\Program Files\Java\jdk-25.0.2.10-hotspot"
-$env:Path = "$env:JAVA_HOME\bin;" + $env:Path
+# Local backend verification (replace with your local JDK 25 path, or let ygt-env.company-dev.ps1 auto-detect).
+if (-not $env:JAVA_HOME) {
+    $env:JAVA_HOME = "<JDK25_HOME>"
+}
+if ($env:JAVA_HOME -and ($env:JAVA_HOME -ne "<JDK25_HOME>")) {
+    $javaBin = Join-Path $env:JAVA_HOME "bin"
+    $pathSep = [System.IO.Path]::PathSeparator
+    $env:Path = "$javaBin$pathSep" + $env:Path
+}

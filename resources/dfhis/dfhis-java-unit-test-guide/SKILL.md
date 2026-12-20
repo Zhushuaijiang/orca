@@ -101,6 +101,7 @@ BFF 策略类依赖私有字段、静态参数查询和“先申请单后医嘱�
 - **在本地定向测试中恢复旧基线的静态 mock**（同单 `df-bff-lingchuangmz` 实证）。若 Spring Boot 管理的 Mockito 3.1.0 缺少 `MockedStatic`，仅缩小测试源集仍无法编译使用静态 mock 的目标用例。在仓外 init 脚本适配 Spring 的 `dependencyManagement`，给 `testImplementation` 加 `mockito-inline`，将 `testCompileClasspath` 和 `testRuntimeClasspath` 的 core、inline 对齐到已验证的 3.12.4。两仓实跑配置见工单下 `evidence/refund-history-20261119/focused-tests.init.gradle`，相邻目录保存 JUnit XML。回执注明测试范围和临时依赖覆盖，独立记录默认构建的结果。
 - **测试跑出来的未跟踪生成物**（DFHIS-32406，2026-10-21，df-mic-jj-menzhen / df-mic-yaokufang 实证）：跑 `:<module>:test` 后工作区会出现 logback 生成的未跟踪目录——`<module>/logs.dir_IS_UNDEFINED/`，部分仓还会生成一个字面名为 `D:/` 的目录（Windows 风格日志路径在 macOS 上被当成相对目录）。都不是源码，提交前逐个 `rm -rf`；且复跑测试会再次生成，每次交付前都要用完整 `git status` 重查，不能只用首次干净的结果。
 - **`git status --short` 曾漏报未提交修改**（DFHIS-32809 实证，原因未定位）：前端 worktree --short 显示干净但实际有修改、后端显示 4 文件实际 7 文件，完整 `git status` 才揭示真相。交付前核对工作区一律用完整 `git status`，勿只看 --short。
+- **`df-mic-jj-zhuyuan` 存量 `FeiYongControllerHzByConditionsSupplementTest.java:69,71` 在 JDK 8 下挡 `compileTestJava`**（DFHIS-33487 / DFHIS-33489，2026-12-09，`RC_2.16.1_250514` 与 `release_2.15.3_SP20_261013` 两线都有）：该测试用了 JDK 10+ 才有的 `Optional.orElseThrow()` 无参重载，Zulu JDK 8（＝152 Jenkins 口径）下编译报找不到符号，test 源集整体编译失败，`--tests` 指定的单类也跑不起来。错误做法：替别人改这个文件或动仓内 `build.gradle`。正确做法：仓外 `isolate-broken-tests.init.gradle` 经 `-I` 传入排除该文件（同上文「用仓外 init 脚本限定测试源码编译范围」），或 mv 出/mv 回；汇报写明「全量 compileTestJava 仍被存量测试挡住」，只报定向用例数。同仓另有 `JjZhuYuanFeignRegistrationTest` 2/3 存量失败（`mic-lc-*` Feign 扫描器断言），未改 Feign 注册/契约时与本改动无关。证据等级：两单 CONTINUITY 自述，评审未复跑；坏测试可能已被团队修好，动手前先确认它仍编译失败。
 
 ## Repository 分页 H2 测试：RC 基线推进后的两类失败（DFHIS-32371 实证）
 
@@ -164,11 +165,11 @@ BFF 策略类依赖私有字段、静态参数查询和“先申请单后医嘱�
 ## 与其它技能联动
 
 - Reopen 教训第 #8 条：HIS 改动必须同步单元测试，零测试交付一律不合格
-- `dfhis-reopen-lessons`：`C:/Users/13406/.agents/skills/dfhis-reopen-lessons/`
+- `dfhis-reopen-lessons`：[dfhis-reopen-lessons](../dfhis-reopen-lessons/SKILL.md)
 - 代码约束：`yunxiao-requirement-archiver` 第 13 步"单元测试"门禁
 - 收尾流程：测试通过 + 编译通过 + 截图（UI 需求）→ 云效评论 + 字段回写
 
 ## 关联 dfhis 规范来源
 
-- 本技能包基于 `D:/MacRestore/Desktop/单元测试指南.md`（DFHIS 团队 Java 后端测试基线，2026-08-25 沉淀）。
+- 本技能包基于 DFHIS 团队 Java 后端单元测试基线文档（2026-08-25 沉淀）。
 - 与服务端发布的 `dfhis-skill-pack.zip` 同步更新。

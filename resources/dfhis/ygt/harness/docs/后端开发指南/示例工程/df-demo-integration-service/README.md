@@ -55,7 +55,7 @@ docker compose up -d
 ## 本地运行
 
 ```powershell
-$env:JAVA_HOME='D:\Program Files\Java\jdk-25.0.2.10-hotspot'
+$env:JAVA_HOME='<JDK25_HOME>'
 $env:PATH="$env:JAVA_HOME\bin;$env:PATH"
 
 mvn spring-boot:run

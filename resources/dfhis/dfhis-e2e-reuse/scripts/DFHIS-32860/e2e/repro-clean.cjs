@@ -2,7 +2,7 @@
 // 再调用真实刷新 getListByBingRenZyId() 拉回服务端 tjBz=1，观察界面是否跟随
 const fs = require('fs')
 const path = require('path')
-const { chromium } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32769/e2e/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 
 const PORTAL = 'http://192.168.1.151:8015'
 const SHOT_DIR = path.resolve(__dirname, 'shots')

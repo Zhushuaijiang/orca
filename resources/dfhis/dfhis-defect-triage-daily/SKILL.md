@@ -1,6 +1,6 @@
 ---
 name: dfhis-defect-triage-daily
-description: DFHIS 缺陷定位分析每日定时任务。用于云效"待测试"缺陷（DFHIS 缺陷定位分析）的每日分析：检索当天新缺陷、拉取云效详情与历史评论、克隆仓库定位代码、按问题代码引入时间与触发场景判定结论（新产生/历史遗留/证据不足）、把证据评论发布回云效并打标签；也用于每日/手动运行钉钉定时任务-缺陷分析-每日、历史遗留缺陷判定、缺陷证据评论回写云效、processed 去重重跑。包根 D:\his\钉钉定时任务-缺陷分析-每日，运行前先读包内 TASK.md。
+description: DFHIS 缺陷定位分析每日定时任务。用于云效"待测试"缺陷（DFHIS 缺陷定位分析）的每日分析：检索当天新缺陷、拉取云效详情与历史评论、克隆仓库定位代码、按问题代码引入时间与触发场景判定结论（新产生/历史遗留/证据不足）、把证据评论发布回云效并打标签；也用于每日/手动运行钉钉定时任务-缺陷分析-每日、历史遗留缺陷判定、缺陷证据评论回写云效、processed 去重重跑。包根通过 DEFECT_TRIAGE_HOME 指定（运行前先读包内 TASK.md）。
 ---
 
 # DFHIS 缺陷定位分析每日定时任务
@@ -16,13 +16,13 @@ description: DFHIS 缺陷定位分析每日定时任务。用于云效"待测试
 
 ## 包位置与环境
 
-- 包根：`D:\his\钉钉定时任务-缺陷分析-每日\钉钉定时任务-缺陷分析-每日`（Git Bash 下 `/d/his/钉钉定时任务-缺陷分析-每日/钉钉定时任务-缺陷分析-每日`）
+- 包根：`${DEFECT_TRIAGE_HOME}`（Windows 示例 `D:\his\钉钉定时任务-缺陷分析-每日\钉钉定时任务-缺陷分析-每日`，macOS/Linux 按本地部署路径设置环境变量 `DEFECT_TRIAGE_HOME`）
 - **运行前必须先读包内 `TASK.md`**：它是每次运行的权威指令（判定规则、Step 0-6 细节），本技能只给摘要与速查，二者冲突以 TASK.md 为准
-- Python：一律用包内虚拟环境 `scripts/.venv/Scripts/python.exe`（或包根 `.venv/Scripts/python.exe`），前缀 `PYTHONIOENCODING=utf-8` 防中文乱码
+- Python：优先用包内虚拟环境（Windows `scripts/.venv/Scripts/python.exe` 或 `.venv/Scripts/python.exe`；macOS/Linux `.venv/bin/python`），前缀 `PYTHONIOENCODING=utf-8` 防中文乱码
 - 关键文件：
   - `scripts/collect_defects.py` 检索云效当天缺陷
   - `scripts/dump_defect.py` 拉取单条缺陷详情与历史评论
-  - `scripts/clone_repos.py` 仓库获取：本地代码池优先（`D:\his\his-daima` 命中即 fetch 同步）+ 未命中按需浅克隆
+  - `scripts/clone_repos.py` 仓库获取：本地代码池优先（`${HIS_REPO_POOL}`，如 macOS/Linux `~/workspace/code/dongfang/his`、Windows `D:\his\his-daima`，命中即 fetch 同步）+ 未命中按需浅克隆
   - `scripts/post_comment.py` 评论回写云效 + 打标签
   - `scripts/tag_defect.py` 打标签
   - `scripts/common.py` 公共函数，含 `load_gitlab_token()`（token 从 `config.local.env` 的 `GITLAB_TOKEN` 读，**严禁打印/写入报告/评论/日志**）
@@ -41,13 +41,13 @@ description: DFHIS 缺陷定位分析每日定时任务。用于云效"待测试
 
 ## 执行步骤（命令速查）
 
-前置：`cd /d/his/钉钉定时任务-缺陷分析-每日/钉钉定时任务-缺陷分析-每日`；`PY`=`.venv/Scripts/python.exe`（用前先确认路径存在）
+前置：`cd "${DEFECT_TRIAGE_HOME}"`；`PY` 指向包内 `.venv` Python（Windows `.venv/Scripts/python.exe`，macOS/Linux `.venv/bin/python`，用前先确认路径存在）
 
 1. **读 TASK.md** 确认本次口径
 2. **检索当天缺陷**：`PYTHONIOENCODING=utf-8 $PY scripts/collect_defects.py` → 无缺陷则写报告结束
 3. **拉详情与历史评论**：`PYTHONIOENCODING=utf-8 $PY scripts/dump_defect.py <缺陷号>`（如 DFHIS-32094）→ 读完整历史评论再分析，避免重复结论
 4. **获取仓库**：`PYTHONIOENCODING=utf-8 $PY scripts/clone_repos.py`（或按缺陷涉及仓库）
-   - 本地代码池 `D:\his\his-daima`（全量克隆、SSH remote）优先：命中即 `git fetch origin --prune` 同步最新；未命中才 HTTP 浅克隆到 `work/<时间戳>/repos/`
+   - 本地代码池 `${HIS_REPO_POOL}`（全量克隆、SSH remote，默认按系统查找 `~/workspace/code/dongfang/his` 或 Windows 本地代码池）优先：命中即 `git fetch origin --prune` 同步最新；未命中才 HTTP 浅克隆到 `work/<时间戳>/repos/`
    - 实际仓库路径以 `work/<时间戳>/repos_usage.json` 为准（完整路径 → 本地绝对路径）
 5. **代码定位**：
    - 修复 diff：`git show <fix-commit> -- <file>`
@@ -62,7 +62,7 @@ description: DFHIS 缺陷定位分析每日定时任务。用于云效"待测试
 ## 环境坑（必须遵守）
 
 - **GitLab API 经 Python urllib 走坏代理会失败**（Privoxy 500 / SSL EOF）：改用 `git -c http.extraHeader=PRIVATE-TOKEN:<token> <git cmd>` 或 `curl -H "PRIVATE-TOKEN: <token>"`；token 只从 `scripts/common.py` 的 `load_gitlab_token()` 读取
-- **本地代码池 `D:\his\his-daima`**：约 55 个仓库的全量克隆（无 shallow），remote 为 SSH `git@gitlab.df-mic.com:<namespace>/<repo>.git`；任务运行会自动 `fetch origin --prune` 同步最新（仅同步本次涉及仓库，不是全池）。SSH key 失效时脚本打印警告并降级用池内已有代码，不中断。池内未克隆的仓库（如 df-ygt/*、df-web-zhushujugl 等）仍走 HTTP 浅克隆，需要 `load_gitlab_token()` 的 token 可用
+- **本地代码池 `${HIS_REPO_POOL}`**：约 55 个仓库的全量克隆（无 shallow），remote 为 SSH `git@gitlab.df-mic.com:<namespace>/<repo>.git`；任务运行会自动 `fetch origin --prune` 同步最新（仅同步本次涉及仓库，不是全池）。SSH key 失效时脚本打印警告并降级用池内已有代码，不中断。池内未克隆的仓库（如 df-ygt/*、df-web-zhushujugl 等）仍走 HTTP 浅克隆，需要 `load_gitlab_token()` 的 token 可用
 - **仓库短名 ≠ GitLab 完整路径**：必须走 `aliases.json` 映射（如 `df-mic-bingrenzsy` → `df-his-backend/base/...`、`df-web-menzhenysz` → `df-his-frontend/lc/...`）；新仓库对不上就补映射
 - **`run_daily.bat` 是 GBK 编码**：Read 工具拒绝，用 `iconv -f GBK -t UTF-8 run_daily.bat`；Git Bash 中文输出乱码时 `| iconv -f GBK -t UTF-8` 回译
 - **中文计划任务名**：cmd/schtasks 在 chcp 65001 下解析中文路径失败（exit 3），**必须用 PowerShell `Register-ScheduledTask`** 注册（ps1 脚本需 UTF-8 BOM，PowerShell 5.1 无 BOM 按 ANSI 读会乱码）；验证用 `Get-ScheduledTask -TaskName <名>`

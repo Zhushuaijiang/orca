@@ -2,7 +2,7 @@
 // 断言：选中 cj测试材料 后组件 currentYaoPinShuXing.danJia = 1.0（库存价）而非 2.0（字典价）；确认后网格行单价一致
 const { chromium } = require('playwright-core')
 const fs = require('fs')
-const ROOT = process.env.E2E_ROOT || '/Users/jianzhu/workspace/yunxiao/DFHIS-32856'
+const ROOT = process.env.E2E_ROOT || require('../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32856')
 const OUT = ROOT + '/e2e/screenshots-f1'
 const CRED = JSON.parse(fs.readFileSync(ROOT + '/e2e/.cred', 'utf8'))
 const SAMPLE = process.env.SAMPLE || 'cj测试材料'

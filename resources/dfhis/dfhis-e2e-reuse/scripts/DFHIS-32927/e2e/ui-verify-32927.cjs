@@ -6,9 +6,9 @@
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
-const { chromium } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32769/e2e/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 
-const SHOT_DIR = '/Users/jianzhu/workspace/yunxiao/DFHIS-32927/evidence/ui'
+const SHOT_DIR = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32927/evidence/ui')
 const PROFILE_DIR = path.join(os.tmpdir(), 'dfhis-32927-zy-profile')
 const PORTAL = 'http://192.168.1.151:8015/'
 

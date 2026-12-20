@@ -1,6 +1,6 @@
 # Win7 云 HIS / WebView2 性能取证
 
-来源：2026-11-03 原版云 HIS gzip 核验及 Win7/Win11 三轴性能排查。证据等级为真实宿主网络采集、CPU Profile、同机受控对照、候选构建和业务入口验证；未安装显卡驱动，硬件加速恢复的收益尚未量化。完整本机记录见 `/Users/jianzhu/Downloads/win7-his-performance-20261103/REPORT.md`。
+来源：2026-11-03 原版云 HIS gzip 核验及 Win7/Win11 三轴性能排查。证据等级为真实宿主网络采集、CPU Profile、同机受控对照、候选构建和业务入口验证；未安装显卡驱动，硬件加速恢复的收益尚未量化。完整本机记录见 `<local-downloads>/win7-his-performance-20261103/REPORT.md`。
 
 ## 先核对象，不能套浏览器版本或旧机器资料
 

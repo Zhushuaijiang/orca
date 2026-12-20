@@ -9,7 +9,7 @@
       "knowledgeRoots": [],
       "historyRoots": [],
       "historyPriority": 0,
-      "repositoryPatterns": ["df-(?!ygt|web-ygt)[a-z0-9-]+"]
+      "repositoryPatterns": ["df-(?!ygt|web-ygt|web-base)[a-z0-9-]+"]
     },
     {
       "id": "ygt",
@@ -19,7 +19,7 @@
       "knowledgeRoots": [],
       "historyRoots": [],
       "historyPriority": 100,
-      "repositoryPatterns": ["df-ygt", "df-web-ygt", "医共体", "YGT"]
+      "repositoryPatterns": ["df-ygt", "df-web-ygt", "df-web-base"]
     }
   ]
 }

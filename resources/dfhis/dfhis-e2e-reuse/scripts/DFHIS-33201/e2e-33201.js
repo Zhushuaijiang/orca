@@ -12,7 +12,7 @@ const OUT = path.join(__dirname, '..', 'e2e')
 const SHOTS = path.join(OUT, 'shots')
 fs.mkdirSync(SHOTS, { recursive: true })
 
-const KEEPER = '/Users/jianzhu/.claude/skills/dfhis-e2e-reuse/scripts/DFHIS-32077/e2e/e2e-v2.js'
+const KEEPER = require('../_portable_e2e_env.cjs').resolveSkillPath('dfhis-e2e-reuse/scripts/DFHIS-32077/e2e/e2e-v2.js')
 const keeper = fs.readFileSync(KEEPER, 'utf8')
 function fromKeeper (re, label) {
   const m = re.exec(keeper)

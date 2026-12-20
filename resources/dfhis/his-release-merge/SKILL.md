@@ -42,10 +42,10 @@ agg 场景取证可走 HIS Knowledge MCP（hermes `http://192.168.1.10:9020/mcp`
 5. **先建特性提交集合，再执行**：每个待 pick SHA 都必须写明入选依据（单号、分支名、文件 diff、提交主题/body、父子依赖）。依据不足的提交只列为“排除/待确认”，不要执行。
 6. **逐条 cherry-pick**：一次一条，遇冲突立即停下解决，不批量。
 7. **不能承诺一次性完美合并**：清单字段、服务映射、分支存在性、提交依赖或冲突任一项不确定，都必须停在预合并计划阶段请用户确认。
-8. **推送前必须校验 + 用户确认**；默认不推送。
+8. **推送前必须校验 + 用户确认（含单云效需求 16.1 闭环常设授权例外）**：批量 Excel/钉钉清单及非 16.1 发布线（`release_2.15.3_*`、`SP19`/`SP20`、客户专属线等）默认不推送，须经用户确认后执行。**单云效需求 16.1 闭环常设授权例外（2026-12-20，与 `yunxiao-requirement-archiver/references/delivery-workflow.md` 同步）**：常规 CloudHIS 单需求经四步前置门禁全绿（独立代码 Review 0 P0/P1 + 实测与构建通过 + SQL 门禁 `check_data_change.py` 退出码 0 + 脱敏截图与结果评论已回写云效并只读回读无误；若属三省六部前置门禁任务则须先获门下省「准予放行」），且在隔离副本 `cherry-pick -x` 到 `RC_2.16.1_250514` 为 0 冲突、通过 §5.7 完整性核对与目标线校验时，可直接显式 refspec 推送并 `ls-remote` 回读远端 SHA，随后按第 11 条发送钉钉群通知；若遇任何冲突、测试变红、门禁未过或目标仓远端不存在 `RC_2.16.1_250514`，仍必须硬阻断停止并汇报（严禁盲目新建 `RC_2.16.1_250514`）。
 9. **服务归属不猜测**：服务别名、页面归属或仓库映射无法从清单、本地代码和 Git 证据确认时，先调用 HIS MCP `dfhis_agent_chat` 询问候选归属；其结论只能作为线索，仍须用本地仓库和提交 diff 验证。工具不可用时记录限制并请用户确认。
 10. **合并后走可执行验证**：通用 HIS 仓库使用 `his-workflow-harness`，医共体仓库使用 YGT harness；按仓库声明切换 Node/JDK/包管理器，并保留 build/Jenkins/deployment/smoke 证据。
-11. **推送成功后必须发群通知**：按 `dingtalk-group-notify` 向 HIS 团队钉钉群发送合并完成通知（正文顶部固定代码修改者与修改时间；再列目标分支、仓库、需求号及其云效链接、sha 区间、验证结果、冲突说明）；**通知未发出不算任务完成**，推送失败时禁止发“已完成”通知。**例外：被主会话派发的合并 worker**——任务书明确写「通知由主会话处理/不要发钉钉」时按用户指令跳过，并在回报里写明未通知及原因；用户指令优先于本技能的强制通知条款。
+11. **推送成功后必须发群通知（与 `delivery-workflow.md` 统一口径）**：批量发版合并与单云效需求四步全绿后的 16.1（`RC_2.16.1_250514`）正式合并推送成功且 `ls-remote` 回读远端 tip 一致后，均按 `dingtalk-group-notify` 向 HIS 团队钉钉群发送合并完成通知（正文顶部固定代码修改者与修改时间；再列目标分支、仓库、需求号及其云效链接、sha 区间、验证结果、冲突说明）；**通知未发出不算发版合并完成**，Review 未过、仅预发演练或推送失败时严禁抢发通知。**例外：被主会话派发的合并 worker**——任务书明确写「通知由主会话处理/不要发钉钉」时按用户指令跳过，并在回报里写明未通知及原因；用户指令优先于本技能的强制通知条款。
 12. **GitLab 传输统一走通用技能**：网络分类、授权 IP、内存认证和安全 push 使用 `gitlab-network-delivery`；本技能继续负责发布线、提交等价性、隔离合并和目标线 tip 验收，不复制网络命令。
 
 ---
@@ -63,7 +63,7 @@ agg 场景取证可走 HIS Knowledge MCP（hermes `http://192.168.1.10:9020/mcp`
 3. 检查当前用户 `HOME`/`USERPROFILE` 下常见 workspace/source/projects 目录。
 4. 只有目录内存在多个 Git 仓库且能匹配清单服务名，才确认根目录。发现不到或存在多个独立候选时停止，请用户提供本机根目录；不要扩展为全盘扫描。
 
-本机经验：用户于 2026-10-13 确认 Windows 主机路径 `D:/MacRestore/workspace/dongfang/his/code`。2026-10-27 预检在 macOS（darwin）主机按发现顺序确认根目录 `/Users/jianzhu/workspace/code/dongfang/his`（backend/、web/、df-web-report/ 聚合，约 88 个 Git 仓库；env 变量未设置）。均仅在同一主机且无新路径覆盖时作为已确认候选，仍需验证目录及清单仓库；其他主机不套用。
+跨平台默认候选顺序：`$HIS_WORKSPACE_ROOT` / `$HIS_SOURCE_ROOT` / `$DFHIS_SOURCE_ROOT` -> 当前工作区包含 `backend/` 与 `web/` 的祖先目录 -> macOS/Linux 常见目录 `~/workspace/code/dongfang/his` -> Windows 常见目录 `D:/his/code`。每次执行仍须校验目标目录存在且包含清单对应仓库，严禁跨主机硬编码个人用户绝对路径。
 
 macOS 主机注意（2026-10-27 实测）：该机聚合目录缺医保线各仓（`df-mic-yibao`、`df-mic-yibao-xinjiang`、`df-mic-yibaogl`、`df-agg-yibaogl`、`df-bff-yibaogl`）与 `web-wuzi`。清单命中时不要误判”本机无仓库、无法处理”：这组仓在 GitLab `df-his-yb` 组（不在聚合目录 clone 清单内），直接克隆到隔离区即可（2026-10-27 批次实证落位 backend/yibao/、backend/bff/df-bff-yibaogl、web/ykf/df-web-wuzi）；禁止拿相近仓顶替。注意 `df-mic-yibao-xinjiang` 没有 RC_2.16.1/release_2.15.3 目标线（只有 release_2.2407.14 等旧线），命中即列行请用户拍板，勿硬找目标；`df-sapi` 本机 clone 无 119 端 remote（双远端陷阱在此机表现为 119 端缺失）。本机 xlsx 处理：openpyxl 装在用户 site-packages，**普通 `python3` 直接可用**；`python3 -I` 会屏蔽用户 site-packages 导致 `ModuleNotFoundError: No module named 'openpyxl'`（2026-10-27 实测踩坑），openpyxl 脚本不要加 `-I`（在 /tmp 下运行即可）。仅当 openpyxl 确实缺失时才退回标准库 `zipfile` + `xml.etree` 直读 sharedStrings/sheet。例外：运行环境安全规则要求以 `python3 -I` 读桌面下载的清单（untrusted 文件）时，直接写标准库 `zipfile`+`xml.etree` 解析器（2026-11-19 SP20 批次 `read_xlsx.py` 实证可用），不要为保 openpyxl 而去掉 `-I`。
 
@@ -160,7 +160,7 @@ find <his-code-root> -mindepth 1 -maxdepth 5 -type d -name .git -prune -print
 
 1. 精确匹配仓库名。
 2. 规范化前缀匹配：`df-`、`df-mic-`、`df-agg-`、`df-bff-`、`df-web-`。
-3. 既有别名映射表。处理旧 Jenkins 名称或业务别名时，先完整读取 [references/service-aliases.md](references/service-aliases.md)。用户于 2026-10-13 提供的本机原表是 `C:/Users/13406/Desktop/微服务端口对照表.md`；文件存在时优先读取原表。它明确映射 `gy-jichufw → df-mic-jichufw`、`jj-guahao → df-mic-jj-menzhen`、`ykf-jichuyw → df-mic-yaokufang` 等，仍须用本机仓库及清单提交验证。删除线仅作历史别名线索，新名称为空、拼写不一致或缺表时不补猜映射，列具体行号请用户确认。
+3. 既有别名映射表。处理旧 Jenkins 名称或业务别名时，先完整读取技能内置权威快照 [references/service-aliases.md](references/service-aliases.md)；若本机设置了环境变量 `$HIS_SERVICE_ALIAS_FILE` 且文件存在，则优先读取并比对差异。它明确映射 `gy-jichufw → df-mic-jichufw`、`jj-guahao → df-mic-jj-menzhen`、`ykf-jichuyw → df-mic-yaokufang` 等，仍须用本机仓库及清单提交验证。删除线仅作历史别名线索，新名称为空、拼写不一致或缺表时不补猜映射，列具体行号请用户确认。
 
 若一个服务别名匹配 0 个或多个仓库，停止该服务的合并。
 
@@ -459,7 +459,7 @@ grep -rn "<新文件名>" <相关目录> --include=*.vue --include=*.js | grep -
 冲突解决中用到的新变量/函数，确认在作用域内有声明（`grep` 定位 `let/const/import`）。
 
 ### 5.6 生成交付包
-默认只在隔离仓库留下合并分支和验证日志，不推送。每个仓库至少输出：
+批量清单及非 16.1 发布线默认只在隔离仓库留下合并分支和验证日志，待用户确认后再推送；符合「核心原则第 8 条」单云效需求 16.1 闭环常设授权例外且 0 冲突通过 §5.7 核对时，可在记录本交付包证据后直接执行 §6.2 显式推送与远端回读。每个仓库至少输出：
 
 ```bash
 git log --oneline --decorate <合并前base>..HEAD
@@ -538,7 +538,7 @@ git rev-list --count @{u}..HEAD   # 待push数
 git rev-list --count HEAD..@{u}   # 落后数（必须0，否则先pull/rebase）
 ```
 
-### 6.2 **经用户确认后**推送
+### 6.2 **经用户确认（或命中单需求 16.1 闭环常设授权）后**推送
 
 **场景**。合并基于正式发布线，实际执行分支是隔离的 `merge/<batch>/<line>` 集成分支。2026-11-19 SP20 批次的推送和三条补提交先落在 `merge/20261119/sp20`，以当批推送日志及审计报告为据；随后按下面的落地口径快进到目标发布线才闭环。
 
@@ -740,6 +740,8 @@ SP20 实证结果（2026-11-04）：`release_2.15.3_SP20_261013` `3fce49db8` + `
     - **场景**：源线 `RC_2.16.1_250514` 顺序为 `da8079bb`（新建 `docs/sql/release-DFHIS-32963/01-his-df_yiliaogl-tables.sql`）→ `6956a0a2`（#18–#21，向该表 `vte_huanzhepgmb` 追加模块级文书列 `binglijlid`/`xinzengbljlid`）→ `f9669fd`/`0d278e1`/`0dc2d24`。向 `release_2.15.3_250515` 移植时，先 pick 了较新的 `6956a0a2`（`87b8f2a1`/`16603fd8`，当时 15.3 尚无 `01-his-df_yiliaogl-tables.sql`，冲突裁决跳过了该文件 hunk），后续再补 pick 更早的 `da8079bb`→`0dc2d24`（`3dc8075a`–`fd9adf20`）。
     - **错误做法**：以为“相关提交最终都 pick 过”即双线文件等价，不核对目标路径终态；结果 15.3 线新落地的 `01-his-df_yiliaogl-tables.sql` 静默缺失 #21 模块级文书列，被迫追加校齐提交 `a2ae79aa`（`chore(DFHIS-32963): 补齐 01-his-df_yiliaogl-tables.sql 模块级文书列与 16.1 保持一致(#21)`）。另：跨线 pick 前在源线未跑格式检查时，连纯文档/清单改动也会把格式失败一起带进双线、被迫双线补 `style(...)`（`74115f9b`/`91edf1a1`，细节见 `dfhis-frontend-unit-test-guide`「例外仓：df-web-vte」）。
     - **正确做法**：跨线补合较早的「建文件/建目录」提交时，若其后已有提交被提前 pick 过，落地后必对受影响路径跑一次**终态树比对**（`git diff <target> <source> -- <dir-or-files>`），逐 hunk 确认差异均属预期版本线分叉而非早先跳过的冲突 hunk；源线提交与跨线 pick 前同步跑完该仓格式化/CI 校验（如 `df-web-vte` 的 `npm run format:check`）。
+
+34. **同一修复落多条发布线：按线只落净差异，再用 `HEAD~1 vs HEAD` 差分加真库全量字典回放做交叉验证**（2026-12-09 `df-web-menzhenysz` DFHIS-33479 实证，证据等级：编码会话自测日志，未经独立评审、页面级未验证）：客户现场线缺早期修复时，以其为基线开的 feature 提交往「早已含修复主体」的线合并，5 个文件里可能有 3 个净差异为 0——整包 cherry-pick 是错误做法；正确做法是逐线看逐文件净差异、只落净改动（本例 16.1／15.3 各 2 个文件，SP20 才落全量 5 个），逐线跑该线自带单测与生产构建，最后从远端重新浅克隆三线并带上 `HEAD~1` 做修前／修后差分，再用真库全量字典 × 三线 × 天数窗口回放证明行为零差异，核心纯函数与单测三线逐字节一致作 parity 断言。全文见 `references/verification-special-modes-and-pitfalls.md` 第 34 条与 `dfhis-domain-menzhen` 的 `dfhis-outpatient-quantity-consistency` §4。
 
 ## 多会话分工（大批次，2026-10-27 实证）
 

@@ -79,7 +79,7 @@ Impact: implementation must preserve the old entry and may add the new menu entr
 
 ## Risk-Based Agent Escalation
 
-Default to one agent plus the contract gate. Escalate only when a trigger is present:
+Default to one agent plus the contract gate. For DFHIS Yunxiao code deliveries, always follow `yunxiao-requirement-archiver`'s mandatory independent Code Review and 4-step closeout loop (while still avoiding an automatic 4-reviewer fan-out for multi-repository scope alone). Escalate to multi-role review only when a trigger is present:
 
 - Requirement is unclear after evidence scan.
 - Multiple repositories, apps, platforms, or execution hosts are affected.
@@ -117,5 +117,5 @@ Before finalizing or submitting code, report:
 - Contract status and any unresolved questions.
 - Decisions that changed implementation.
 - Changed files or intended files.
-- Fresh verification evidence, or the exact blocker that prevented it. For HIS/DFHIS work items with any database/SQL/parameter/dictionary/view/index change, mandatory verification includes passing `dfhis-data-change-sql` (`references/sql-release-developer-rules.md` Rules 1.1~6.4 via `check_data_change.py` exit 0).
+- Fresh verification evidence, or the exact blocker that prevented it. For HIS/DFHIS work items with any database/SQL/parameter/dictionary/view/index change, mandatory verification includes checking the latest online SQL rules (`http://192.168.1.10:18100/s/iYe53rCGTZgzFFY/download`) and passing `dfhis-data-change-sql` (`references/sql-release-developer-rules.md` Rules 1.1~6.4 via `check_data_change.py` exit 0); code deliveries complete the 4-step closeout loop in `yunxiao-requirement-archiver/references/delivery-workflow.md`.
 - Remaining risks with owner and next action.

@@ -6,23 +6,23 @@ description: HIS 多仓聚合工作区定时批量 git pull 更新（batch-pull-
 # HIS 聚合工作区批量 pull（定时更新任务）
 
 ## 场景
-定时/自动化任务：执行 batch-pull-repos.sh 更新 `/Users/jianzhu/workspace/code/dongfang/his` 多仓聚合工作区，报告最终 Summary 行和失败仓库名；脚本非零退出时只定位失败原因即停，不自动修复。
+定时/自动化任务：执行 `batch-pull-repos.sh` 更新 `${HIS_WORKSPACE_ROOT:-$HOME/workspace/code/dongfang/his}` 多仓聚合工作区，报告最终 Summary 行和失败仓库名；脚本非零退出时只定位失败原因即停，不自动修复。
 
 ## 关键事实（脚本位置与行为，2026-10-17 实测）
-- **脚本不在工作区根目录**，实际在 `his代码拉取/` 子目录：`/Users/jianzhu/workspace/code/dongfang/his/his代码拉取/batch-pull-repos.sh`（同目录还有 clone-all-repos.sh、pull-his.sh）。任务提示写 "./batch-pull-repos.sh ... from .../his"，照抄会直接找不到文件。
+- **脚本不在工作区根目录**，实际在 `his代码拉取/` 子目录：`${HIS_WORKSPACE_ROOT:-$HOME/workspace/code/dongfang/his}/his代码拉取/batch-pull-repos.sh`（同目录还有 clone-all-repos.sh、pull-his.sh）。任务提示写 "./batch-pull-repos.sh ... from .../his"，照抄会直接找不到文件。
 - 脚本用 `find <root> -type d -name .git` 递归发现全部仓库，逐仓执行 `git pull --ff-only --autostash origin <当前分支>`。**仓库数不固定**（2026-10-17 约 85 → 2026-10-24 为 87）：`find` 会连带扫进嵌套检出目录，除 `.worktrees/*` 外还有 `qc-ai/artifacts/<run>/repos/*`——QC 流水线每次产出新检出 total 就变大，别把 total 当常量比对。
 - 输出格式：每仓一个 `==> <相对路径>` 头 + git 原始输出；结尾一行 `Summary: ok=N failed=N skipped=N total=N`；failed>0 时退出码 1。**不写任何日志文件**。
 
 ## 正确做法
 1. 全量输出必超工具截断限制，必须重定向到文件再解析（重复执行安全，已更新的仓库是 no-op）：
    ```bash
-   /Users/jianzhu/workspace/code/dongfang/his/his代码拉取/batch-pull-repos.sh \
-     /Users/jianzhu/workspace/code/dongfang/his > /tmp/batch-pull.log 2>&1; echo exit=$?
+   "${HIS_WORKSPACE_ROOT:-$HOME/workspace/code/dongfang/his}/his代码拉取/batch-pull-repos.sh" \
+     "${HIS_WORKSPACE_ROOT:-$HOME/workspace/code/dongfang/his}" > "${TMPDIR:-/tmp}/batch-pull.log" 2>&1; echo exit=$?
    ```
 2. 失败仓识别：Summary 行不含仓库名，失败仓只出现在 `==> <repo>` 块内的报错下方：
    ```bash
-   grep '^Summary:' /tmp/batch-pull.log
-   awk '/^==> /{repo=$2} /fatal:|error:|fail:|CONFLICT/{print repo" -> "$0}' /tmp/batch-pull.log
+   grep '^Summary:' "${TMPDIR:-/tmp}/batch-pull.log"
+   awk '/^==> /{repo=$2} /fatal:|error:|fail:|CONFLICT/{print repo" -> "$0}' "${TMPDIR:-/tmp}/batch-pull.log"
    ```
 3. 报告 = Summary 行 + 失败仓名 + 一行原因，然后停止（任务约定不自动修复）。
 

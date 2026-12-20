@@ -1,7 +1,7 @@
 // DFHIS-32814 R2 参数种子/清理（152 测试库，可逆）
 // 用法: node r2-params.js set <开单人值> <开单科室值> | node r2-params.js clear | node r2-params.js status
-const { Client } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32769/e2e/node_modules/pg')
-const { createClient } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32814/e2e/node_modules/redis')
+const { Client } = require(require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32769/e2e/node_modules/pg'))
+const { createClient } = require(require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32814/e2e/node_modules/redis'))
 
 const YINGYONGID = '370101'
 const PARAMS = ['医技划价_补录费用默认开单人', '医技划价_补录费用默认开单科室']

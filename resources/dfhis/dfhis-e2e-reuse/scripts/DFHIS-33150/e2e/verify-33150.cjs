@@ -7,7 +7,7 @@
 // 仅执行未提交复制行的面板确认，不执行页面整体保存或提交医嘱。
 const fs = require('fs')
 const path = require('path')
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '/Users/jianzhu/workspace/yunxiao/DFHIS-32769/e2e/node_modules/playwright-core')
+const { chromium } = (process.env.PLAYWRIGHT_MODULE ? require(process.env.PLAYWRIGHT_MODULE) : require('../../_portable_e2e_env.cjs').loadPlaywright())
 
 const PORTAL = process.env.DFHIS_BASE_URL || 'http://192.168.1.152:8015' // 151 lc-bingliku 停服, 验证走 152 同构环境
 const WARDS = (process.env.E2E_WARDS || '呼吸与危重症医学科一病区,呼吸与危重症医学科二病区,测试住院科室').split(',')

@@ -16,13 +16,13 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const { chromium } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32769/e2e/node_modules/playwright-core')
+const { chromium } = require('../_portable_e2e_env.cjs').loadPlaywright()
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const PORTAL = 'http://192.168.1.151:8015'
 const LOCAL_APP = '//localhost:8032'
 const OUT_DIR = path.resolve(__dirname, 'out')
-const REF_SCRIPT = '/Users/jianzhu/workspace/yunxiao/DFHIS-32331/e2e/sso-print-repro.js'
+const REF_SCRIPT = require('../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32331/e2e/sso-print-repro.js')
 
 function buildSsoUrl () {
   const src = fs.readFileSync(REF_SCRIPT, 'utf8')

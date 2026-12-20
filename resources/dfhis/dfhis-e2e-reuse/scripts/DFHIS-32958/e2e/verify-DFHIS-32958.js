@@ -4,7 +4,7 @@
 // 只读：登录 -> 医技管理 -> 医技划价 -> 住院划价 -> 未选病人置灰 -> 选病人 -> 点击套餐 -> 捕获 loadChildApp 参数
 const path = require('path')
 const fs = require('fs')
-const { chromium } = require('/Users/jianzhu/workspace/yunxiao/DFHIS-32814/e2e/node_modules/playwright-core')
+const { chromium } = require('../../_portable_e2e_env.cjs').loadPlaywright()
 
 const BASE = process.env.UI_BASE_URL || 'http://localhost:9000'
 const SUBAPP_PORT_ORIGIN = 'http://localhost:8020'
@@ -12,7 +12,7 @@ const LOCAL_PORT_ORIGIN = 'http://localhost:8022'
 const evidenceDir = path.resolve(__dirname, '../screenshots')
 fs.mkdirSync(evidenceDir, { recursive: true })
 
-const cred = fs.readFileSync('/Users/jianzhu/workspace/yunxiao/DFHIS-32814/e2e/.cred.env', 'utf8')
+const cred = fs.readFileSync(require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32814/e2e/.cred.env'), 'utf8')
   .trim().split('\n').reduce((acc, line) => {
     const idx = line.indexOf('=')
     acc[line.slice(0, idx)] = line.slice(idx + 1)

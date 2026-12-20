@@ -4,7 +4,7 @@
 const http = require('http')
 const fs = require('fs')
 const path = require('path')
-const DIST = process.env.SHELL_DIST || '/Users/jianzhu/workspace/yunxiao/DFHIS-33065/code/df-web-main/dist'
+const DIST = process.env.SHELL_DIST || require('../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-33065/code/df-web-main/dist')
 const PORT = Number(process.env.SHELL_PORT || 9100)
 const MIME = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.map': 'application/json', '.gz': 'application/gzip', '.xls': 'application/vnd.ms-excel' }
 function proxyApps (req, res) {

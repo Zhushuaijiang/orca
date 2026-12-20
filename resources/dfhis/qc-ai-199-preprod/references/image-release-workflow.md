@@ -96,6 +96,6 @@ python /ABS_SKILL/scripts/switch_containers.py /PRIVATE_RELEASE/switch-plan.json
 
 ## 8. 最终回报与本流程的验证边界
 
-报告每站独立的source commit、release version、实际服务image IDs、health/ready、业务调用结果、配置保留、是否应用迁移、镜像包路径/SHA、Compose入口与rollback位置。不把预览写成配置应用、模型阶段时间写成整次生成耗时、打包写成线上已切换、某站完成写成两站完成。
+报告每站独立的source commit、release version、实际服务image IDs、health/ready、业务调用结果、配置保留、是否应用迁移、镜像包路径/SHA、Compose入口与rollback位置。不把预览写成配置应用、模型阶段时间写成整次生成耗时、打包写成线上已切换、某站完成写成两站完成。线上站点切换与第6节业务验收全部通过后，立即按 `dingtalk-group-notify` 技能自动发送钉钉群发布通知（写明生效站点、版本号/镜像 tag 与核心更新内容，无需等待用户提醒；dry-run 或仅离线打包未上线时不发）。
 
 本流程已在真实环境分别完成：3199源8b646c9e、178源b7e16d6b，发布记录在qc-ai仓库`artifacts/smart-defaults-20261029/REPORT.md`与`artifacts/df5178-smart-defaults-20261030/REPORT.md`。这些是案例证据，不是下次应复用的SHA、镜像或包路径。新增参数化helper由本包tests验证源码暂存、代码比对、越站拦截、部分创建失败/健康失败/写日志失败回滚。2026-10-30 已在3199执行一次真实 Web-only 切换（源码78b34b30、releaseId sidebar-78b34b30-20261030），验证preflight绑定、批次0/0、保护集合8服务、旧容器保留、Nginx认证正负控和Compose持久化；证据 qc-ai/artifacts/sidebar-3199-78b34b30。该实战只覆盖Web，不代表API/worker/ETL/platform及DF-5178路径均已实战验证；其他路径首次使用仍走全部门禁。

@@ -1,0 +1,4 @@
+interface:
+  display_name: "QC Deploy"
+  short_description: "安全发布病历质控后端服务到 192.168.1.54"
+  default_prompt: "Use $qc-deploy to deploy and verify the QC server safely."

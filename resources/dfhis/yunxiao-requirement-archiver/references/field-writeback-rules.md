@@ -1,6 +1,13 @@
-# 云效结构化字段填写规则（数据变更 / 服务端变更 / 客户端变更）
+# 云效结构化字段填写规则（数据变更 / 服务端变更 / 客户端变更 / 是否AI修改）
 
-来源：团队规范文档《云效ai提交问题.doc》（2026-09-10），为字段回写的权威口径。交付 closeout 写 `数据变更`、`服务端变更`、`客户端变更` 三个字段时必须遵守；`update_yunxiao_completion_fields.py` 只是写入工具，内容合规由本文件约束。
+来源：团队规范文档《云效ai提交问题.doc》（2026-09-10）及 2026-12-10 老板要求，为字段回写的权威口径。交付 closeout 写 `数据变更`、`服务端变更`、`客户端变更` 与 `是否AI修改` 字段时必须遵守；`update_yunxiao_completion_fields.py` 只是写入工具，内容合规由本文件约束。
+
+## 是否AI修改字段（2026-12-10 生效）
+
+- `云HIS项目` 产品类需求（`Req`）与缺陷（`Bug`）共用自定义单选字段 `是否AI修改`（字段 ID：`0b110a320cc3f1561adb6d2fb8`，选项 `是` / `否`）。
+- AI 完成需求/缺陷交付调用 `update_yunxiao_completion_fields.py` 时，**默认自动将该字段写入「是」**并做回读核验（如工作项类型未配置该字段则自动跳过不报错）。
+- 非 AI 改动或特殊场景需跳过/改写时，显式传 `--ai-modified 否` 或 `--ai-modified ""`。
+- 若绕过脚本直接调用 MCP `update_work_item` 回写 AI 交付结果，也须同步把 `0b110a320cc3f1561adb6d2fb8` 置为 `"是"` 并回读确认。
 
 字段内 SQL 的写法与平台红线（普通 PostgreSQL DDL/DML、强制通过 `sql-release-developer-rules.md` 规则 1.1~6.4、所有对象显式带 `schema.object`、严禁 `WITH` CTE / 部分索引 `WHERE` / 重复索引 / 单句多列 `ALTER` / `do $$` / `begin/commit` / 存储过程）见 `dfhis-data-change-sql`；任何写入「数据变更」字段或随单交付的 `.sql` 脚本均须通过 `check_data_change.py`（退出码 0）。本文件管「写进哪个字段、要不要附件」。
 

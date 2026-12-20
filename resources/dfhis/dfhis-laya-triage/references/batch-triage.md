@@ -28,7 +28,7 @@ curl -sS http://127.0.0.1:8760/health        # 期望 {"status":"ok",...}
 
 ```bash
 ~/Desktop/启动Laya服务.command                # 桌面双击也行
-cd ~/WorkBuddy/2026-09-23-06-26-50/laya-deploy && ./service.sh restart
+cd ${LAYA_DEPLOY_DIR:-~/workspace/laya-deploy} && ./service.sh restart
 ```
 
 ---

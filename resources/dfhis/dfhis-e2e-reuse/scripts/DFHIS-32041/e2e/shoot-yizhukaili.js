@@ -1,12 +1,12 @@
 // DFHIS-32041: 病区医生站-医嘱开立 修复后本地渲染截图自测
 // 渲染栈：df-web-main(:9000) + df-web-bui(:8034) + df-web-zhuyuanysz(hotfix-DFHIS-32041 worktree, :8028)，API 代理 152 网关
-// 用法: NODE_PATH=/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32042/e2e/node_modules node shoot-yizhukaili.js
+// 用法: NODE_PATH=${YUNXIAO_WORKSPACE:-$HOME/workspace/yunxiao}/DFHIS-32042/e2e/node_modules node shoot-yizhukaili.js
 const { chromium } = require('playwright-core');
 const fs = require('fs');
 const path = require('path');
 
-const OUT = '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32041/evidence/screenshots';
-const CRED = JSON.parse(fs.readFileSync('/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32042/e2e/credentials.local.json', 'utf8'));
+const OUT = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32041/evidence/screenshots');
+const CRED = JSON.parse(fs.readFileSync(require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32042/e2e/credentials.local.json'), 'utf8'));
 const consoleErrors = [];
 
 function now() { return new Date().toISOString().slice(11, 19); }

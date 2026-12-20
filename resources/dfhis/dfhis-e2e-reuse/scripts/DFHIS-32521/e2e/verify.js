@@ -1,7 +1,7 @@
 const { chromium } = require('playwright-core');
 const fs = require('fs');
 
-const SHOT_DIR = '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-32521/evidence/screenshots';
+const SHOT_DIR = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-32521/evidence/screenshots');
 const pwdLine = fs.readFileSync('/tmp/dfhis32521_pwd.txt', 'utf8').trim().split('\n')[0];
 const PASSWORD = pwdLine.split('|')[2];
 

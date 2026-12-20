@@ -1,7 +1,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const { Client } = require('pg');
-const OUT = '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-31889/evidence/screenshots';
+const OUT = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-31889/evidence/screenshots');
 // 口令不入包：跑前 export E2E_PG_PASSWORD（来源见 dfhis-company-environment）
 const PG = { host: '192.168.1.154', port: 5432, database: 'df_his', user: 'df_zhushuju', password: process.env.E2E_PG_PASSWORD || '' };
 const BINGRENZYID = '154031';
@@ -17,7 +17,7 @@ async function newPage(browser) {
   return page;
 }
 async function loginAndOpenYz(page) {
-  const cred = fs.readFileSync('/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-31889/e2e/.cred152', 'utf8').trim();
+  const cred = fs.readFileSync(require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-31889/e2e/.cred152'), 'utf8').trim();
   await page.goto('http://main.dfhis.com:8015/login', { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForTimeout(9000);
   await page.fill('input[placeholder="请输入账户/账号"]', 'DBA');

@@ -1,6 +1,6 @@
 const { chromium } = require('playwright-core')
 
-const screenshotPath = '/Users/jijiguowangdemac/workspace/yunxiao/DFHIS-31984/evidence/screenshots/DFHIS-31984-type13-dialog.png'
+const screenshotPath = require('../../_portable_e2e_env.cjs').resolveYunxiaoPath('DFHIS-31984/evidence/screenshots/DFHIS-31984-type13-dialog.png')
 
 async function run () {
   if (!process.env.E2E_PASSWORD) throw new Error('缺少 E2E_PASSWORD')

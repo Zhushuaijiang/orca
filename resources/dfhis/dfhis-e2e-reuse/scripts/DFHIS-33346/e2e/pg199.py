@@ -7,12 +7,30 @@ runs with default_transaction_read_only=on. Usage:
     python3 pg199.py "<select ...>" [max_rows] [user] [dbname]
 """
 import json
+import os
 import re
 import sys
+from pathlib import Path
 
 import psycopg2
 
-DOC = "/Users/jianzhu/.agents/skills/dfhis-company-environment/references/company-environment/本地预发环境信息.md"
+
+def _resolve_doc() -> Path:
+    env_doc = os.environ.get("DFHIS_199_ENV_DOC")
+    if env_doc:
+        return Path(env_doc).expanduser()
+    skills_root = Path(os.environ.get("DFHIS_SKILLS_ROOT") or Path(__file__).resolve().parents[3])
+    candidates = [
+        skills_root / "dfhis-company-environment/references/company-environment/本地预发环境信息.md",
+        Path.home() / ".agents/skills/dfhis-company-environment/references/company-environment/本地预发环境信息.md",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[-1]
+
+
+DOC = _resolve_doc()
 
 
 def load_pg():
