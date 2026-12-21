@@ -1,8 +1,8 @@
 # PostgreSQL 数据库变更 SQL 编写与平台拦截规范（研发参照版）
 
 > **适用范围**：本规范适用于提交至 CloudHIS 智能运维管理平台执行的所有 PostgreSQL 数据库变更脚本，以及所有 HIS/DFHIS 需求与缺陷的数据变更 SQL（云效「数据变更」字段、发布包 SQL、仓库 `sql/` 脚本）。  
-> **权威来源**：内网共享规范文档 `sql-release-developer-rules.md`（必读在线地址：`http://192.168.1.10:18100/s/iYe53rCGTZgzFFY?dir=/&editing=false&openfile=true`；程序直下原件：`http://192.168.1.10:18100/s/iYe53rCGTZgzFFY/download`），门禁执行脚本 `../scripts/check_data_change.py`。  
-> **执行原则**：命中下述**不规范 / 禁止类**规则的 SQL，将在导入解析阶段或执行阶段被平台拦截阻断，并在本地与云效门禁阶段直接 `exit 1` 阻断交付。请研发人员与 Agent 在编写、提测及发版前强制执行门检并逐条对照自检。
+> **权威来源**：内网共享规范文档 `sql-release-developer-rules.md`（必读在线地址：`http://192.168.1.10:18100/s/iYe53rCGTZgzFFY?dir=/&editing=false&openfile=true`；程序直下原件：`http://192.168.1.10:18100/s/iYe53rCGTZgzFFY/download`；分享短链不可达时以 Nextcloud 正本 `/东昉数智/05_研发与数据资产/01_产品研发文档/SQL规则/sql-release-developer-rules.md` 与本镜像核对），门禁执行脚本 `../scripts/check_data_change.py`。第 1～6 章对齐平台原文（规则 1.1～6.4），第 7 章（规则 7.1）为 DFHIS 研发侧主数据 ID 容量硬门禁扩展。  
+> **执行原则**：命中下述**不规范 / 禁止类**规则的 SQL，将在导入解析阶段或执行阶段被平台拦截阻断，并在本地与云效门禁阶段直接 `exit 1` 阻断交付。**边界声明**：`check_data_change.py` 静态门禁通过仅代表词法、语法与静态规则合规，**不能等同于运行期 PostgreSQL 执行验证**（表结构/约束/列宽/幂等双跑/占位符未替换行为仍须在真实 PostgreSQL 核验）。请研发人员与 Agent 在编写、提测及发版前强制执行门检并逐条对照自检。
 
 ---
 
@@ -14,6 +14,7 @@
 4. [平台一级红线禁令（硬拦截，严禁提交）](#四平台一级红线禁令硬拦截严禁提交)（规则 4.1 ~ 4.6）
 5. [二级高危变更管控规范（默认拦截，须审批或优化）](#五二级高危变更管控规范默认拦截须审批或优化)（规则 5.1 ~ 5.4）
 6. [对象幂等一致性与视图依赖变更规范](#六对象幂等一致性与视图依赖变更规范)（规则 6.1 ~ 6.4）
+7. [主数据 ID 编码与容量硬门禁（DFHIS 研发强约束）](#七主数据-id-编码与容量硬门禁dfhis-研发强约束)（规则 7.1）
 
 ---
 
@@ -534,4 +535,68 @@
   DROP VIEW IF EXISTS df_jj_zhuyuan.v_zy_bingren_brief;
   CREATE VIEW df_jj_zhuyuan.v_zy_bingren_brief AS
   SELECT id, xingming FROM df_jj_zhuyuan.zy_bingrenxx;
+  ```
+
+---
+
+## 七、主数据 ID 编码与容量硬门禁（DFHIS 研发强约束）
+
+> 本章为 DFHIS 研发门禁扩展规范（源自 DFHIS-33695 实证复盘，独立于运维平台原文 1.1～6.4），由 `scripts/check_data_change.py` 强制执行。
+
+### 规则 7.1：主数据菜单 / 组件 / 功能及强关联消费表 ID 必须为 `≤20` 位纯数字
+- **背景与实证**：主数据中 `df_zhushuju.gy_caidan.caidanid` / `shangjicdid`、`gy_baobiaocd.caidanid`、`gy_yonghucygn.caidanid` 虽定义为 `varchar(50)`，但下游 5 张强关联表——`df_zhushuju.gy_zujian.caidanid`、`gy_zujianqx.caidanid`、`gy_caidangjl.caidanid`、`gy_shujuqx.gongnengid`（实库 305/305 为 18～19 位纯数字，293/305 关联 `gy_caidan.caidanid`、0 行关联 `gy_gongneng`）及 `df_cdss.gy_yonghuxwrz.caidanid`——列宽均为 **`varchar(20)`**。脚本若使用 32 位 `md5(...)`、UUID 或超长/含字母字符串写入菜单 ID，主表看似写入成功，运行期给角色配置组件/数据权限时直接触发 `ERROR: value too long for type character varying(20)`。
+- **强制拦截表与列（5 张核心表 + 3 张经实库实证的 `df_zhushuju` 同域消费表）**：
+  - `df_zhushuju.gy_caidan`：`caidanid`、`shangjicdid`、`gongnengid`
+  - `df_zhushuju.gy_zujian`：`zujianid`、`caidanid`
+  - `df_zhushuju.gy_zujianqx`：`zujianid`、`caidanid`
+  - `df_zhushuju.gy_caidangjl`：`caidanid`、`gongnengid`（均为 `varchar(20)` NOT NULL，实库 53/53 纯数字）
+  - `df_zhushuju.gy_gongneng`：`gongnengid`、`shangjignid`（均为 `varchar(20)`，实库 `shangjignid` 为 1,996 纯数字≤20 + 314 顶层 `'-'`）
+  - `df_zhushuju.gy_shujuqx`：`gongnengid`（`varchar(20)`，源码与实库证实实存 `caidanid`）
+  - `df_zhushuju.gy_baobiaocd`：`caidanid`（`varchar(50)`，实库 63/63 为 18 位纯数字，存在 SQL 迁移/种子写入路径）
+  - `df_zhushuju.gy_yonghucygn`：`caidanid`（`varchar(50)`，消费 `gy_caidan.caidanid`，存在 SQL 迁移写入路径）
+- **明确不拦截范围（严禁无依据扩大）**：`df_zhushuju.gy_quanxian`（实库 `quanxianid` 含 `Open[...]` 等 371/375 非数字，`gongnengid` 含 346 条 `'*'` 通配与 `19011585-02`）、`df_zhushuju.gy_jueseqx`（`quanxianid` 含 240 条中文权限名，`jueseqxid` 为 `varchar(50)` 主键），以及运行期日志表（`df_cdss.gy_yonghuxwrz`、`df_bingrenzsy.gy_bingrenxxrz` 等无 SQL 种子写入路径）。
+- **要求（覆盖 `INSERT ... VALUES`、`INSERT ... SELECT` / `UNION ALL`、`INSERT ... ON CONFLICT DO UPDATE SET`、`UPDATE ... SET`）**：
+  1. 写入目标列的 ID 必须为 **`≤20` 位纯数字**（**推荐 18～20 位纯数字**，兼容既有 `≤20` 位纯数字如 `'0'`、`'1001'`、4～8 位功能 ID 与 18～20 位雪花/确定性拼接 ID）；
+  2. **硬拦截**：`md5(...)`（含 `substr(md5(...), ...)`、`lpad(md5(...), ...)` 等哈希包裹）、UUID 字面量及 `gen_random_uuid()` / `uuid_generate_v*()` / `sha256(...)` / `digest(...)` / `to_hex(...)` 等函数、超过 20 位纯数字（含总长 `>20` 位的拼接如 `'820' || lpad(yingyongid, 19, '0')`）、任意包含字母/下划线/连字符/空格等非数字字符的字面量（如 `'emg_menu_qc_ops_folder'`）、缺第 3 个纯数字填充字符的 `lpad(x, n)`（PG 默认补空格）；
+  3. **合规放行**：`NULL`、`df_zhushuju.gy_caidan.shangjicdid` 与 `df_zhushuju.gy_gongneng.shangjignid` 的顶层哨兵 `'-'`、合法表列引用（如迁移映射表 `m.new_id`）、带严格 PG LIKE/ILIKE 语义 fail-closed 守卫的占位符（如 `CASE WHEN '__X__' NOT LIKE '!_!_%' ESCAPE '!' THEN '__X__' END` 或 `WHERE` 顶层 `AND` 守卫，且 pattern 必须命中占位符本身且不误命中常规纯数字 ID，严禁未转义 `NOT LIKE '__%'` 或无效 `NOT LIKE 'abc%'`；`CASE` 内非法常量分支仍强制校验）、以及确定性总长（含分支上限 `max_len`）`≤20` 位的纯数字拼接（如 `'820' || lpad(y.yingyongid, 6, '0') || lpad(g.gongnengid, 10, '0')` = 19 位）。
+- **❌ 不规范示例（写入 32 位 MD5、UUID、超 20 位数字、含字母下划线 ID 或超长拼接，被静态门禁硬拦截）**：
+  ```sql
+  -- 错误1：使用 md5(...) 生成 32 位菜单 ID，或使用字母/下划线 ID、UUID、超 20 位数字
+  INSERT INTO df_zhushuju.gy_caidan (yingyongid, caidanid, shangjicdid, gongnengid)
+  VALUES
+      ('820102', md5('vte-menu:820102:8202'), '-', '8202'),
+      ('270103', 'emg_menu_qc_ops_folder', '-', '27010001'),
+      ('820102', gen_random_uuid(), '-', '82020001'),
+      ('820102', '123456789012345678901', '-', '82020002');
+
+  -- 错误2：拼接总长超过 20 位（3 + 19 = 22 位）或对 md5 套 lpad
+  UPDATE df_zhushuju.gy_caidan
+  SET caidanid = '820' || lpad(yingyongid, 19, '0')
+  WHERE yingyongid = '820102' AND gongnengid = '8202';
+  ```
+- **✅ 规范示例（18～20 位纯数字、确定性 19 位 `lpad` 拼接、合法 `≤20` 位数字、`NULL`、顶层 `'-'` 及 fail-closed 占位符）**：
+  ```sql
+  INSERT INTO df_zhushuju.gy_gongneng (xitongid, gongnengid, gongnengmc, shangjignid, zuofeibz, xiugairen, xiugaisj, chuangjianren, chuangjiansj)
+  SELECT '82', '82020001', '患者工作台', '8202', 0, 'DBA', CURRENT_TIMESTAMP, 'DBA', CURRENT_TIMESTAMP
+  WHERE NOT EXISTS (SELECT 1 FROM df_zhushuju.gy_gongneng WHERE gongnengid = '82020001');
+
+  INSERT INTO df_zhushuju.gy_caidan (yingyongid, caidanid, shangjicdid, gongnengid, zuofeibz, xiugairen, xiugaisj, chuangjianren, chuangjiansj)
+  SELECT
+      y.yingyongid,
+      '820' || lpad(y.yingyongid, 6, '0') || lpad(g.gongnengid, 10, '0'),
+      CASE WHEN g.shangjignid = '-' THEN '-' ELSE '8208201020000008202' END,
+      g.gongnengid,
+      0, 'DBA', CURRENT_TIMESTAMP, 'DBA', CURRENT_TIMESTAMP
+  FROM df_zhushuju.gy_yingyong y
+  JOIN df_zhushuju.gy_gongneng g ON g.xitongid = y.xitongid
+  WHERE y.yingyongid = '820102'
+    AND g.gongnengid = '82020001'
+    AND NOT EXISTS (
+        SELECT 1 FROM df_zhushuju.gy_caidan c
+        WHERE c.caidanid = '820' || lpad(y.yingyongid, 6, '0') || lpad(g.gongnengid, 10, '0')
+    );
+
+  INSERT INTO df_zhushuju.gy_zujianqx (zujianqxid, zujianid, jueseid, caidanid)
+  SELECT '8200000000000000001', '8200000000000000010', 'vte-preview', '8208201020082020001'
+  WHERE NOT EXISTS (SELECT 1 FROM df_zhushuju.gy_zujianqx WHERE zujianqxid = '8200000000000000001');
   ```

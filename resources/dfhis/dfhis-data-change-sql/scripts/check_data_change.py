@@ -2,7 +2,7 @@
 """DFHIS / CloudHIS「数据变更」SQL 强制交付与发布门禁。
 
 强制对齐《PostgreSQL 数据库变更 SQL 编写与平台拦截规范（研发参照版）》
-（references/sql-release-developer-rules.md，规则 1.1 ~ 6.4）及云效「数据变更」字段规范。
+（references/sql-release-developer-rules.md，平台规则 1.1 ~ 6.4 + DFHIS 主数据 ID 硬门禁规则 7.1）及云效「数据变更」字段规范。
 
 检查覆盖（任一硬规则不通过即 exit 1）：
   一、文件命名、编码与交付规范
@@ -36,8 +36,11 @@
     - 6.2 ALTER TABLE 新增约束必须单句且显式命名（ADD CONSTRAINT <name> ...），严禁匿名约束
     - 6.3 严禁手写 DROP [MATERIALIZED] VIEW ... CASCADE（6.3.1）；同批次严禁对同一 schema.table.column 重复修改多次类型（6.3.3）
     - 6.4 视图不兼容升级必须使用 DROP VIEW IF EXISTS schema.view 并与同一视图的 CREATE VIEW 紧邻成对编写，中间禁止插入其他语句
-  七、云效「数据变更」字段规范
+  七、主数据 ID 编码与容量硬门禁（DFHIS 研发强约束，规则 7.1）
+    - 7.1 对核心 5 表（gy_caidan/gy_zujian/gy_zujianqx/gy_caidangjl/gy_gongneng）及经实库实证的 3 张同域消费表（gy_shujuqx.gongnengid、gy_baobiaocd.caidanid、gy_yonghucygn.caidanid）的目标 ID 列，强制 INSERT/UPDATE 写入值必须为 <=20 位纯数字（推荐 18~20 位）；硬拦截 md5/UUID/超 20 位数字/含非数字字符/超长 lpad 拼接，合规放行 NULL、gy_caidan.shangjicdid 顶层 '-'、表列引用、带 fail-closed 守卫占位符及 <=20 位纯数字拼接
+  八、云效「数据变更」字段规范
     - 字段上限 <= 16,000 字符；禁止只写“见附件/xxx.sql”指针（超长例外须写明超过字段上限+摘要+附件名）
+    - 边界声明：本工具静态门禁通过不能等同于运行期 PostgreSQL 执行验证
 """
 from __future__ import annotations
 
@@ -147,6 +150,161 @@ CORE_LARGE_TABLES = {
     "yj_jianchasqd",
     "gy_maidianrz",
     "zy_jiekou_log",
+}
+
+# Rule 7.1: Strict <=20-digit pure numeric ID hard gate for master-data menu/component/function tables.
+NUMERIC_ID_MAX_LEN = 20
+PURE_DIGITS_RE = re.compile(r"^[0-9]+$")
+UUID_LITERAL_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+MD5_HEX32_RE = re.compile(r"^[0-9a-fA-F]{32}$")
+PLACEHOLDER_LITERAL_RE = re.compile(r"^__[A-Z][A-Z0-9_]*__$")
+
+# Scope grounded in live 152 PostgreSQL empirical audit (DFHIS-33695):
+#   Core 5: gy_caidan, gy_zujian, gy_zujianqx, gy_caidangjl, gy_gongneng
+#   Verified df_zhushuju consumers: gy_shujuqx.gongnengid (varchar(20), stores caidanid),
+#     gy_baobiaocd.caidanid (varchar(50)), gy_yonghucygn.caidanid (varchar(50)).
+#   Explicitly excluded: gy_quanxian (Open[...], '*', 19011585-02), gy_jueseqx (Chinese names),
+#     runtime log tables (df_cdss.gy_yonghuxwrz, df_bingrenzsy.gy_bingrenxxrz, etc.).
+STRICT_NUMERIC_ID_COLUMNS: dict[tuple[str, str], dict[str, dict[str, bool]]] = {
+    ("df_zhushuju", "gy_caidan"): {
+        "caidanid": {"allow_dash_root": False},
+        "shangjicdid": {"allow_dash_root": True},
+        "gongnengid": {"allow_dash_root": False},
+    },
+    ("df_zhushuju", "gy_zujian"): {
+        "zujianid": {"allow_dash_root": False},
+        "caidanid": {"allow_dash_root": False},
+    },
+    ("df_zhushuju", "gy_zujianqx"): {
+        "zujianid": {"allow_dash_root": False},
+        "caidanid": {"allow_dash_root": False},
+    },
+    ("df_zhushuju", "gy_caidangjl"): {
+        "caidanid": {"allow_dash_root": False},
+        "gongnengid": {"allow_dash_root": False},
+    },
+    ("df_zhushuju", "gy_gongneng"): {
+        "gongnengid": {"allow_dash_root": False},
+        "shangjignid": {"allow_dash_root": True},
+    },
+    ("df_zhushuju", "gy_shujuqx"): {
+        "gongnengid": {"allow_dash_root": False},
+    },
+    ("df_zhushuju", "gy_baobiaocd"): {
+        "caidanid": {"allow_dash_root": False},
+    },
+    ("df_zhushuju", "gy_yonghucygn"): {
+        "caidanid": {"allow_dash_root": False},
+    },
+}
+STRICT_NUMERIC_ID_BARE_TABLES: dict[str, dict[str, dict[str, bool]]] = {
+    tbl: cols for (_, tbl), cols in STRICT_NUMERIC_ID_COLUMNS.items()
+}
+
+FORBIDDEN_ID_FUNCS = {
+    "MD5",
+    "GEN_RANDOM_UUID",
+    "UUID_GENERATE_V1",
+    "UUID_GENERATE_V1MC",
+    "UUID_GENERATE_V3",
+    "UUID_GENERATE_V4",
+    "UUID_GENERATE_V5",
+    "UUID_NIL",
+    "UUID_NS_DNS",
+    "UUID_NS_URL",
+    "UUID_NS_OID",
+    "UUID_NS_X500",
+    "ENCODE",
+    "DIGEST",
+    "SHA224",
+    "SHA256",
+    "SHA384",
+    "SHA512",
+    "HMAC",
+    "CRYPT",
+    "GEN_SALT",
+    "TO_HEX",
+}
+
+TO_CHAR_NUMERIC_TOKEN_RE = re.compile(
+    r"(?:FM|YYYY|YY|MM|DD|HH24|HH12|HH|MI|SS|MS|US|0|9)", re.IGNORECASE
+)
+TO_CHAR_FIXED_WIDTHS = {
+    "FM": 0,
+    "YYYY": 4,
+    "YY": 2,
+    "MM": 2,
+    "DD": 2,
+    "HH24": 2,
+    "HH12": 2,
+    "HH": 2,
+    "MI": 2,
+    "SS": 2,
+    "MS": 3,
+    "US": 6,
+    "0": 1,
+    "9": 0,  # '9' may be suppressed with FM; conservative min length 0
+}
+TO_CHAR_MAX_WIDTHS = {
+    **TO_CHAR_FIXED_WIDTHS,
+    "9": 1,
+}
+
+BINARY_LOWER_PREC_OPS = {"||", "+", "-", "*", "/", "%", "=", "<>", "!=", "<", ">", "<=", ">="}
+NON_ALIAS_TRAILING_WORDS = {
+    "NULL",
+    "TRUE",
+    "FALSE",
+    "END",
+    "CURRENT_TIMESTAMP",
+    "CURRENT_DATE",
+    "CURRENT_TIME",
+    "CURRENT_USER",
+    "USER",
+    "VARYING",
+    "PRECISION",
+    "ZONE",
+}
+TYPED_STR_LITERAL_TYPES = {
+    "UUID",
+    "TEXT",
+    "VARCHAR",
+    "CHAR",
+    "CHARACTER",
+    "BPCHAR",
+}
+PG_LIKE_GUARD_SAMPLE_VALID_IDS = (
+    "1",
+    "10",
+    "8202",
+    "820102",
+    "8208201020000008202",
+)
+NON_ALIAS_PREV_WORDS = {
+    "AS",
+    "NOT",
+    "AND",
+    "OR",
+    "CASE",
+    "WHEN",
+    "THEN",
+    "ELSE",
+    "DISTINCT",
+    "ALL",
+    "FROM",
+    "IN",
+    "IS",
+    "LIKE",
+    "ILIKE",
+    "SIMILAR",
+    "TO",
+    "ESCAPE",
+    "BETWEEN",
+    "OVER",
+    "FILTER",
+    "COLLATE",
 }
 
 SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
@@ -924,6 +1082,1939 @@ def _require_qualified_obj(
     return joined
 
 
+def _lookup_numeric_id_columns(parts: Sequence[str]) -> dict[str, dict[str, bool]] | None:
+    if len(parts) >= 2:
+        return STRICT_NUMERIC_ID_COLUMNS.get((parts[-2], parts[-1]))
+    if len(parts) == 1:
+        return STRICT_NUMERIC_ID_BARE_TABLES.get(parts[0])
+    return None
+
+
+def _split_top_level_commas(tokens: Sequence[Token]) -> list[list[Token]]:
+    items: list[list[Token]] = []
+    cur: list[Token] = []
+    pdepth = 0
+    cdepth = 0
+    for tok in tokens:
+        if tok.kind == "SYM" and tok.text == "(":
+            pdepth += 1
+            cur.append(tok)
+        elif tok.kind == "SYM" and tok.text == ")":
+            pdepth = max(0, pdepth - 1)
+            cur.append(tok)
+        elif pdepth == 0 and tok.kind == "WORD" and tok.upper == "CASE":
+            cdepth += 1
+            cur.append(tok)
+        elif pdepth == 0 and tok.kind == "WORD" and tok.upper == "END":
+            cdepth = max(0, cdepth - 1)
+            cur.append(tok)
+        elif pdepth == 0 and cdepth == 0 and tok.kind == "SYM" and tok.text == ",":
+            items.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+    if cur or items:
+        items.append(cur)
+    return items
+
+
+def _split_top_level_op(tokens: Sequence[Token], op_text: str) -> list[list[Token]]:
+    parts: list[list[Token]] = []
+    cur: list[Token] = []
+    pdepth = 0
+    cdepth = 0
+    for tok in tokens:
+        if tok.kind == "SYM" and tok.text == "(":
+            pdepth += 1
+            cur.append(tok)
+        elif tok.kind == "SYM" and tok.text == ")":
+            pdepth = max(0, pdepth - 1)
+            cur.append(tok)
+        elif pdepth == 0 and tok.kind == "WORD" and tok.upper == "CASE":
+            cdepth += 1
+            cur.append(tok)
+        elif pdepth == 0 and tok.kind == "WORD" and tok.upper == "END":
+            cdepth = max(0, cdepth - 1)
+            cur.append(tok)
+        elif pdepth == 0 and cdepth == 0 and tok.kind == "SYM" and tok.text == op_text:
+            parts.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+    parts.append(cur)
+    return parts
+
+
+def _split_top_level_keyword(tokens: Sequence[Token], keywords: set[str]) -> list[list[Token]]:
+    parts: list[list[Token]] = []
+    cur: list[Token] = []
+    pdepth = 0
+    cdepth = 0
+    i = 0
+    n = len(tokens)
+    while i < n:
+        tok = tokens[i]
+        if tok.kind == "SYM" and tok.text == "(":
+            pdepth += 1
+            cur.append(tok)
+        elif tok.kind == "SYM" and tok.text == ")":
+            pdepth = max(0, pdepth - 1)
+            cur.append(tok)
+        elif pdepth == 0 and tok.kind == "WORD" and tok.upper == "CASE":
+            cdepth += 1
+            cur.append(tok)
+        elif pdepth == 0 and tok.kind == "WORD" and tok.upper == "END":
+            cdepth = max(0, cdepth - 1)
+            cur.append(tok)
+        elif pdepth == 0 and cdepth == 0 and tok.kind == "WORD" and tok.upper in keywords:
+            parts.append(cur)
+            cur = []
+            if tok.upper in ("UNION", "INTERSECT", "EXCEPT") and i + 1 < n and tokens[i + 1].upper in ("ALL", "DISTINCT"):
+                i += 1
+        else:
+            cur.append(tok)
+        i += 1
+    parts.append(cur)
+    return parts
+
+
+def _is_type_spec_tokens(toks: Sequence[Token]) -> bool:
+    """Return True if toks represents a PostgreSQL type spec following ::."""
+    if not toks:
+        return False
+    i = 0
+    n = len(toks)
+    if not toks[i].is_ident:
+        return False
+    while i < n:
+        t = toks[i]
+        if t.is_ident:
+            i += 1
+        elif t.kind == "SYM" and t.text == ".":
+            if i + 1 >= n or not toks[i + 1].is_ident:
+                return False
+            i += 1
+        elif t.kind == "SYM" and t.text == "(":
+            _, i = _extract_paren_group(toks, i)
+        elif t.kind == "SYM" and t.text == "[" and i + 1 < n and toks[i + 1].text == "]":
+            i += 2
+        else:
+            return False
+    return True
+
+
+def _has_top_level_lower_op(tokens: Sequence[Token]) -> bool:
+    pdepth = 0
+    cdepth = 0
+    for tok in tokens:
+        if tok.kind == "SYM" and tok.text == "(":
+            pdepth += 1
+        elif tok.kind == "SYM" and tok.text == ")":
+            pdepth = max(0, pdepth - 1)
+        elif pdepth == 0 and tok.kind == "WORD" and tok.upper == "CASE":
+            cdepth += 1
+            return True
+        elif pdepth == 0 and tok.kind == "WORD" and tok.upper == "END":
+            cdepth = max(0, cdepth - 1)
+        elif pdepth == 0 and cdepth == 0:
+            if tok.kind == "SYM" and tok.text in BINARY_LOWER_PREC_OPS:
+                return True
+            if tok.kind == "WORD" and tok.upper in ("AND", "OR"):
+                return True
+    return False
+
+
+def _is_typed_string_literal_prefix(prefix_toks: Sequence[Token]) -> bool:
+    """Return True if prefix_toks is a PG typed string literal prefix like uuid, text, varchar(50), character varying(50)."""
+    if not prefix_toks:
+        return False
+    i = 0
+    n = len(prefix_toks)
+    # Optional schema prefix e.g. pg_catalog.varchar
+    if n >= 3 and prefix_toks[0].is_ident and prefix_toks[1].kind == "SYM" and prefix_toks[1].text == ".":
+        i = 2
+    if i >= n or not prefix_toks[i].is_ident or prefix_toks[i].upper not in TYPED_STR_LITERAL_TYPES:
+        return False
+    base_type = prefix_toks[i].upper
+    i += 1
+    if base_type == "CHARACTER" and i < n and prefix_toks[i].is_ident and prefix_toks[i].upper == "VARYING":
+        i += 1
+    if i < n and prefix_toks[i].kind == "SYM" and prefix_toks[i].text == "(":
+        _, i = _extract_paren_group(prefix_toks, i)
+    return i == n
+
+
+def _unwrap_expr_casts(tokens: Sequence[Token]) -> list[Token]:
+    """Strip outer matching parens, CAST(x AS type), PG typed string literal prefixes, and trailing ::type."""
+    cur = list(tokens)
+    while cur:
+        changed = False
+        stripped = _strip_outer_parens(cur)
+        if len(stripped) != len(cur):
+            cur = stripped
+            changed = True
+
+        # CAST(expr AS type)
+        if (
+            len(cur) >= 4
+            and cur[0].kind == "WORD"
+            and cur[0].upper == "CAST"
+            and cur[1].kind == "SYM"
+            and cur[1].text == "("
+        ):
+            inner, after_idx = _extract_paren_group(cur, 1)
+            if after_idx == len(cur):
+                pdepth = 0
+                cdepth = 0
+                as_pos = None
+                for k, t in enumerate(inner):
+                    if t.kind == "SYM" and t.text == "(":
+                        pdepth += 1
+                    elif t.kind == "SYM" and t.text == ")":
+                        pdepth = max(0, pdepth - 1)
+                    elif pdepth == 0 and t.kind == "WORD" and t.upper == "CASE":
+                        cdepth += 1
+                    elif pdepth == 0 and t.kind == "WORD" and t.upper == "END":
+                        cdepth = max(0, cdepth - 1)
+                    elif pdepth == 0 and cdepth == 0 and t.kind == "WORD" and t.upper == "AS":
+                        as_pos = k
+                        break
+                if as_pos is not None and as_pos > 0:
+                    cur = inner[:as_pos]
+                    changed = True
+
+        # Trailing ::type only when no lower-precedence top-level operator (like ||) exists
+        if not _has_top_level_lower_op(cur):
+            pdepth = 0
+            cast_pos = None
+            for k, t in enumerate(cur):
+                if t.kind == "SYM" and t.text == "(":
+                    pdepth += 1
+                elif t.kind == "SYM" and t.text == ")":
+                    pdepth = max(0, pdepth - 1)
+                elif pdepth == 0 and t.kind == "SYM" and t.text == "::":
+                    cast_pos = k
+            if cast_pos is not None and cast_pos > 0 and _is_type_spec_tokens(cur[cast_pos + 1 :]):
+                cur = cur[:cast_pos]
+                changed = True
+
+        # PostgreSQL typed string literal prefix: uuid '...', varchar(50) '...', character varying '...', text '...'
+        if len(cur) >= 2 and cur[-1].kind == "STR" and _is_typed_string_literal_prefix(cur[:-1]):
+            cur = [cur[-1]]
+            changed = True
+
+        if not changed:
+            break
+    return cur
+
+
+def _pg_like_match(
+    value: str,
+    pattern: str,
+    *,
+    escape_char: str = "\\",
+    case_insensitive: bool = False,
+) -> bool | None:
+    """Evaluate PostgreSQL LIKE/ILIKE matching with exact escape semantics. Returns None on invalid pattern."""
+    if len(escape_char) > 1:
+        return None
+    regex_parts: list[str] = ["\\A"]
+    i = 0
+    n = len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if escape_char and ch == escape_char:
+            if i + 1 >= n:
+                return None  # PG SQLSTATE 22025: LIKE pattern must not end with escape character
+            regex_parts.append(re.escape(pattern[i + 1]))
+            i += 2
+        elif ch == "%":
+            regex_parts.append(".*")
+            i += 1
+        elif ch == "_":
+            regex_parts.append(".")
+            i += 1
+        else:
+            regex_parts.append(re.escape(ch))
+            i += 1
+    regex_parts.append("\\Z")
+    flags = re.DOTALL | (re.IGNORECASE if case_insensitive else 0)
+    return bool(re.match("".join(regex_parts), value, flags=flags))
+
+
+def _is_valid_like_placeholder_guard(
+    ph: str,
+    rhs_tokens: Sequence[Token],
+    *,
+    case_insensitive: bool,
+) -> bool:
+    """Verify PG LIKE/ILIKE [ESCAPE '<ch>'] matches placeholder ph itself AND rejects no valid numeric IDs."""
+    if not rhs_tokens:
+        return False
+    # Split optional top-level ESCAPE clause
+    pdepth = 0
+    esc_pos = None
+    for idx, t in enumerate(rhs_tokens):
+        if t.kind == "SYM" and t.text == "(":
+            pdepth += 1
+        elif t.kind == "SYM" and t.text == ")":
+            pdepth = max(0, pdepth - 1)
+        elif pdepth == 0 and t.kind == "WORD" and t.upper == "ESCAPE":
+            esc_pos = idx
+            break
+    pat_toks = _unwrap_expr_casts(rhs_tokens[:esc_pos] if esc_pos is not None else rhs_tokens)
+    if len(pat_toks) != 1 or pat_toks[0].kind != "STR":
+        return False
+    pattern = pat_toks[0].text
+
+    escape_char = "\\"  # PostgreSQL default LIKE escape character
+    if esc_pos is not None:
+        esc_toks = _unwrap_expr_casts(rhs_tokens[esc_pos + 1 :])
+        if len(esc_toks) != 1 or esc_toks[0].kind != "STR" or len(esc_toks[0].text) > 1:
+            return False
+        escape_char = esc_toks[0].text
+
+    # Condition 1: pattern MUST match the unreplaced placeholder itself (fail-closed)
+    matches_ph = _pg_like_match(ph, pattern, escape_char=escape_char, case_insensitive=case_insensitive)
+    if matches_ph is not True:
+        return False
+
+    # Condition 2: pattern MUST NOT match legitimate pure numeric IDs (blocks unescaped '__%')
+    for sample in PG_LIKE_GUARD_SAMPLE_VALID_IDS:
+        m = _pg_like_match(sample, pattern, escape_char=escape_char, case_insensitive=case_insensitive)
+        if m is not False:
+            return False
+    return True
+
+
+def _extract_placeholder_guard_from_atom(atom_toks: Sequence[Token]) -> str | None:
+    """Extract fail-closed guarded placeholder name from a single atomic boolean predicate."""
+    c = _strip_outer_parens(atom_toks)
+    if not c:
+        return None
+    n = len(c)
+
+    # Form 1: NOT (<lhs> LIKE|ILIKE <pat> [ESCAPE '<ch>'])
+    if c[0].kind == "WORD" and c[0].upper == "NOT" and n >= 4:
+        inner_not = _strip_outer_parens(c[1:])
+        pdepth = 0
+        op_pos = None
+        is_ilike = False
+        for k, t in enumerate(inner_not):
+            if t.kind == "SYM" and t.text == "(":
+                pdepth += 1
+            elif t.kind == "SYM" and t.text == ")":
+                pdepth = max(0, pdepth - 1)
+            elif pdepth == 0 and t.kind == "WORD" and t.upper in ("LIKE", "ILIKE"):
+                op_pos = k
+                is_ilike = t.upper == "ILIKE"
+                break
+        if op_pos is not None and op_pos > 0:
+            lhs = _unwrap_expr_casts(inner_not[:op_pos])
+            if len(lhs) == 1 and lhs[0].kind == "STR" and PLACEHOLDER_LITERAL_RE.match(lhs[0].text):
+                ph = lhs[0].text
+                if _is_valid_like_placeholder_guard(ph, inner_not[op_pos + 1 :], case_insensitive=is_ilike):
+                    return ph
+        return None
+
+    # Scan top-level operator in c: NOT LIKE/ILIKE, <>/!=, ~
+    pdepth = 0
+    for k, t in enumerate(c):
+        if t.kind == "SYM" and t.text == "(":
+            pdepth += 1
+        elif t.kind == "SYM" and t.text == ")":
+            pdepth = max(0, pdepth - 1)
+        elif pdepth == 0:
+            # Form 2: <lhs> NOT LIKE|ILIKE <pat> [ESCAPE '<ch>']
+            if (
+                t.kind == "WORD"
+                and t.upper == "NOT"
+                and k > 0
+                and k + 1 < n
+                and c[k + 1].kind == "WORD"
+                and c[k + 1].upper in ("LIKE", "ILIKE")
+            ):
+                lhs = _unwrap_expr_casts(c[:k])
+                if len(lhs) == 1 and lhs[0].kind == "STR" and PLACEHOLDER_LITERAL_RE.match(lhs[0].text):
+                    ph = lhs[0].text
+                    is_ilike = c[k + 1].upper == "ILIKE"
+                    if _is_valid_like_placeholder_guard(ph, c[k + 2 :], case_insensitive=is_ilike):
+                        return ph
+                return None
+
+            # Form 3: <lhs> <>|!= <rhs> (both unwrap to exact same placeholder)
+            if t.kind == "SYM" and t.text in ("<>", "!=") and k > 0 and k + 1 < n:
+                lhs = _unwrap_expr_casts(c[:k])
+                rhs = _unwrap_expr_casts(c[k + 1 :])
+                if (
+                    len(lhs) == 1
+                    and len(rhs) == 1
+                    and lhs[0].kind == "STR"
+                    and rhs[0].kind == "STR"
+                    and lhs[0].text == rhs[0].text
+                    and PLACEHOLDER_LITERAL_RE.match(lhs[0].text)
+                ):
+                    return lhs[0].text
+                return None
+
+            # Form 4: <lhs> ~ '<regex>' (must reject placeholder AND accept at least one valid numeric ID)
+            if t.kind == "SYM" and t.text == "~" and k > 0 and k + 1 < n:
+                lhs = _unwrap_expr_casts(c[:k])
+                rhs = _unwrap_expr_casts(c[k + 1 :])
+                if (
+                    len(lhs) == 1
+                    and len(rhs) == 1
+                    and lhs[0].kind == "STR"
+                    and rhs[0].kind == "STR"
+                    and PLACEHOLDER_LITERAL_RE.match(lhs[0].text)
+                ):
+                    ph = lhs[0].text
+                    try:
+                        if not re.search(rhs[0].text, ph) and any(
+                            re.search(rhs[0].text, sample) for sample in PG_LIKE_GUARD_SAMPLE_VALID_IDS
+                        ):
+                            return ph
+                    except re.error:
+                        return None
+                return None
+    return None
+
+
+def _extract_guarded_placeholders(cond_tokens: Sequence[Token]) -> set[str]:
+    """Return placeholder literals ('__X__') fail-closed guarded across EVERY top-level OR branch."""
+    if not cond_tokens:
+        return set()
+    toks = _strip_outer_parens(cond_tokens)
+    or_branches = _split_top_level_keyword(toks, {"OR"})
+    branch_sets: list[set[str]] = []
+
+    for br in or_branches:
+        guarded: set[str] = set()
+        conjuncts = _split_top_level_keyword(_strip_outer_parens(br), {"AND"})
+        for cj in conjuncts:
+            c = _strip_outer_parens(cj)
+            if not c:
+                continue
+            # If conjunct still contains top-level OR/AND after stripping parens, recurse
+            if len(_split_top_level_keyword(c, {"OR"})) > 1 or len(_split_top_level_keyword(c, {"AND"})) > 1:
+                guarded |= _extract_guarded_placeholders(c)
+                continue
+            ph = _extract_placeholder_guard_from_atom(c)
+            if ph is not None:
+                guarded.add(ph)
+        branch_sets.append(guarded)
+
+    if not branch_sets:
+        return set()
+    res = set(branch_sets[0])
+    for s in branch_sets[1:]:
+        res &= s
+    return res
+
+
+def _strip_projection_alias(item_toks: Sequence[Token]) -> tuple[list[Token], str | None]:
+    """Separate projection expression from optional trailing alias; return (expr_toks, col_name)."""
+    toks = list(item_toks)
+    if not toks:
+        return [], None
+    # Check explicit depth-0 AS <alias>
+    pdepth = 0
+    cdepth = 0
+    as_pos = None
+    for idx, t in enumerate(toks):
+        if t.kind == "SYM" and t.text == "(":
+            pdepth += 1
+        elif t.kind == "SYM" and t.text == ")":
+            pdepth = max(0, pdepth - 1)
+        elif pdepth == 0 and t.kind == "WORD" and t.upper == "CASE":
+            cdepth += 1
+        elif pdepth == 0 and t.kind == "WORD" and t.upper == "END":
+            cdepth = max(0, cdepth - 1)
+        elif pdepth == 0 and cdepth == 0 and t.kind == "WORD" and t.upper == "AS":
+            as_pos = idx
+    if as_pos is not None and as_pos == len(toks) - 2 and toks[-1].is_ident:
+        return toks[:as_pos], _norm_ident(toks[-1])
+
+    # Check bare trailing alias (e.g. `'abc' caidanid` or `CASE ... END new_id`)
+    if (
+        len(toks) >= 2
+        and toks[-1].is_ident
+        and toks[-1].upper not in NON_ALIAS_TRAILING_WORDS
+    ):
+        prev = toks[-2]
+        is_prev_op = prev.kind == "SYM" and prev.text not in (")", "]")
+        is_prev_kw = prev.kind == "WORD" and prev.upper in NON_ALIAS_PREV_WORDS
+        if not is_prev_op and not is_prev_kw:
+            return toks[:-1], _norm_ident(toks[-1])
+
+    # No explicit alias: infer column name if simple ident or alias.col
+    unwrapped = _unwrap_expr_casts(toks)
+    parts, next_j, _ = _read_qualified_name(unwrapped, 0)
+    if parts and next_j == len(unwrapped):
+        return toks, parts[-1]
+    return toks, None
+
+
+def _parse_values_tuples(tokens: Sequence[Token]) -> list[list[list[Token]]]:
+    rows: list[list[list[Token]]] = []
+    i = 0
+    n = len(tokens)
+    while i < n:
+        if tokens[i].kind == "SYM" and tokens[i].text == "(":
+            inner, i = _extract_paren_group(tokens, i)
+            rows.append(_split_top_level_commas(inner))
+            if i < n and tokens[i].kind == "SYM" and tokens[i].text == ",":
+                i += 1
+                continue
+            break
+        break
+    return rows
+
+
+def _iter_query_branches(body_toks: Sequence[Token]) -> list[list[Token]]:
+    """Unwrap outer parens and flatten top-level UNION/INTERSECT/EXCEPT branches recursively."""
+    clean = _strip_outer_parens(body_toks)
+    if not clean:
+        return []
+    parts = _split_top_level_keyword(clean, {"UNION", "INTERSECT", "EXCEPT"})
+    if len(parts) > 1:
+        out: list[list[Token]] = []
+        for p in parts:
+            out.extend(_iter_query_branches(p))
+        return out
+    return [clean]
+
+
+# DerivedTableMap: alias -> col_name -> list of (expr_tokens, nested_derived_map, nested_guarded)
+DerivedSource = tuple[list[Token], dict[str, dict[str, list[object]]], set[str]]
+DerivedTableMap = dict[str, dict[str, list[DerivedSource]]]
+
+
+def _extract_select_parts(
+    select_toks: Sequence[Token],
+) -> tuple[list[tuple[list[Token], str | None]], DerivedTableMap, set[str]]:
+    """Parse a single SELECT branch into (projections, derived_tables, guarded_placeholders)."""
+    toks = _strip_outer_parens(select_toks)
+    if not toks or toks[0].upper != "SELECT":
+        return [], {}, set()
+
+    i = 1
+    n = len(toks)
+    if i < n and toks[i].upper == "ALL":
+        i += 1
+    elif i < n and toks[i].upper == "DISTINCT":
+        i += 1
+        if i < n and toks[i].upper == "ON" and i + 1 < n and toks[i + 1].text == "(":
+            _, i = _extract_paren_group(toks, i + 1)
+
+    pdepth = 0
+    cdepth = 0
+    from_pos = None
+    where_pos = None
+    proj_end = n
+    from_end = n
+    where_end = n
+
+    for k in range(i, n):
+        t = toks[k]
+        if t.kind == "SYM" and t.text == "(":
+            pdepth += 1
+        elif t.kind == "SYM" and t.text == ")":
+            pdepth = max(0, pdepth - 1)
+        elif pdepth == 0 and t.kind == "WORD" and t.upper == "CASE":
+            cdepth += 1
+        elif pdepth == 0 and t.kind == "WORD" and t.upper == "END":
+            cdepth = max(0, cdepth - 1)
+        elif pdepth == 0 and cdepth == 0 and t.kind == "WORD":
+            u = t.upper
+            if from_pos is None and where_pos is None and u == "FROM":
+                proj_end = k
+                from_pos = k
+            elif where_pos is None and u == "WHERE":
+                if from_pos is None:
+                    proj_end = k
+                else:
+                    from_end = k
+                where_pos = k
+            elif u in ("GROUP", "HAVING", "WINDOW", "ORDER", "LIMIT", "OFFSET", "FETCH", "FOR", "ON", "RETURNING"):
+                if where_pos is not None:
+                    where_end = k
+                elif from_pos is not None:
+                    from_end = k
+                else:
+                    proj_end = k
+                break
+
+    proj_items = _split_top_level_commas(toks[i:proj_end])
+    projections = [_strip_projection_alias(item) for item in proj_items if item]
+    from_toks = toks[from_pos + 1 : from_end] if from_pos is not None else []
+    where_toks = toks[where_pos + 1 : where_end] if where_pos is not None else []
+    derived_map = _extract_derived_tables(from_toks)
+    guarded = _extract_guarded_placeholders(where_toks)
+    return projections, derived_map, guarded
+
+
+def _extract_derived_tables(from_toks: Sequence[Token]) -> DerivedTableMap:
+    """Extract derived tables FROM (VALUES ...) AS alias(cols) and FROM (SELECT ...) AS alias."""
+    derived: DerivedTableMap = {}
+    if not from_toks:
+        return derived
+
+    i = 0
+    n = len(from_toks)
+    expect_table = True
+    pdepth = 0
+
+    while i < n:
+        tok = from_toks[i]
+        if pdepth > 0:
+            if tok.kind == "SYM" and tok.text == "(":
+                pdepth += 1
+            elif tok.kind == "SYM" and tok.text == ")":
+                pdepth -= 1
+            i += 1
+            continue
+
+        if tok.kind == "WORD" and tok.upper == "JOIN":
+            expect_table = True
+            i += 1
+            continue
+        if tok.kind == "SYM" and tok.text == ",":
+            expect_table = True
+            i += 1
+            continue
+        if tok.kind == "WORD" and tok.upper in ("ON", "USING"):
+            expect_table = False
+            i += 1
+            continue
+
+        if not expect_table:
+            if tok.kind == "SYM" and tok.text == "(":
+                pdepth += 1
+            i += 1
+            continue
+
+        # Expecting a table reference
+        if tok.kind == "WORD" and tok.upper in (JOIN_MODIFIERS | {"LATERAL", "ONLY"}):
+            i += 1
+            continue
+
+        if tok.kind == "SYM" and tok.text == "(":
+            inner, j = _extract_paren_group(from_toks, i)
+            # Read optional AS + table alias + optional (col1, col2, ...)
+            alias = ""
+            col_aliases: list[str] = []
+            k = j
+            if k < n and from_toks[k].kind == "WORD" and from_toks[k].upper == "AS":
+                k += 1
+            if (
+                k < n
+                and from_toks[k].is_ident
+                and from_toks[k].upper
+                not in (
+                    JOIN_MODIFIERS
+                    | {"JOIN", "ON", "USING", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT"}
+                )
+            ):
+                alias = _norm_ident(from_toks[k])
+                k += 1
+                if k < n and from_toks[k].kind == "SYM" and from_toks[k].text == "(":
+                    c_inner, k = _extract_paren_group(from_toks, k)
+                    col_aliases = [
+                        _norm_ident(c[0]) for c in _split_top_level_commas(c_inner) if c and c[0].is_ident
+                    ]
+
+            inner_clean = _strip_outer_parens(inner)
+            if alias and inner_clean:
+                col_map: dict[str, list[DerivedSource]] = {}
+                for br in _iter_query_branches(inner_clean):
+                    if br and br[0].kind == "WORD" and br[0].upper == "VALUES":
+                        rows = _parse_values_tuples(br[1:])
+                        for row in rows:
+                            for c_idx, cell_expr in enumerate(row):
+                                cname = col_aliases[c_idx] if c_idx < len(col_aliases) else f"column{c_idx + 1}"
+                                col_map.setdefault(cname, []).append((cell_expr, {}, set()))
+                    elif br and br[0].kind == "WORD" and br[0].upper == "SELECT":
+                        projs, sub_derived, sub_guarded = _extract_select_parts(br)
+                        for c_idx, (p_expr, p_name) in enumerate(projs):
+                            cname = col_aliases[c_idx] if c_idx < len(col_aliases) else p_name
+                            if cname:
+                                col_map.setdefault(cname, []).append((p_expr, sub_derived, sub_guarded))
+                if col_map:
+                    derived[alias] = col_map
+            i = k
+            expect_table = False
+            continue
+
+        # Regular table name: advance past qualified name and optional alias
+        parts, next_j, _ = _read_qualified_name(from_toks, i)
+        if parts:
+            i = next_j
+            if i < n and from_toks[i].kind == "SYM" and from_toks[i].text == "(":
+                _, i = _extract_paren_group(from_toks, i)
+            if i < n and from_toks[i].kind == "WORD" and from_toks[i].upper == "AS":
+                i += 1
+            if (
+                i < n
+                and from_toks[i].is_ident
+                and from_toks[i].upper
+                not in (
+                    JOIN_MODIFIERS
+                    | {"JOIN", "ON", "USING", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT"}
+                )
+            ):
+                i += 1
+            expect_table = False
+            continue
+
+        i += 1
+
+    return derived
+
+
+def _find_forbidden_id_func(tokens: Sequence[Token]) -> tuple[str, int] | None:
+    """Scan expression tokens for forbidden hash/UUID functions, ignoring CASE WHEN conditions and subquery WHERE."""
+    i = 0
+    n = len(tokens)
+    while i < n:
+        t = tokens[i]
+        # Skip scalar subquery WHERE/FROM clauses; inspect only its SELECT projection list
+        if t.kind == "SYM" and t.text == "(":
+            inner, after_p = _extract_paren_group(tokens, i)
+            ic = _strip_outer_parens(inner)
+            if ic and ic[0].kind == "WORD" and ic[0].upper == "SELECT":
+                for br in _split_top_level_keyword(ic, {"UNION", "INTERSECT", "EXCEPT"}):
+                    projs, _, _ = _extract_select_parts(br)
+                    for p_expr, _ in projs:
+                        hit = _find_forbidden_id_func(p_expr)
+                        if hit is not None:
+                            return hit
+                i = after_p
+                continue
+            hit = _find_forbidden_id_func(inner)
+            if hit is not None:
+                return hit
+            i = after_p
+            continue
+
+        # Skip CASE WHEN <cond> (only scan THEN/ELSE results)
+        if t.kind == "WORD" and t.upper == "CASE":
+            # Find matching END
+            cdepth = 1
+            pdepth = 0
+            end_j = n
+            for j in range(i + 1, n):
+                if tokens[j].kind == "SYM" and tokens[j].text == "(":
+                    pdepth += 1
+                elif tokens[j].kind == "SYM" and tokens[j].text == ")":
+                    pdepth = max(0, pdepth - 1)
+                elif pdepth == 0 and tokens[j].kind == "WORD" and tokens[j].upper == "CASE":
+                    cdepth += 1
+                elif pdepth == 0 and tokens[j].kind == "WORD" and tokens[j].upper == "END":
+                    cdepth -= 1
+                    if cdepth == 0:
+                        end_j = j
+                        break
+            when_thens, else_toks = _parse_case_branches(tokens[i : end_j + 1])
+            for _, then_toks in when_thens:
+                hit = _find_forbidden_id_func(then_toks)
+                if hit is not None:
+                    return hit
+            if else_toks:
+                hit = _find_forbidden_id_func(else_toks)
+                if hit is not None:
+                    return hit
+            i = end_j + 1
+            continue
+
+        if t.is_ident:
+            parts, next_j, fn_line = _read_qualified_name(tokens, i)
+            if parts and next_j < n and tokens[next_j].kind == "SYM" and tokens[next_j].text == "(":
+                if parts[-1].upper() in FORBIDDEN_ID_FUNCS:
+                    return ".".join(parts), fn_line
+                i = next_j
+                continue
+        i += 1
+    return None
+
+
+def _parse_case_branches(
+    case_toks: Sequence[Token],
+) -> tuple[list[tuple[list[Token], list[Token]]], list[Token] | None]:
+    """Parse CASE [expr] WHEN cond THEN res ... [ELSE res] END at its own top level."""
+    if len(case_toks) < 3 or case_toks[0].upper != "CASE" or case_toks[-1].upper != "END":
+        return [], None
+    body = case_toks[1:-1]
+    when_thens: list[tuple[list[Token], list[Token]]] = []
+    else_toks: list[Token] | None = None
+
+    pdepth = 0
+    cdepth = 0
+    mode = "HEAD"  # HEAD | WHEN | THEN | ELSE
+    cur_when: list[Token] = []
+    cur_then: list[Token] = []
+    cur_else: list[Token] = []
+
+    for tok in body:
+        if tok.kind == "SYM" and tok.text == "(":
+            pdepth += 1
+        elif tok.kind == "SYM" and tok.text == ")":
+            pdepth = max(0, pdepth - 1)
+        elif pdepth == 0 and tok.kind == "WORD" and tok.upper == "CASE":
+            cdepth += 1
+        elif pdepth == 0 and tok.kind == "WORD" and tok.upper == "END":
+            cdepth = max(0, cdepth - 1)
+        elif pdepth == 0 and cdepth == 0 and tok.kind == "WORD":
+            if tok.upper == "WHEN":
+                if mode == "THEN":
+                    when_thens.append((cur_when, cur_then))
+                cur_when = []
+                cur_then = []
+                mode = "WHEN"
+                continue
+            if tok.upper == "THEN" and mode == "WHEN":
+                mode = "THEN"
+                continue
+            if tok.upper == "ELSE":
+                if mode == "THEN":
+                    when_thens.append((cur_when, cur_then))
+                cur_else = []
+                mode = "ELSE"
+                continue
+
+        if mode == "WHEN":
+            cur_when.append(tok)
+        elif mode == "THEN":
+            cur_then.append(tok)
+        elif mode == "ELSE":
+            cur_else.append(tok)
+
+    if mode == "THEN":
+        when_thens.append((cur_when, cur_then))
+    elif mode == "ELSE":
+        else_toks = cur_else
+
+    return when_thens, else_toks
+
+
+def _analyze_id_literal(
+    val: str,
+    line: int,
+    *,
+    allow_dash_root: bool,
+    is_concat_part: bool,
+    guarded_placeholders: set[str],
+    col_desc: str,
+    label: str,
+) -> tuple[list[str], int | None, int | None]:
+    if not is_concat_part and allow_dash_root and val == "-":
+        return [], 1, 1
+    if PLACEHOLDER_LITERAL_RE.match(val):
+        if val in guarded_placeholders:
+            return [], 0, None
+        return (
+            [
+                f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 使用了未加 fail-closed 守卫的占位符 '{val}'（须在 CASE WHEN 或 WHERE 顶层 AND 条件中使用 NOT LIKE '!_!_%' ESCAPE '!' 守卫，防未替换时写入非法非数字 ID）"
+            ],
+            None,
+            None,
+        )
+    if val == "":
+        if is_concat_part:
+            return [], 0, 0
+        return (
+            [
+                f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 禁止写入空字符串 ''，必须为 ≤{NUMERIC_ID_MAX_LEN} 位纯数字"
+            ],
+            0,
+            0,
+        )
+    if UUID_LITERAL_RE.match(val):
+        return (
+            [
+                f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 禁止写入 UUID 字面量 '{val}'，必须为 ≤{NUMERIC_ID_MAX_LEN} 位纯数字"
+            ],
+            len(val),
+            len(val),
+        )
+    if MD5_HEX32_RE.match(val) and not (PURE_DIGITS_RE.match(val) and len(val) <= NUMERIC_ID_MAX_LEN):
+        return (
+            [
+                f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 禁止写入 32 位 MD5/十六进制哈希字面量 '{val}'，必须为 ≤{NUMERIC_ID_MAX_LEN} 位纯数字"
+            ],
+            len(val),
+            len(val),
+        )
+    if not PURE_DIGITS_RE.match(val):
+        return (
+            [
+                f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 禁止写入含非数字字符的 ID '{val}'，必须为 ≤{NUMERIC_ID_MAX_LEN} 位纯数字"
+            ],
+            len(val),
+            len(val),
+        )
+    if len(val) > NUMERIC_ID_MAX_LEN:
+        return (
+            [
+                f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 纯数字 ID '{val}' 长度为 {len(val)} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+            ],
+            len(val),
+            len(val),
+        )
+    return [], len(val), len(val)
+
+
+def _analyze_id_expr(
+    expr_toks: Sequence[Token],
+    *,
+    allow_dash_root: bool,
+    is_concat_part: bool,
+    guarded_placeholders: set[str],
+    derived_map: DerivedTableMap,
+    visiting: frozenset[tuple[str, str]],
+    col_desc: str,
+    label: str,
+) -> tuple[list[str], int | None, int | None]:
+    """Validate an ID value expression under Rule 7.1; returns (errors, min_len, max_len)."""
+    if not expr_toks:
+        return [], None, None
+
+    toks = _strip_outer_parens(expr_toks)
+    if not toks:
+        return [], None, None
+    line = toks[0].line
+
+    # First handle top-level || concatenation BEFORE stripping trailing ::type (PG precedence: :: binds tighter than ||)
+    concat_parts = _split_top_level_op(toks, "||")
+    if len(concat_parts) > 1:
+        errs: list[str] = []
+        total_min = 0
+        total_max: int | None = 0
+        reachable_max = 0
+        has_known_max = False
+        for part in concat_parts:
+            p_errs, p_min, p_max = _analyze_id_expr(
+                part,
+                allow_dash_root=False,
+                is_concat_part=True,
+                guarded_placeholders=guarded_placeholders,
+                derived_map=derived_map,
+                visiting=visiting,
+                col_desc=col_desc,
+                label=label,
+            )
+            errs.extend(p_errs)
+            total_min += p_min if p_min is not None else 0
+            if p_max is not None:
+                has_known_max = True
+                reachable_max += p_max
+            else:
+                reachable_max += p_min if p_min is not None else 0
+            if total_max is not None:
+                total_max = (total_max + p_max) if p_max is not None else None
+        if not errs:
+            if total_min > NUMERIC_ID_MAX_LEN:
+                errs.append(
+                    f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 拼接生成的 ID 长度至少为 {total_min} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                )
+            elif total_max is not None and total_max > NUMERIC_ID_MAX_LEN:
+                errs.append(
+                    f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 拼接生成的 ID 最长可达 {total_max} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                )
+            elif has_known_max and reachable_max > NUMERIC_ID_MAX_LEN:
+                errs.append(
+                    f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 拼接生成的 ID 分支长度可达 {reachable_max} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                )
+        return errs, total_min, total_max
+
+    # Now unwrap parens / CAST(...) / trailing ::type safely
+    toks = _unwrap_expr_casts(toks)
+    if not toks:
+        return [], None, None
+    # Re-check || after unwrapping e.g. ('820' || lpad(...))::varchar(20)
+    if len(_split_top_level_op(toks, "||")) > 1:
+        return _analyze_id_expr(
+            toks,
+            allow_dash_root=allow_dash_root,
+            is_concat_part=is_concat_part,
+            guarded_placeholders=guarded_placeholders,
+            derived_map=derived_map,
+            visiting=visiting,
+            col_desc=col_desc,
+            label=label,
+        )
+    line = toks[0].line
+
+    # Wildcard (SELECT * or SELECT t.*) -> opaque
+    if toks[-1].kind == "SYM" and toks[-1].text == "*":
+        return [], 0, None
+
+    # Single NULL literal
+    if len(toks) == 1 and toks[0].kind == "WORD" and toks[0].upper == "NULL":
+        return [], 0, 0
+
+    # Single string literal
+    if len(toks) == 1 and toks[0].kind == "STR":
+        return _analyze_id_literal(
+            toks[0].text,
+            line,
+            allow_dash_root=allow_dash_root,
+            is_concat_part=is_concat_part,
+            guarded_placeholders=guarded_placeholders,
+            col_desc=col_desc,
+            label=label,
+        )
+
+    # Single numeric literal
+    if len(toks) == 1 and toks[0].kind == "NUM":
+        val = toks[0].text
+        if "." in val or not PURE_DIGITS_RE.match(val):
+            return (
+                [
+                    f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 禁止写入非纯整数 ID '{val}'，必须为 ≤{NUMERIC_ID_MAX_LEN} 位纯数字"
+                ],
+                None,
+                None,
+            )
+        if len(val) > NUMERIC_ID_MAX_LEN:
+            return (
+                [
+                    f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 纯数字 ID {val} 长度为 {len(val)} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                ],
+                len(val),
+                len(val),
+            )
+        return [], len(val), len(val)
+
+    # Negative number literal
+    if len(toks) == 2 and toks[0].kind == "SYM" and toks[0].text == "-" and toks[1].kind == "NUM":
+        return (
+            [
+                f"[{label}] [规则 7.1] 第 {line} 行 {col_desc} 禁止写入负数 ID '-{toks[1].text}'，必须为 ≤{NUMERIC_ID_MAX_LEN} 位纯数字"
+            ],
+            None,
+            None,
+        )
+
+    # CASE ... END
+    if toks[0].kind == "WORD" and toks[0].upper == "CASE" and toks[-1].kind == "WORD" and toks[-1].upper == "END":
+        when_thens, else_toks = _parse_case_branches(toks)
+        errs = []
+        mins: list[int] = []
+        maxs: list[int] = []
+        all_have_max = True
+        for w_cond, t_expr in when_thens:
+            branch_guarded = guarded_placeholders | _extract_guarded_placeholders(w_cond)
+            b_errs, b_min, b_max = _analyze_id_expr(
+                t_expr,
+                allow_dash_root=allow_dash_root,
+                is_concat_part=is_concat_part,
+                guarded_placeholders=branch_guarded,
+                derived_map=derived_map,
+                visiting=visiting,
+                col_desc=col_desc,
+                label=label,
+            )
+            errs.extend(b_errs)
+            if b_min is not None:
+                mins.append(b_min)
+            if b_max is not None:
+                maxs.append(b_max)
+            else:
+                all_have_max = False
+        if else_toks is not None:
+            e_errs, e_min, e_max = _analyze_id_expr(
+                else_toks,
+                allow_dash_root=allow_dash_root,
+                is_concat_part=is_concat_part,
+                guarded_placeholders=guarded_placeholders,
+                derived_map=derived_map,
+                visiting=visiting,
+                col_desc=col_desc,
+                label=label,
+            )
+            errs.extend(e_errs)
+            if e_min is not None:
+                mins.append(e_min)
+            if e_max is not None:
+                maxs.append(e_max)
+            else:
+                all_have_max = False
+        else:
+            # Implicit ELSE NULL -> min length can be 0
+            mins.append(0)
+        return errs, (min(mins) if mins else None), (max(maxs) if maxs else None)
+
+    # Scalar subquery: (SELECT expr FROM ...)
+    if toks[0].kind == "WORD" and toks[0].upper == "SELECT":
+        errs = []
+        mins = []
+        maxs = []
+        for br in _iter_query_branches(toks):
+            if br and br[0].kind == "WORD" and br[0].upper == "SELECT":
+                projs, sub_derived, sub_guarded = _extract_select_parts(br)
+                if len(projs) == 1:
+                    merged_derived = {**derived_map, **sub_derived}
+                    b_errs, b_min, b_max = _analyze_id_expr(
+                        projs[0][0],
+                        allow_dash_root=allow_dash_root,
+                        is_concat_part=is_concat_part,
+                        guarded_placeholders=guarded_placeholders | sub_guarded,
+                        derived_map=merged_derived,
+                        visiting=visiting,
+                        col_desc=col_desc,
+                        label=label,
+                    )
+                    errs.extend(b_errs)
+                    if b_min is not None:
+                        mins.append(b_min)
+                    if b_max is not None:
+                        maxs.append(b_max)
+        return errs, (min(mins) if mins else None), (max(maxs) if maxs else None)
+
+    # Function call covering the full expression: [schema.]fn(args...)
+    fn_parts, fn_next, fn_line = _read_qualified_name(toks, 0)
+    if fn_parts and fn_next < len(toks) and toks[fn_next].kind == "SYM" and toks[fn_next].text == "(":
+        arg_inner, after_call = _extract_paren_group(toks, fn_next)
+        if after_call == len(toks):
+            fn = fn_parts[-1].upper()
+            fn_display = ".".join(fn_parts)
+            args = [a for a in _split_top_level_commas(arg_inner) if a]
+
+            if fn in FORBIDDEN_ID_FUNCS:
+                return (
+                    [
+                        f"[{label}] [规则 7.1] 第 {fn_line} 行 {col_desc} 禁止使用 {fn_display}(...) 生成 ID（哈希/UUID/十六进制串不符合 ≤{NUMERIC_ID_MAX_LEN} 位纯数字规范）"
+                    ],
+                    None,
+                    None,
+                )
+
+            if fn == "COALESCE":
+                errs = []
+                mins = []
+                maxs = []
+                all_have_max = True
+                for arg in args:
+                    a_errs, a_min, a_max = _analyze_id_expr(
+                        arg,
+                        allow_dash_root=allow_dash_root,
+                        is_concat_part=is_concat_part,
+                        guarded_placeholders=guarded_placeholders,
+                        derived_map=derived_map,
+                        visiting=visiting,
+                        col_desc=col_desc,
+                        label=label,
+                    )
+                    errs.extend(a_errs)
+                    if a_min is not None:
+                        mins.append(a_min)
+                    if a_max is not None:
+                        maxs.append(a_max)
+                    else:
+                        all_have_max = False
+                return errs, (min(mins) if mins else None), (max(maxs) if maxs else None)
+
+            if fn == "NULLIF" and args:
+                return _analyze_id_expr(
+                    args[0],
+                    allow_dash_root=allow_dash_root,
+                    is_concat_part=is_concat_part,
+                    guarded_placeholders=guarded_placeholders,
+                    derived_map=derived_map,
+                    visiting=visiting,
+                    col_desc=col_desc,
+                    label=label,
+                )
+
+            if fn in ("LPAD", "RPAD"):
+                errs = []
+                if len(args) < 3:
+                    errs.append(
+                        f"[{label}] [规则 7.1] 第 {fn_line} 行 {col_desc} 中 {fn_display}(...) 缺少第 3 个纯数字填充字符参数（PostgreSQL 默认补空格，违反纯数字规范），请显式传入 '0'"
+                    )
+                    if args:
+                        hit = _find_forbidden_id_func(args[0])
+                        if hit is not None:
+                            errs.append(
+                                f"[{label}] [规则 7.1] 第 {hit[1]} 行 {col_desc} 禁止在 {fn_display}(...) 内使用 {hit[0]}(...) 生成 ID"
+                            )
+                    return errs, None, None
+                # Validate source arg[0] (must not contain forbidden funcs or non-digit literals)
+                src_errs, _, _ = _analyze_id_expr(
+                    args[0],
+                    allow_dash_root=False,
+                    is_concat_part=True,
+                    guarded_placeholders=guarded_placeholders,
+                    derived_map=derived_map,
+                    visiting=visiting,
+                    col_desc=col_desc,
+                    label=label,
+                )
+                errs.extend(src_errs)
+                # Validate target length arg[1]
+                len_toks = _unwrap_expr_casts(args[1])
+                pad_len: int | None = None
+                if len(len_toks) == 1 and len_toks[0].kind == "NUM" and PURE_DIGITS_RE.match(len_toks[0].text):
+                    pad_len = int(len_toks[0].text)
+                    if pad_len <= 0:
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {fn_line} 行 {col_desc} 中 {fn_display}(...) 目标长度必须大于 0"
+                        )
+                    elif pad_len > NUMERIC_ID_MAX_LEN:
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {fn_line} 行 {col_desc} 中 {fn_display}(..., {pad_len}, ...) 长度超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                        )
+                # Validate pad fill string arg[2] (must be pure ASCII digits, e.g. '0')
+                fill_toks = _unwrap_expr_casts(args[2])
+                if len(fill_toks) == 1 and fill_toks[0].kind == "STR":
+                    fill_str = fill_toks[0].text
+                    if not fill_str or not PURE_DIGITS_RE.match(fill_str):
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {fill_toks[0].line} 行 {col_desc} 中 {fn_display}(...) 填充字符 '{fill_str}' 非纯数字，必须使用如 '0'"
+                        )
+                else:
+                    hit = _find_forbidden_id_func(args[2])
+                    if hit is not None:
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {hit[1]} 行 {col_desc} 禁止在 {fn_display}(...) 中使用 {hit[0]}(...)"
+                        )
+                return errs, pad_len, pad_len
+
+            if fn == "CONCAT":
+                errs = []
+                total_min = 0
+                total_max = 0
+                reachable_max = 0
+                has_known_max = False
+                for arg in args:
+                    a_errs, a_min, a_max = _analyze_id_expr(
+                        arg,
+                        allow_dash_root=False,
+                        is_concat_part=True,
+                        guarded_placeholders=guarded_placeholders,
+                        derived_map=derived_map,
+                        visiting=visiting,
+                        col_desc=col_desc,
+                        label=label,
+                    )
+                    errs.extend(a_errs)
+                    total_min += a_min if a_min is not None else 0
+                    if a_max is not None:
+                        has_known_max = True
+                        reachable_max += a_max
+                    else:
+                        reachable_max += a_min if a_min is not None else 0
+                    if total_max is not None:
+                        total_max = (total_max + a_max) if a_max is not None else None
+                if not errs:
+                    if total_min > NUMERIC_ID_MAX_LEN:
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {fn_line} 行 {col_desc} 中 CONCAT(...) 生成的 ID 长度至少为 {total_min} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                        )
+                    elif total_max is not None and total_max > NUMERIC_ID_MAX_LEN:
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {fn_line} 行 {col_desc} 中 CONCAT(...) 生成的 ID 最长可达 {total_max} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                        )
+                    elif has_known_max and reachable_max > NUMERIC_ID_MAX_LEN:
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {fn_line} 行 {col_desc} 中 CONCAT(...) 生成的 ID 分支长度可达 {reachable_max} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                        )
+                return errs, total_min, total_max
+
+            if fn == "CONCAT_WS" and args:
+                errs = []
+                sep_toks = _unwrap_expr_casts(args[0])
+                sep_len = 0
+                if len(sep_toks) == 1 and sep_toks[0].kind == "STR":
+                    sep = sep_toks[0].text
+                    if sep and not PURE_DIGITS_RE.match(sep):
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {sep_toks[0].line} 行 {col_desc} 中 CONCAT_WS 分隔符 '{sep}' 包含非数字字符"
+                        )
+                    sep_len = len(sep)
+                val_args = args[1:]
+                total_min = max(0, len(val_args) - 1) * sep_len
+                total_max = total_min
+                reachable_max = total_min
+                has_known_max = False
+                for arg in val_args:
+                    a_errs, a_min, a_max = _analyze_id_expr(
+                        arg,
+                        allow_dash_root=False,
+                        is_concat_part=True,
+                        guarded_placeholders=guarded_placeholders,
+                        derived_map=derived_map,
+                        visiting=visiting,
+                        col_desc=col_desc,
+                        label=label,
+                    )
+                    errs.extend(a_errs)
+                    total_min += a_min if a_min is not None else 0
+                    if a_max is not None:
+                        has_known_max = True
+                        reachable_max += a_max
+                    else:
+                        reachable_max += a_min if a_min is not None else 0
+                    if total_max is not None:
+                        total_max = (total_max + a_max) if a_max is not None else None
+                if not errs:
+                    if total_min > NUMERIC_ID_MAX_LEN:
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {fn_line} 行 {col_desc} 中 CONCAT_WS(...) 生成的 ID 长度至少为 {total_min} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                        )
+                    elif total_max is not None and total_max > NUMERIC_ID_MAX_LEN:
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {fn_line} 行 {col_desc} 中 CONCAT_WS(...) 生成的 ID 最长可达 {total_max} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                        )
+                    elif has_known_max and reachable_max > NUMERIC_ID_MAX_LEN:
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {fn_line} 行 {col_desc} 中 CONCAT_WS(...) 生成的 ID 分支长度可达 {reachable_max} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                        )
+                return errs, total_min, total_max
+
+            if fn in ("SUBSTR", "SUBSTRING", "LEFT", "RIGHT"):
+                hit = _find_forbidden_id_func(arg_inner)
+                if hit is not None:
+                    return (
+                        [
+                            f"[{label}] [规则 7.1] 第 {hit[1]} 行 {col_desc} 禁止通过对 {hit[0]}(...) 截断生成 ID（结果仍含非数字字符，必须为 ≤{NUMERIC_ID_MAX_LEN} 位纯数字）"
+                        ],
+                        None,
+                        None,
+                    )
+                # Standard PG SUBSTRING(expr FROM start [FOR len]) / SUBSTRING(expr FROM pattern)
+                if fn == "SUBSTRING" and len(args) == 1:
+                    pdepth = 0
+                    cdepth = 0
+                    from_pos = None
+                    for_pos = None
+                    for k_sub, t_sub in enumerate(arg_inner):
+                        if t_sub.kind == "SYM" and t_sub.text == "(":
+                            pdepth += 1
+                        elif t_sub.kind == "SYM" and t_sub.text == ")":
+                            pdepth = max(0, pdepth - 1)
+                        elif pdepth == 0 and t_sub.kind == "WORD" and t_sub.upper == "CASE":
+                            cdepth += 1
+                        elif pdepth == 0 and t_sub.kind == "WORD" and t_sub.upper == "END":
+                            cdepth = max(0, cdepth - 1)
+                        elif pdepth == 0 and cdepth == 0 and t_sub.kind == "WORD":
+                            if from_pos is None and t_sub.upper == "FROM":
+                                from_pos = k_sub
+                            elif from_pos is not None and for_pos is None and t_sub.upper == "FOR":
+                                for_pos = k_sub
+                    if from_pos is not None and from_pos > 0:
+                        sub_src = arg_inner[:from_pos]
+                        sub_from = arg_inner[from_pos + 1 : (for_pos if for_pos is not None else len(arg_inner))]
+                        sub_for = arg_inner[for_pos + 1 :] if for_pos is not None else None
+                        src_toks = _unwrap_expr_casts(sub_src)
+                        if (
+                            len(src_toks) == 1
+                            and src_toks[0].kind == "STR"
+                            and not PLACEHOLDER_LITERAL_RE.match(src_toks[0].text)
+                        ):
+                            raw_s = src_toks[0].text
+                            ft = _unwrap_expr_casts(sub_from)
+                            sliced: str | None = None
+                            if len(ft) == 1 and ft[0].kind == "NUM" and PURE_DIGITS_RE.match(ft[0].text):
+                                start_idx = max(0, int(ft[0].text) - 1)
+                                if sub_for is not None:
+                                    lt = _unwrap_expr_casts(sub_for)
+                                    if len(lt) == 1 and lt[0].kind == "NUM" and PURE_DIGITS_RE.match(lt[0].text):
+                                        sliced = raw_s[start_idx : start_idx + int(lt[0].text)]
+                                else:
+                                    sliced = raw_s[start_idx:]
+                            elif len(ft) == 1 and ft[0].kind == "STR" and sub_for is None:
+                                try:
+                                    m_re = re.search(ft[0].text, raw_s)
+                                    if m_re is not None:
+                                        sliced = m_re.group(1) if m_re.lastindex else m_re.group(0)
+                                except re.error:
+                                    sliced = None
+                            if sliced is not None:
+                                return _analyze_id_literal(
+                                    sliced,
+                                    fn_line,
+                                    allow_dash_root=allow_dash_root,
+                                    is_concat_part=is_concat_part,
+                                    guarded_placeholders=guarded_placeholders,
+                                    col_desc=col_desc,
+                                    label=label,
+                                )
+                        src_errs, _, _ = _analyze_id_expr(
+                            sub_src,
+                            allow_dash_root=False,
+                            is_concat_part=True,
+                            guarded_placeholders=guarded_placeholders,
+                            derived_map=derived_map,
+                            visiting=visiting,
+                            col_desc=col_desc,
+                            label=label,
+                        )
+                        return src_errs, 0, None
+
+                if args:
+                    src_toks = _unwrap_expr_casts(args[0])
+                    if len(src_toks) == 1 and src_toks[0].kind == "STR" and not PLACEHOLDER_LITERAL_RE.match(src_toks[0].text):
+                        raw_s = src_toks[0].text
+                        sliced = None
+                        if fn == "LEFT" and len(args) == 2:
+                            lt = _unwrap_expr_casts(args[1])
+                            if len(lt) == 1 and lt[0].kind == "NUM" and PURE_DIGITS_RE.match(lt[0].text):
+                                sliced = raw_s[: int(lt[0].text)]
+                        elif fn == "RIGHT" and len(args) == 2:
+                            lt = _unwrap_expr_casts(args[1])
+                            if len(lt) == 1 and lt[0].kind == "NUM" and PURE_DIGITS_RE.match(lt[0].text):
+                                n_r = int(lt[0].text)
+                                sliced = raw_s[-n_r:] if n_r > 0 else ""
+                        elif fn in ("SUBSTR", "SUBSTRING") and len(args) in (2, 3):
+                            st = _unwrap_expr_casts(args[1])
+                            if len(st) == 1 and st[0].kind == "NUM" and PURE_DIGITS_RE.match(st[0].text):
+                                start_idx = max(0, int(st[0].text) - 1)
+                                if len(args) == 3:
+                                    lt = _unwrap_expr_casts(args[2])
+                                    if len(lt) == 1 and lt[0].kind == "NUM" and PURE_DIGITS_RE.match(lt[0].text):
+                                        sliced = raw_s[start_idx : start_idx + int(lt[0].text)]
+                                else:
+                                    sliced = raw_s[start_idx:]
+                        if sliced is not None:
+                            return _analyze_id_literal(
+                                sliced,
+                                fn_line,
+                                allow_dash_root=allow_dash_root,
+                                is_concat_part=is_concat_part,
+                                guarded_placeholders=guarded_placeholders,
+                                col_desc=col_desc,
+                                label=label,
+                            )
+                    # Otherwise check source expression for non-digit/forbidden parts (skip >20 on source if bounded by slice)
+                    src_errs, _, _ = _analyze_id_expr(
+                        args[0],
+                        allow_dash_root=False,
+                        is_concat_part=True,
+                        guarded_placeholders=guarded_placeholders,
+                        derived_map=derived_map,
+                        visiting=visiting,
+                        col_desc=col_desc,
+                        label=label,
+                    )
+                    return src_errs, 0, None
+                return [], 0, None
+
+            if fn in ("TRIM", "BTRIM", "LTRIM", "RTRIM", "UPPER", "LOWER"):
+                hit = _find_forbidden_id_func(arg_inner)
+                if hit is not None:
+                    return (
+                        [
+                            f"[{label}] [规则 7.1] 第 {hit[1]} 行 {col_desc} 禁止使用 {hit[0]}(...) 生成 ID"
+                        ],
+                        None,
+                        None,
+                    )
+                # Standard PG TRIM([LEADING | TRAILING | BOTH] [chars] FROM expr)
+                if fn == "TRIM" and len(args) == 1:
+                    pdepth = 0
+                    cdepth = 0
+                    from_pos = None
+                    for k_tr, t_tr in enumerate(arg_inner):
+                        if t_tr.kind == "SYM" and t_tr.text == "(":
+                            pdepth += 1
+                        elif t_tr.kind == "SYM" and t_tr.text == ")":
+                            pdepth = max(0, pdepth - 1)
+                        elif pdepth == 0 and t_tr.kind == "WORD" and t_tr.upper == "CASE":
+                            cdepth += 1
+                        elif pdepth == 0 and t_tr.kind == "WORD" and t_tr.upper == "END":
+                            cdepth = max(0, cdepth - 1)
+                        elif pdepth == 0 and cdepth == 0 and t_tr.kind == "WORD" and t_tr.upper == "FROM":
+                            from_pos = k_tr
+                            break
+                    if from_pos is not None:
+                        prefix_tr = arg_inner[:from_pos]
+                        src_tr = arg_inner[from_pos + 1 :]
+                        trim_mode = "BOTH"
+                        idx_p = 0
+                        if prefix_tr and prefix_tr[0].kind == "WORD" and prefix_tr[0].upper in ("LEADING", "TRAILING", "BOTH"):
+                            trim_mode = prefix_tr[0].upper
+                            idx_p = 1
+                        chars_toks = _unwrap_expr_casts(prefix_tr[idx_p:])
+                        trim_chars = " "
+                        chars_known = True
+                        if chars_toks:
+                            if len(chars_toks) == 1 and chars_toks[0].kind == "STR":
+                                trim_chars = chars_toks[0].text
+                            else:
+                                chars_known = False
+                        src_u = _unwrap_expr_casts(src_tr)
+                        if (
+                            chars_known
+                            and len(src_u) == 1
+                            and src_u[0].kind == "STR"
+                            and not PLACEHOLDER_LITERAL_RE.match(src_u[0].text)
+                        ):
+                            raw_s = src_u[0].text
+                            if trim_mode == "LEADING":
+                                trimmed_s = raw_s.lstrip(trim_chars)
+                            elif trim_mode == "TRAILING":
+                                trimmed_s = raw_s.rstrip(trim_chars)
+                            else:
+                                trimmed_s = raw_s.strip(trim_chars)
+                            return _analyze_id_literal(
+                                trimmed_s,
+                                fn_line,
+                                allow_dash_root=allow_dash_root,
+                                is_concat_part=is_concat_part,
+                                guarded_placeholders=guarded_placeholders,
+                                col_desc=col_desc,
+                                label=label,
+                            )
+                        return _analyze_id_expr(
+                            src_tr,
+                            allow_dash_root=allow_dash_root,
+                            is_concat_part=is_concat_part,
+                            guarded_placeholders=guarded_placeholders,
+                            derived_map=derived_map,
+                            visiting=visiting,
+                            col_desc=col_desc,
+                            label=label,
+                        )
+                if len(args) == 1:
+                    if fn in ("TRIM", "BTRIM", "LTRIM", "RTRIM"):
+                        u0 = _unwrap_expr_casts(args[0])
+                        if len(u0) == 1 and u0[0].kind == "STR" and not PLACEHOLDER_LITERAL_RE.match(u0[0].text):
+                            raw_s = u0[0].text
+                            trimmed_s = (
+                                raw_s.lstrip(" ")
+                                if fn == "LTRIM"
+                                else (raw_s.rstrip(" ") if fn == "RTRIM" else raw_s.strip(" "))
+                            )
+                            return _analyze_id_literal(
+                                trimmed_s,
+                                fn_line,
+                                allow_dash_root=allow_dash_root,
+                                is_concat_part=is_concat_part,
+                                guarded_placeholders=guarded_placeholders,
+                                col_desc=col_desc,
+                                label=label,
+                            )
+                    return _analyze_id_expr(
+                        args[0],
+                        allow_dash_root=allow_dash_root,
+                        is_concat_part=is_concat_part,
+                        guarded_placeholders=guarded_placeholders,
+                        derived_map=derived_map,
+                        visiting=visiting,
+                        col_desc=col_desc,
+                        label=label,
+                    )
+                if len(args) == 2 and fn in ("TRIM", "BTRIM", "LTRIM", "RTRIM"):
+                    u0 = _unwrap_expr_casts(args[0])
+                    u1 = _unwrap_expr_casts(args[1])
+                    if (
+                        len(u0) == 1
+                        and u0[0].kind == "STR"
+                        and not PLACEHOLDER_LITERAL_RE.match(u0[0].text)
+                        and len(u1) == 1
+                        and u1[0].kind == "STR"
+                    ):
+                        raw_s = u0[0].text
+                        chars = u1[0].text
+                        trimmed_s = (
+                            raw_s.lstrip(chars)
+                            if fn == "LTRIM"
+                            else (raw_s.rstrip(chars) if fn == "RTRIM" else raw_s.strip(chars))
+                        )
+                        return _analyze_id_literal(
+                            trimmed_s,
+                            fn_line,
+                            allow_dash_root=allow_dash_root,
+                            is_concat_part=is_concat_part,
+                            guarded_placeholders=guarded_placeholders,
+                            col_desc=col_desc,
+                            label=label,
+                        )
+                    return _analyze_id_expr(
+                        args[0],
+                        allow_dash_root=allow_dash_root,
+                        is_concat_part=is_concat_part,
+                        guarded_placeholders=guarded_placeholders,
+                        derived_map=derived_map,
+                        visiting=visiting,
+                        col_desc=col_desc,
+                        label=label,
+                    )
+                return [], 0, None
+
+            if fn == "REPLACE":
+                hit = _find_forbidden_id_func(arg_inner)
+                if hit is not None:
+                    return (
+                        [
+                            f"[{label}] [规则 7.1] 第 {hit[1]} 行 {col_desc} 禁止对 {hit[0]}(...) 做 REPLACE 生成 ID"
+                        ],
+                        None,
+                        None,
+                    )
+                if len(args) == 3:
+                    u0, u1, u2 = (_unwrap_expr_casts(a) for a in args)
+                    if all(len(u) == 1 and u[0].kind == "STR" for u in (u0, u1, u2)):
+                        if not PLACEHOLDER_LITERAL_RE.match(u0[0].text):
+                            replaced = u0[0].text.replace(u1[0].text, u2[0].text)
+                            return _analyze_id_literal(
+                                replaced,
+                                fn_line,
+                                allow_dash_root=allow_dash_root,
+                                is_concat_part=is_concat_part,
+                                guarded_placeholders=guarded_placeholders,
+                                col_desc=col_desc,
+                                label=label,
+                            )
+                return [], 0, None
+
+            if fn == "TO_CHAR" and len(args) >= 2:
+                errs = []
+                hit = _find_forbidden_id_func(args[0])
+                if hit is not None:
+                    errs.append(
+                        f"[{label}] [规则 7.1] 第 {hit[1]} 行 {col_desc} 禁止在 TO_CHAR 中使用 {hit[0]}(...)"
+                    )
+                fmt_toks = _unwrap_expr_casts(args[1])
+                if len(fmt_toks) == 1 and fmt_toks[0].kind == "STR":
+                    fmt = fmt_toks[0].text
+                    remainder = TO_CHAR_NUMERIC_TOKEN_RE.sub("", fmt)
+                    if remainder and not PURE_DIGITS_RE.match(remainder):
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {fmt_toks[0].line} 行 {col_desc} 中 TO_CHAR 格式 '{fmt}' 会生成非数字字符"
+                        )
+                        return errs, None, None
+                    min_w = len(remainder)
+                    max_w = len(remainder)
+                    for m_tok in TO_CHAR_NUMERIC_TOKEN_RE.finditer(fmt):
+                        key = m_tok.group(0).upper()
+                        min_w += TO_CHAR_FIXED_WIDTHS.get(key, 0)
+                        max_w += TO_CHAR_MAX_WIDTHS.get(key, 0)
+                    if min_w > NUMERIC_ID_MAX_LEN:
+                        errs.append(
+                            f"[{label}] [规则 7.1] 第 {fmt_toks[0].line} 行 {col_desc} 中 TO_CHAR 格式 '{fmt}' 生成长度至少为 {min_w} 位，超过 {NUMERIC_ID_MAX_LEN} 位上限"
+                        )
+                    return errs, min_w, max_w
+                return errs, 0, None
+
+            # Any other function call: still block nested md5 / gen_random_uuid / uuid_generate_v*
+            hit = _find_forbidden_id_func(arg_inner)
+            if hit is not None:
+                return (
+                    [
+                        f"[{label}] [规则 7.1] 第 {hit[1]} 行 {col_desc} 禁止使用 {hit[0]}(...) 生成 ID"
+                    ],
+                    None,
+                    None,
+                )
+            return [], 0, None
+
+    # Table/derived column reference: col or alias.col
+    col_parts, col_next, _ = _read_qualified_name(toks, 0)
+    if col_parts and col_next == len(toks):
+        resolved_key: tuple[str, str] | None = None
+        if len(col_parts) == 2 and col_parts[0] in derived_map and col_parts[1] in derived_map[col_parts[0]]:
+            resolved_key = (col_parts[0], col_parts[1])
+        elif len(col_parts) == 1:
+            matches = [
+                (al, col_parts[0])
+                for al, cmap in derived_map.items()
+                if col_parts[0] in cmap
+            ]
+            if len(matches) == 1:
+                resolved_key = matches[0]
+        if resolved_key is not None and resolved_key not in visiting:
+            errs = []
+            mins = []
+            maxs = []
+            next_visiting = visiting | {resolved_key}
+            for src_expr, src_derived, src_guarded in derived_map[resolved_key[0]][resolved_key[1]]:
+                merged_derived = {**derived_map, **src_derived}
+                s_errs, s_min, s_max = _analyze_id_expr(
+                    src_expr,
+                    allow_dash_root=allow_dash_root,
+                    is_concat_part=is_concat_part,
+                    guarded_placeholders=guarded_placeholders | src_guarded,
+                    derived_map=merged_derived,
+                    visiting=next_visiting,
+                    col_desc=col_desc,
+                    label=label,
+                )
+                errs.extend(s_errs)
+                if s_min is not None:
+                    mins.append(s_min)
+                if s_max is not None:
+                    maxs.append(s_max)
+            return errs, (min(mins) if mins else None), (max(maxs) if maxs else None)
+        # Opaque database table column reference -> allowed
+        return [], 0, None
+
+    # Complex expression fallback (e.g., arithmetic max+1, window expr): still block forbidden hash/UUID funcs
+    hit = _find_forbidden_id_func(toks)
+    if hit is not None:
+        return (
+            [
+                f"[{label}] [规则 7.1] 第 {hit[1]} 行 {col_desc} 禁止使用 {hit[0]}(...) 生成 ID"
+            ],
+            None,
+            None,
+        )
+    return [], 0, None
+
+
+SetAssignment = tuple[str, list[Token], DerivedTableMap, set[str]]
+
+
+def _parse_set_assignments(set_toks: Sequence[Token]) -> list[SetAssignment]:
+    """Parse UPDATE SET assignments (col = expr and (c1, c2) = (e1, e2) / (SELECT ...)), preserving subquery context."""
+    results: list[SetAssignment] = []
+    for item in _split_top_level_commas(set_toks):
+        if not item:
+            continue
+        pdepth = 0
+        eq_pos = None
+        for idx, t in enumerate(item):
+            if t.kind == "SYM" and t.text == "(":
+                pdepth += 1
+            elif t.kind == "SYM" and t.text == ")":
+                pdepth = max(0, pdepth - 1)
+            elif pdepth == 0 and t.kind == "SYM" and t.text == "=":
+                eq_pos = idx
+                break
+        if eq_pos is None or eq_pos == 0 or eq_pos + 1 >= len(item):
+            continue
+        lhs = item[:eq_pos]
+        rhs = item[eq_pos + 1 :]
+        if len(lhs) == 1 and lhs[0].is_ident:
+            results.append((_norm_ident(lhs[0]), rhs, {}, set()))
+        elif lhs[0].kind == "SYM" and lhs[0].text == "(":
+            c_inner, after_l = _extract_paren_group(lhs, 0)
+            if after_l == len(lhs):
+                cols = [_norm_ident(c[0]) for c in _split_top_level_commas(c_inner) if c and c[0].is_ident]
+                rhs_clean = rhs[1:] if rhs and rhs[0].kind == "WORD" and rhs[0].upper == "ROW" else rhs
+                if rhs_clean and rhs_clean[0].kind == "SYM" and rhs_clean[0].text == "(":
+                    r_inner, after_r = _extract_paren_group(rhs_clean, 0)
+                    if after_r == len(rhs_clean):
+                        r_clean = _strip_outer_parens(r_inner)
+                        if r_clean and r_clean[0].kind == "WORD" and r_clean[0].upper in ("SELECT", "VALUES"):
+                            for br in _iter_query_branches(r_clean):
+                                if br and br[0].kind == "WORD" and br[0].upper == "VALUES":
+                                    for row in _parse_values_tuples(br[1:]):
+                                        for c_i, cname in enumerate(cols):
+                                            if c_i < len(row):
+                                                results.append((cname, row[c_i], {}, set()))
+                                elif br and br[0].kind == "WORD" and br[0].upper == "SELECT":
+                                    projs, sub_derived, sub_guarded = _extract_select_parts(br)
+                                    for c_i, cname in enumerate(cols):
+                                        if c_i < len(projs):
+                                            results.append((cname, projs[c_i][0], sub_derived, sub_guarded))
+                        else:
+                            vals = _split_top_level_commas(r_inner)
+                            for c_i, cname in enumerate(cols):
+                                if c_i < len(vals):
+                                    results.append((cname, vals[c_i], {}, set()))
+    return results
+
+
+def _check_numeric_id_rules(stmt: Sequence[Token], label: str, problems: list[str]) -> None:
+    """Enforce Rule 7.1 (<=20-digit pure numeric IDs) on INSERT / UPDATE of target master-data tables."""
+    if not stmt:
+        return
+    head = stmt[0].upper
+    n = len(stmt)
+
+    if head == "INSERT" and n >= 3 and stmt[1].upper == "INTO":
+        tparts, j, _ = _read_qualified_name(stmt, 2)
+        col_rules = _lookup_numeric_id_columns(tparts)
+        if not col_rules:
+            return
+        full_tbl = ".".join(tparts)
+
+        # Skip optional AS alias
+        if j < n and stmt[j].upper == "AS":
+            j += 2
+        elif j < n and stmt[j].is_ident and stmt[j].upper not in ("VALUES", "SELECT", "DEFAULT"):
+            j += 1
+
+        # Explicit target column list
+        target_cols: list[str] = []
+        if j < n and stmt[j].kind == "SYM" and stmt[j].text == "(":
+            inner_cols, after_cols = _extract_paren_group(stmt, j)
+            inner_clean = _strip_outer_parens(inner_cols)
+            # Distinguish target column list from parenthesized (SELECT ...) / (VALUES ...)
+            if not (inner_clean and inner_clean[0].kind == "WORD" and inner_clean[0].upper in ("SELECT", "VALUES")):
+                target_cols = [
+                    _norm_ident(c[0]) for c in _split_top_level_commas(inner_cols) if c and c[0].is_ident
+                ]
+                j = after_cols
+
+        # Locate top-level ON CONFLICT / RETURNING
+        pdepth = 0
+        cdepth = 0
+        on_conflict_pos = None
+        returning_pos = None
+        for k in range(j, n):
+            t = stmt[k]
+            if t.kind == "SYM" and t.text == "(":
+                pdepth += 1
+            elif t.kind == "SYM" and t.text == ")":
+                pdepth = max(0, pdepth - 1)
+            elif pdepth == 0 and t.kind == "WORD" and t.upper == "CASE":
+                cdepth += 1
+            elif pdepth == 0 and t.kind == "WORD" and t.upper == "END":
+                cdepth = max(0, cdepth - 1)
+            elif pdepth == 0 and cdepth == 0 and t.kind == "WORD":
+                if on_conflict_pos is None and t.upper == "ON" and k + 1 < n and stmt[k + 1].upper == "CONFLICT":
+                    on_conflict_pos = k
+                elif returning_pos is None and t.upper == "RETURNING":
+                    returning_pos = k
+                    break
+
+        body_end = on_conflict_pos if on_conflict_pos is not None else (returning_pos if returning_pos is not None else n)
+        body = stmt[j:body_end]
+
+        if target_cols and body:
+            for br in _iter_query_branches(body):
+                if br and br[0].kind == "WORD" and br[0].upper == "VALUES":
+                    rows = _parse_values_tuples(br[1:])
+                    for row in rows:
+                        for c_idx, cname in enumerate(target_cols):
+                            if cname in col_rules and c_idx < len(row):
+                                errs, _, _ = _analyze_id_expr(
+                                    row[c_idx],
+                                    allow_dash_root=col_rules[cname]["allow_dash_root"],
+                                    is_concat_part=False,
+                                    guarded_placeholders=set(),
+                                    derived_map={},
+                                    visiting=frozenset(),
+                                    col_desc=f"{full_tbl}.{cname}",
+                                    label=label,
+                                )
+                                problems.extend(errs)
+                elif br and br[0].kind == "WORD" and br[0].upper == "SELECT":
+                    projs, derived_map, guarded = _extract_select_parts(br)
+                    for c_idx, cname in enumerate(target_cols):
+                        if cname in col_rules and c_idx < len(projs):
+                            errs, _, _ = _analyze_id_expr(
+                                projs[c_idx][0],
+                                allow_dash_root=col_rules[cname]["allow_dash_root"],
+                                is_concat_part=False,
+                                guarded_placeholders=guarded,
+                                derived_map=derived_map,
+                                visiting=frozenset(),
+                                col_desc=f"{full_tbl}.{cname}",
+                                label=label,
+                            )
+                            problems.extend(errs)
+
+        # Also validate ON CONFLICT ... DO UPDATE SET ...
+        if on_conflict_pos is not None:
+            oc_end = returning_pos if returning_pos is not None else n
+            oc_toks = stmt[on_conflict_pos:oc_end]
+            pdepth = 0
+            set_pos = None
+            where_pos = None
+            for k, t in enumerate(oc_toks):
+                if t.kind == "SYM" and t.text == "(":
+                    pdepth += 1
+                elif t.kind == "SYM" and t.text == ")":
+                    pdepth = max(0, pdepth - 1)
+                elif pdepth == 0 and t.kind == "WORD":
+                    if set_pos is None and t.upper == "SET":
+                        set_pos = k
+                    elif set_pos is not None and t.upper == "WHERE":
+                        where_pos = k
+                        break
+            if set_pos is not None:
+                set_slice = oc_toks[set_pos + 1 : (where_pos if where_pos is not None else len(oc_toks))]
+                oc_guarded = _extract_guarded_placeholders(oc_toks[where_pos + 1 :] if where_pos is not None else [])
+                for cname, expr_toks, extra_derived, extra_guarded in _parse_set_assignments(set_slice):
+                    if cname in col_rules:
+                        errs, _, _ = _analyze_id_expr(
+                            expr_toks,
+                            allow_dash_root=col_rules[cname]["allow_dash_root"],
+                            is_concat_part=False,
+                            guarded_placeholders=oc_guarded | extra_guarded,
+                            derived_map=extra_derived,
+                            visiting=frozenset(),
+                            col_desc=f"{full_tbl}.{cname}",
+                            label=label,
+                        )
+                        problems.extend(errs)
+
+    elif head == "UPDATE":
+        j = 1
+        if j < n and stmt[j].upper == "ONLY":
+            j += 1
+        tparts, j, _ = _read_qualified_name(stmt, j)
+        col_rules = _lookup_numeric_id_columns(tparts)
+        if not col_rules:
+            return
+        full_tbl = ".".join(tparts)
+
+        pdepth = 0
+        cdepth = 0
+        set_pos = None
+        from_pos = None
+        where_pos = None
+        ret_pos = None
+        for k in range(j, n):
+            t = stmt[k]
+            if t.kind == "SYM" and t.text == "(":
+                pdepth += 1
+            elif t.kind == "SYM" and t.text == ")":
+                pdepth = max(0, pdepth - 1)
+            elif pdepth == 0 and t.kind == "WORD" and t.upper == "CASE":
+                cdepth += 1
+            elif pdepth == 0 and t.kind == "WORD" and t.upper == "END":
+                cdepth = max(0, cdepth - 1)
+            elif pdepth == 0 and cdepth == 0 and t.kind == "WORD":
+                u = t.upper
+                if set_pos is None and u == "SET":
+                    set_pos = k
+                elif set_pos is not None and from_pos is None and where_pos is None and u == "FROM":
+                    from_pos = k
+                elif set_pos is not None and where_pos is None and u == "WHERE":
+                    where_pos = k
+                elif set_pos is not None and ret_pos is None and u == "RETURNING":
+                    ret_pos = k
+                    break
+
+        if set_pos is None:
+            return
+        set_end = (
+            from_pos
+            if from_pos is not None
+            else (where_pos if where_pos is not None else (ret_pos if ret_pos is not None else n))
+        )
+        from_end = where_pos if where_pos is not None else (ret_pos if ret_pos is not None else n)
+        where_end = ret_pos if ret_pos is not None else n
+
+        set_toks = stmt[set_pos + 1 : set_end]
+        from_toks = stmt[from_pos + 1 : from_end] if from_pos is not None else []
+        where_toks = stmt[where_pos + 1 : where_end] if where_pos is not None else []
+
+        derived_map = _extract_derived_tables(from_toks)
+        guarded = _extract_guarded_placeholders(where_toks)
+
+        for cname, expr_toks, extra_derived, extra_guarded in _parse_set_assignments(set_toks):
+            if cname in col_rules:
+                merged_derived = {**derived_map, **extra_derived}
+                errs, _, _ = _analyze_id_expr(
+                    expr_toks,
+                    allow_dash_root=col_rules[cname]["allow_dash_root"],
+                    is_concat_part=False,
+                    guarded_placeholders=guarded | extra_guarded,
+                    derived_map=merged_derived,
+                    visiting=frozenset(),
+                    col_desc=f"{full_tbl}.{cname}",
+                    label=label,
+                )
+                problems.extend(errs)
+
+
 def analyze_statements(
     stmts: Sequence[Sequence[Token]],
     label: str,
@@ -1680,6 +3771,10 @@ def analyze_statements(
         # Query-level bare object & dialect scan (FROM / JOIN / REFERENCES / subqueries)
         _check_bare_objects_in_queries(stmt, label, problems)
 
+        # Rule 7.1: Strict <=20-digit pure numeric ID hard gate on target master-data tables
+        if head in ("INSERT", "UPDATE"):
+            _check_numeric_id_rules(stmt, label, problems)
+
     # Rule 3.3: Unclosed BEGIN at EOF
     if in_tx:
         problems.append(
@@ -2028,7 +4123,7 @@ def check_work_item(
 
 
 def run_selftest() -> dict[str, object]:
-    """Built-in regression suite covering CloudHIS SQL rules 1.1 ~ 6.4 and Yunxiao field rules."""
+    """Built-in regression suite covering CloudHIS SQL rules 1.1 ~ 6.4, Rule 7.1, and Yunxiao field rules."""
     import tempfile
 
     valid_cases = [
@@ -2106,6 +4201,23 @@ def run_selftest() -> dict[str, object]:
             "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'df_yiliaogl' AND c.relname = 'ca_qianmingxx_ylgl' AND a.attnum > 0;",
         ),
+        (
+            "rule_7_1_valid_numeric_and_lpad_and_placeholder",
+            "INSERT INTO df_zhushuju.gy_caidan (yingyongid, caidanid, shangjicdid, gongnengid) "
+            "VALUES ('820102', '8208201020000008202', '-', '8202'), "
+            "('820102', '12345678901234567890', NULL, NULL);\n"
+            "INSERT INTO df_zhushuju.gy_caidan (yingyongid, caidanid, shangjicdid, gongnengid) "
+            "SELECT y.yingyongid, '820' || lpad(y.yingyongid, 6, '0') || lpad(g.gongnengid, 10, '0'), "
+            "'-', g.gongnengid "
+            "FROM df_zhushuju.gy_yingyong y JOIN df_zhushuju.gy_gongneng g ON y.xitongid = g.xitongid "
+            "WHERE y.yingyongid = '820102';\n"
+            "INSERT INTO df_zhushuju.gy_gongneng (xitongid, gongnengid, gongnengmc) "
+            "SELECT CASE WHEN '__SYS_ID__' NOT LIKE '!_!_%' ESCAPE '!' THEN '__SYS_ID__' END, "
+            "CASE WHEN '__FUNC_ID__' NOT LIKE '!_!_%' ESCAPE '!' THEN '__FUNC_ID__' END, '测试' "
+            "WHERE '__FUNC_ID__' NOT LIKE '!_!_%' ESCAPE '!';\n"
+            "UPDATE df_zhushuju.gy_caidan t SET caidanid = m.new_id "
+            "FROM df_zhushuju.tmp_menu_map m WHERE t.caidanid = m.old_id;",
+        ),
     ]
 
     for name, sql in valid_cases:
@@ -2154,6 +4266,24 @@ def run_selftest() -> dict[str, object]:
         ("6.3.3_dup_alter_col_type", "ALTER TABLE df_jj_zhuyuan.zy_feiyong1 ALTER COLUMN shangchuanlsh TYPE varchar(50);\nALTER TABLE df_jj_zhuyuan.zy_feiyong1 ALTER COLUMN shangchuanlsh TYPE varchar(100);", "规则 6.3.3"),
         ("6.4_drop_view_no_if_exists", "DROP VIEW df_jj_zhuyuan.v_zy_bingren_brief;\nCREATE VIEW df_jj_zhuyuan.v_zy_bingren_brief AS SELECT id FROM df_jj_zhuyuan.zy_bingrenxx;", "规则 6.4"),
         ("6.4_drop_view_non_adjacent", "DROP VIEW IF EXISTS df_jj_zhuyuan.v_a;\nDROP VIEW IF EXISTS df_jj_zhuyuan.v_b;\nCREATE VIEW df_jj_zhuyuan.v_a AS SELECT id FROM df_jj_zhuyuan.zy_bingrenxx;\nCREATE VIEW df_jj_zhuyuan.v_b AS SELECT id FROM df_jj_zhuyuan.zy_bingrenxx;", "规则 6.4"),
+        ("7.1_md5_func", "INSERT INTO df_zhushuju.gy_caidan (caidanid, shangjicdid) VALUES (md5('vte-menu:820102:8202'), '-');", "规则 7.1"),
+        ("7.1_md5_literal", "INSERT INTO df_zhushuju.gy_caidan (caidanid, shangjicdid) VALUES ('66cfc8cda8f56d891effebce112fdccd', '-');", "规则 7.1"),
+        ("7.1_uuid_func", "INSERT INTO df_zhushuju.gy_zujian (zujianid, caidanid) VALUES (gen_random_uuid(), '8208201020000008202');", "规则 7.1"),
+        ("7.1_uuid_literal", "INSERT INTO df_zhushuju.gy_zujianqx (zujianid, caidanid) VALUES ('550e8400-e29b-41d4-a716-446655440000', '8208201020000008202');", "规则 7.1"),
+        ("7.1_21_digits", "INSERT INTO df_zhushuju.gy_gongneng (gongnengid) VALUES ('123456789012345678901');", "规则 7.1"),
+        ("7.1_alpha_underscore", "INSERT INTO df_zhushuju.gy_caidan (caidanid, shangjicdid) VALUES ('emg_menu_qc_ops_folder', '-');", "规则 7.1"),
+        ("7.1_lpad_md5_bypass", "INSERT INTO df_zhushuju.gy_caidan (caidanid) VALUES ('820' || lpad(md5('x'), 16, '0'));", "规则 7.1"),
+        ("7.1_overlong_concat", "UPDATE df_zhushuju.gy_caidan SET caidanid = '820' || lpad(yingyongid, 19, '0') WHERE yingyongid = '820102';", "规则 7.1"),
+        ("7.1_shujuqx_gongnengid", "INSERT INTO df_zhushuju.gy_shujuqx (shujuqxid, gongnengid) VALUES ('8200000000000000001', 'emg_menu_qc_ops_folder');", "规则 7.1"),
+        ("7.1_unescaped_like_guard", "INSERT INTO df_zhushuju.gy_caidan (caidanid, shangjicdid) SELECT '8208201020000008202', '__PARENT_ID__' WHERE '__PARENT_ID__' NOT LIKE '__%';", "规则 7.1"),
+        ("7.1_bogus_like_guard", "INSERT INTO df_zhushuju.gy_caidan (caidanid, shangjicdid) SELECT '8208201020000008202', '__PARENT_ID__' WHERE '__PARENT_ID__' NOT LIKE 'abc%';", "规则 7.1"),
+        ("7.1_concat_case_max_overflow", "UPDATE df_zhushuju.gy_caidan SET caidanid = '820' || CASE WHEN yingyongid = '820102' THEN lpad(yingyongid, 19, '0') ELSE '1' END WHERE yingyongid = '820102';", "规则 7.1"),
+        ("7.1_typed_uuid_literal", "INSERT INTO df_zhushuju.gy_caidan (caidanid) VALUES (uuid '550e8400-e29b-41d4-a716-446655440000');", "规则 7.1"),
+        ("7.1_paren_values", "INSERT INTO df_zhushuju.gy_caidan (caidanid) (VALUES ('emg_menu_qc_ops_folder'));", "规则 7.1"),
+        ("7.1_substring_from", "INSERT INTO df_zhushuju.gy_caidan (caidanid) VALUES (substring('emg_menu_qc_ops_folder' FROM 1 FOR 12));", "规则 7.1"),
+        ("7.1_trim_from", "INSERT INTO df_zhushuju.gy_caidan (caidanid) VALUES (trim(both ' ' FROM 'emg_menu_bad'));", "规则 7.1"),
+        ("7.1_gongneng_shangjignid", "INSERT INTO df_zhushuju.gy_gongneng (gongnengid, shangjignid) VALUES ('82020001', 'emg_parent_bad');", "规则 7.1"),
+        ("7.1_caidangjl_gongnengid", "INSERT INTO df_zhushuju.gy_caidangjl (caidangjlid, yingyongid, gongnengid, caidanid, shunxuhao) VALUES ('1', '820102', 'emg_gn_bad', '8208201020000008202', 1);", "规则 7.1"),
     ]
 
     for name, sql, expected_tag in invalid_cases:
@@ -2193,7 +4323,7 @@ def run_selftest() -> dict[str, object]:
         "ok": True,
         "validCasesChecked": len(valid_cases) + 1,
         "invalidCasesChecked": len(invalid_cases) + 2,
-        "rulesCovered": "1.1-1.3, 2.1-2.6, 3.1-3.5, 4.1-4.6, 5.1-5.4, 6.1-6.4, yunxiao-field",
+        "rulesCovered": "1.1-1.3, 2.1-2.6, 3.1-3.5, 4.1-4.6, 5.1-5.4, 6.1-6.4, 7.1, yunxiao-field",
     }
 
 
@@ -2332,7 +4462,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("  -", p)
         return 1
     print(
-        "PASS: SQL 变更符合 CloudHIS 平台拦截规范（1.1~6.4）与云效数据变更规范（可直接执行）"
+        "PASS: SQL 变更符合 CloudHIS 平台拦截规范（1.1~6.4）、主数据 ID 硬门禁（7.1）与云效数据变更规范（静态门禁通过，不等同于运行期 PostgreSQL 执行验证）"
     )
     return 0
 
