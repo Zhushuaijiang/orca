@@ -29,6 +29,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import html
+from html.parser import HTMLParser
+import inspect
 import json
 import os
 import pathlib
@@ -49,6 +51,15 @@ SPACE_ID = "861cf73fff19343cb479aca872"  # HIS客户需求反馈
 PAGE_SIZE = 50
 MAX_SEARCH_DEPTH = 10000  # 云效 search_workitems 限制：page * perPage <= 10000
 PASS_THRESHOLD = 60
+RECTIFY_SKIP_STATUSES = frozenset({"发布完成", "已完成"})
+SECTION_KEYS = (
+    "需求或问题描述",
+    "相关截图",
+    "目标",
+    "提出科室/角色",
+    "相关材料",
+    "注意事项",
+)
 
 DEFAULT_MCP_URL = "https://openapi-rdc.aliyuncs.com/ai/mcp?toolsets=organization-management,project-management"
 
@@ -612,6 +623,93 @@ def was_notified(serial_number: str, issues_hash: str, channel: str) -> bool:
     return len(rows) > 0
 
 
+_ZERO_WIDTH_RX = re.compile(r"[\u200b\u200c\u200d\ufeff]")
+
+
+def _normalize_fingerprint_text(text: object) -> str:
+    """归一化指纹文本：剔除零宽字符并折叠空白，None 与空串等价。"""
+    if text is None:
+        return ""
+    cleaned = _ZERO_WIDTH_RX.sub("", str(text))
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def content_snapshot_signature(
+    subject: object,
+    system_field: object,
+    sections: dict | None,
+    attachment_count: int | None,
+) -> str:
+    """生成工单核心内容指纹，用于在规则升级导致 issues_hash 变化时识别内容是否真有改动。
+
+    注意：attachment_count 严格使用云效原始独立附件数（与 PG audit_items.attachment_count 对齐），
+    不混入富文本内嵌媒体数，确保与历史 PG 快照可比；已知边界为「仅增删内嵌图未改文字且仍不达标时
+    沿用前次整改提醒、不重复催改」。
+    """
+    sec_map = sections if isinstance(sections, dict) else {}
+    canonical = {
+        "subject": _normalize_fingerprint_text(subject),
+        "system": _normalize_fingerprint_text(system_field),
+        "sections": {
+            k: _normalize_fingerprint_text(sec_map.get(k, ""))
+            for k in SECTION_KEYS
+        },
+        "attachment_count": int(attachment_count or 0),
+    }
+    return hashlib.md5(
+        json.dumps(canonical, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+
+
+def has_unmodified_prior_rectification(
+    serial_number: str,
+    content_sig: str,
+    channel: str = "comment",
+) -> bool:
+    """查询该工单最近一次已发送整改通知对应的 PG 内容快照，判断内容是否未变。
+
+    通过 pg_query_json（row_to_json）读取，避免正文/标题含 | 或换行破坏列切分；
+    若上次已通知版本与当前内容指纹一致，说明仅规则/文案变动而非提单人改单，应跳过重复催改。
+    """
+    data = pg_query_json(
+        "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text FROM ("
+        "SELECT i.subject, i.system_field, i.sections, i.attachment_count "
+        "FROM audit_notifications n "
+        "JOIN audit_items i "
+        "  ON i.serial_number = n.serial_number "
+        " AND i.issues_hash = n.issues_hash "
+        "WHERE n.serial_number = %s "
+        "  AND n.channel = %s "
+        "  AND n.issues_hash <> 'analysis' "
+        "ORDER BY n.sent_at DESC, n.id DESC, i.id DESC "
+        "LIMIT 1"
+        ") t;" % (pg_quote(serial_number), pg_quote(channel))
+    )
+    if isinstance(data, dict):
+        row = data
+    elif isinstance(data, list) and data and isinstance(data[0], dict):
+        row = data[0]
+    else:
+        return False
+
+    prev_sections = row.get("sections")
+    if isinstance(prev_sections, str):
+        try:
+            prev_sections = json.loads(prev_sections)
+        except json.JSONDecodeError:
+            prev_sections = {}
+    if not isinstance(prev_sections, dict):
+        prev_sections = {}
+
+    prev_sig = content_snapshot_signature(
+        row.get("subject"),
+        row.get("system_field"),
+        prev_sections,
+        row.get("attachment_count"),
+    )
+    return prev_sig == content_sig
+
+
 def record_notification(serial_number: str, issues_hash: str,
                          channel: str, recipient: str = ""):
     """记录一条通知发送记录。"""
@@ -813,7 +911,7 @@ def make_mcp_client():
     _register_secret(token)
     return YunxiaoMcp(mcp_url, token)
 
-# ── HTML 解析 ───────────────────────────────────────────
+# ── HTML 与富文本媒体解析 ───────────────────────────────
 
 
 def strip_tags(s: str) -> str:
@@ -822,48 +920,335 @@ def strip_tags(s: str) -> str:
     )
     s = re.sub(r"<[^>]+>", " ", s)
     s = html.unescape(s)
+    s = _ZERO_WIDTH_RX.sub("", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s
 
 
-def extract_description_sections(raw_desc: str) -> dict:
-    sections = {
-        "需求或问题描述": "",
-        "相关截图": "",
-        "目标": "",
-        "提出科室/角色": "",
-        "相关材料": "",
-        "注意事项": "",
+_BLOCK_TAGS = frozenset(
+    {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "blockquote", "pre", "article", "section"}
+)
+_CELL_TAGS = frozenset({"td", "th"})
+_SKIP_TEXT_TAGS = frozenset({"script", "style"})
+
+
+class _BlockTextHTMLParser(HTMLParser):
+    """按块级标签提取纯文本段落，跳过 script/style，防止嵌套块重复与表格单元格粘连。"""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.blocks: list[str] = []
+        self._buf: list[str] = []
+        self._skip_depth = 0
+
+    def _flush(self) -> None:
+        if not self._buf:
+            return
+        raw = "".join(self._buf)
+        self._buf.clear()
+        cleaned = _ZERO_WIDTH_RX.sub("", raw)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if cleaned:
+            self.blocks.append(cleaned)
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        t = tag.lower()
+        if t in _SKIP_TEXT_TAGS:
+            self._skip_depth += 1
+            return
+        if self._skip_depth > 0:
+            return
+        if t in _BLOCK_TAGS or t == "br":
+            self._flush()
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in _SKIP_TEXT_TAGS:
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if self._skip_depth > 0:
+            return
+        if t in _CELL_TAGS:
+            self._buf.append(" ")
+        elif t in _BLOCK_TAGS:
+            self._flush()
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth == 0 and data:
+            self._buf.append(data)
+
+    def close(self) -> None:
+        super().close()
+        self._flush()
+
+
+_NOISE_SRC_RX = re.compile(
+    r"(?:^|/)(?:emoji|emoticon|smiley|spacer|1x1|blank|pixel)(?:[./_-]|$)", re.I
+)
+_NOISE_CLASS_RX = re.compile(r"\b(?:emoji|emoticon|smiley|avatar|icon-only)\b", re.I)
+_STYLE_DIM_RX = re.compile(r"\b(width|height)\s*:\s*(\d+(?:\.\d+)?)\s*px", re.I)
+_VIDEO_EXT_RX = re.compile(r"\.(?:mp4|mov|wmv|avi|webm|mkv)(?:$|[?#])", re.I)
+_FILE_EXT_RX = re.compile(
+    r"\.(?:pdf|doc|docx|xls|xlsx|ppt|pptx|zip|rar|7z|csv|sql|json|xml|txt|md)(?:$|[?#])",
+    re.I,
+)
+_IMG_EXT_RX = re.compile(r"\.(?:png|jpe?g|gif|webp|bmp|svg)(?:$|[?#])", re.I)
+_DATA_IMG_RX = re.compile(
+    r"^data:image/(?:png|jpe?g|webp|bmp|gif);base64,[A-Za-z0-9+/=\s]{200,}$", re.I
+)
+
+
+def _parse_float_dim(val: object) -> float | None:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    m = re.search(r"(\d+(?:\.\d+)?)", str(val))
+    return float(m.group(1)) if m else None
+
+
+def _is_valid_image_candidate(
+    src: object,
+    width: object = None,
+    height: object = None,
+    cls: str = "",
+    data_type: str = "",
+) -> bool:
+    """判断图片候选是否为有效截图（过滤空/无效 URL 及 <=32x32 图标/emoji 噪点）。"""
+    s = html.unescape(str(src or "")).strip()
+    if not s or s.startswith(("#", "javascript:", "about:")):
+        return False
+    if s.lower().startswith("data:"):
+        if not _DATA_IMG_RX.match(s):
+            return False
+    elif not (
+        s.lower().startswith(("http://", "https://", "/"))
+        or "fileIdentifier=" in s
+    ):
+        return False
+    if _NOISE_SRC_RX.search(s):
+        return False
+    if cls and _NOISE_CLASS_RX.search(cls):
+        return False
+    if data_type and data_type.lower() in ("emoji", "emoticon", "icon", "avatar"):
+        return False
+    w = _parse_float_dim(width)
+    h = _parse_float_dim(height)
+    # 仅在宽高均明确解析且 <=32x32 时按噪点过滤；缺失任一尺寸不误杀
+    if w is not None and h is not None and max(w, h) <= 32.0:
+        return False
+    return True
+
+
+def _normalize_media_key(src: object) -> str:
+    s = html.unescape(str(src or "")).strip()
+    m = re.search(r"fileIdentifier=([A-Za-z0-9_-]+)", s)
+    if m:
+        return "fid:" + m.group(1)
+    return s
+
+
+class _MediaHtmlParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.images: list[str] = []
+        self.videos: list[str] = []
+        self.files: list[str] = []
+        self.links: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        t = tag.lower()
+        ad = {k.lower(): (v or "") for k, v in attrs}
+        if t == "img":
+            src = ad.get("src") or ad.get("data-src") or ""
+            w: object = ad.get("width")
+            h: object = ad.get("height")
+            style = ad.get("style", "")
+            for dim_k, dim_v in _STYLE_DIM_RX.findall(style):
+                if dim_k.lower() == "width" and not w:
+                    w = dim_v
+                elif dim_k.lower() == "height" and not h:
+                    h = dim_v
+            if _is_valid_image_candidate(
+                src, w, h, ad.get("class", ""), ad.get("data-type", "")
+            ):
+                self.images.append(_normalize_media_key(src))
+        elif t in ("video", "source"):
+            src = html.unescape(ad.get("src") or "").strip()
+            if src.lower().startswith(("http://", "https://", "/")) or "fileIdentifier=" in src:
+                self.videos.append(_normalize_media_key(src))
+        elif t == "a":
+            href = html.unescape(ad.get("href") or "").strip()
+            if href.lower().startswith(("http://", "https://")):
+                key = _normalize_media_key(href)
+                if _IMG_EXT_RX.search(href):
+                    self.images.append(key)
+                elif _VIDEO_EXT_RX.search(href):
+                    self.videos.append(key)
+                elif _FILE_EXT_RX.search(href) or "fileIdentifier=" in href or "/workitem/file/" in href:
+                    self.files.append(key)
+                else:
+                    self.links.append(key)
+
+
+def _walk_jsonml_media(
+    node: object,
+    images: list[str],
+    videos: list[str],
+    files: list[str],
+    links: list[str],
+) -> None:
+    if not isinstance(node, list) or not node:
+        return
+    tag = str(node[0]).lower() if isinstance(node[0], str) else ""
+    attrs = node[1] if len(node) > 1 and isinstance(node[1], dict) else {}
+    if tag in ("img", "image"):
+        src = attrs.get("src") or attrs.get("url") or ""
+        if not src and attrs.get("fileIdentifier"):
+            src = "fileIdentifier=" + str(attrs["fileIdentifier"])
+        if _is_valid_image_candidate(
+            src,
+            attrs.get("width"),
+            attrs.get("height"),
+            str(attrs.get("class", "")),
+            str(attrs.get("data-type", "")),
+        ):
+            images.append(_normalize_media_key(src))
+    elif tag == "video":
+        src = html.unescape(str(attrs.get("src") or attrs.get("url") or "")).strip()
+        if src:
+            videos.append(_normalize_media_key(src))
+    elif tag in ("file", "attachment") or str(attrs.get("data-type", "")).lower() in (
+        "file",
+        "attachment",
+    ):
+        raw_ref = str(
+            attrs.get("src")
+            or attrs.get("url")
+            or attrs.get("href")
+            or (
+                "fileIdentifier=" + str(attrs["fileIdentifier"])
+                if attrs.get("fileIdentifier")
+                else ""
+            )
+            or attrs.get("name")
+            or ""
+        ).strip()
+        if raw_ref:
+            if _VIDEO_EXT_RX.search(raw_ref):
+                videos.append(_normalize_media_key(raw_ref))
+            elif _IMG_EXT_RX.search(raw_ref):
+                images.append(_normalize_media_key(raw_ref))
+            else:
+                files.append(_normalize_media_key(raw_ref))
+    elif tag in ("a", "link"):
+        href = html.unescape(str(attrs.get("href") or attrs.get("url") or "")).strip()
+        if href.lower().startswith(("http://", "https://")):
+            key = _normalize_media_key(href)
+            if _IMG_EXT_RX.search(href):
+                images.append(key)
+            elif _VIDEO_EXT_RX.search(href):
+                videos.append(key)
+            elif _FILE_EXT_RX.search(href) or "fileIdentifier=" in href or "/workitem/file/" in href:
+                files.append(key)
+            else:
+                links.append(key)
+
+    for child in node[1:]:
+        if isinstance(child, list):
+            _walk_jsonml_media(child, images, videos, files, links)
+
+
+def extract_description_media(raw_desc: str) -> dict:
+    """从云效 description（htmlValue / jsonMLValue / 纯 HTML / Markdown）提取去重后的有效媒体资源。"""
+    empty = {"images": [], "videos": [], "files": [], "links": []}
+    if not raw_desc or not isinstance(raw_desc, str):
+        return empty
+
+    html_val = ""
+    jsonml_val = None
+    try:
+        desc_obj = json.loads(raw_desc)
+        if isinstance(desc_obj, dict):
+            html_val = desc_obj.get("htmlValue") or ""
+            jsonml_val = desc_obj.get("jsonMLValue")
+        else:
+            html_val = raw_desc
+    except (json.JSONDecodeError, TypeError):
+        html_val = raw_desc
+
+    images: list[str] = []
+    videos: list[str] = []
+    files: list[str] = []
+    links: list[str] = []
+
+    if html_val:
+        parser = _MediaHtmlParser()
+        parser.feed(html_val)
+        parser.close()
+        images.extend(parser.images)
+        videos.extend(parser.videos)
+        files.extend(parser.files)
+        links.extend(parser.links)
+
+    if jsonml_val is not None:
+        _walk_jsonml_media(jsonml_val, images, videos, files, links)
+
+    # Markdown 图片兜底 ![alt](url)
+    for m in re.finditer(r"!\[[^\]]*\]\(([^)\s]+)\)", raw_desc):
+        if _is_valid_image_candidate(m.group(1)):
+            images.append(_normalize_media_key(m.group(1)))
+
+    def _dedup(seq: list[str]) -> list[str]:
+        return list(dict.fromkeys(x for x in seq if x))
+
+    return {
+        "images": _dedup(images),
+        "videos": _dedup(videos),
+        "files": _dedup(files),
+        "links": _dedup(links),
     }
+
+
+def extract_description_sections(raw_desc: str) -> dict:
+    sections = {k: "" for k in SECTION_KEYS}
     if not raw_desc:
         return sections
     try:
         desc_obj = json.loads(raw_desc)
-        html_val = desc_obj.get("htmlValue", "")
+        html_val = desc_obj.get("htmlValue", "") if isinstance(desc_obj, dict) else str(raw_desc)
     except (json.JSONDecodeError, TypeError):
         html_val = raw_desc if isinstance(raw_desc, str) else ""
     if not html_val:
         return sections
-    paragraphs = re.findall(
-        r"<p[^>]*>([\s\S]*?)</p>", html_val, flags=re.I
-    )
+
+    parser = _BlockTextHTMLParser()
+    parser.feed(html_val)
+    parser.close()
+    blocks = parser.blocks
+
     # 按长度降序排列，避免短标题（如"目标"）误匹配长标题（如"目标详细说明"）
     sorted_keys = sorted(sections.keys(), key=len, reverse=True)
     current_key = None
-    for p_html in paragraphs:
-        text = strip_tags(p_html).strip()
+    matched_any_heading = False
+    orphan_blocks: list[str] = []
+
+    for text in blocks:
         if not text:
             continue
         clean = text.rstrip("：:").strip()
         if clean in sections:
             current_key = clean
+            matched_any_heading = True
             continue
         # 兼容「标题：内容」写在同一个段落里的情况（如 "目标 ：自付金额的准确性..."）
         matched_inline = False
         for key in sorted_keys:
-            m = re.match(r'^' + re.escape(key) + r'\s*[：:]\s*(.+)', text)
+            m = re.match(r"^" + re.escape(key) + r"\s*[：:]\s*(.+)", text)
             if m:
                 current_key = key
+                matched_any_heading = True
                 content = m.group(1).strip()
                 if content:
                     if sections[key]:
@@ -879,81 +1264,238 @@ def extract_description_sections(raw_desc: str) -> dict:
                 sections[current_key] += " " + text
             else:
                 sections[current_key] = text
+        else:
+            orphan_blocks.append(text)
+
+    # 无模板小标题或首个小标题前有自由段正文时，回落至「需求或问题描述」
+    if orphan_blocks and (not matched_any_heading or not sections["需求或问题描述"]):
+        joined = " ".join(orphan_blocks).strip()
+        if joined:
+            if sections["需求或问题描述"]:
+                sections["需求或问题描述"] = joined + " " + sections["需求或问题描述"]
+            else:
+                sections["需求或问题描述"] = joined
+
     return sections
 
 
+_SHOT_NOISE_TEXT_RX = re.compile(
+    r"^(?:见附件|见下图|如下图|内容为|见截图|如下|附图|截图如下|图片如下|见图|请看截图)[：:。.，,\s]*$"
+)
+
+
+def _extract_substantive_shot_text(sections: dict) -> str:
+    """提取写在「相关截图」段落下的实质性排查/补充说明文字（>=12字且非占位套话）。"""
+    shot_text = _normalize_fingerprint_text((sections or {}).get("相关截图", ""))
+    if shot_text and not _SHOT_NOISE_TEXT_RX.match(shot_text) and len(shot_text) >= 12:
+        return shot_text
+    return ""
+
+
 def build_description_text(sections: dict) -> str:
-    """从 sections 构建可读的描述文本，供 AI 分析使用。"""
+    """从 sections 构建可读的描述文本，供 AI 分析使用（含相关截图下的实质排查说明）。"""
     parts = []
-    for key in ["需求或问题描述", "目标", "提出科室/角色", "相关材料", "注意事项"]:
-        val = sections.get(key, "").strip()
+    desc_val = (sections.get("需求或问题描述") or "").strip()
+    if desc_val:
+        parts.append("【需求或问题描述】%s" % desc_val)
+    extra_shot = _extract_substantive_shot_text(sections)
+    if extra_shot:
+        parts.append("【相关截图补充说明】%s" % extra_shot)
+    for key in ["目标", "提出科室/角色", "相关材料", "注意事项"]:
+        val = (sections.get(key) or "").strip()
         if val:
             parts.append("【%s】%s" % (key, val))
     return "\n".join(parts) if parts else "（描述为空）"
 
 # ── 评分逻辑 ────────────────────────────────────────────
 
+_TITLE_PREFIX_RX = re.compile(
+    r"^\s*(?:【[^】]*】|\[[^\]]*\]|\{[^}]*\}|（[^）]*）|\([^)]*\))\s*"
+)
+_NON_WORD_RX = re.compile(r"[\s，。、；：！？,.;:!?（）()【】\[\]{}“”\"'‘’\-—_/\\]+")
+_GOAL_VAGUE_RX = re.compile(
+    r"^(?:按(?:照)?(?:要求|接口要求)(?:实现|改造|修改|处理|调整)|显示相关[内类]容|正常使用|修复问题|解决(?:该)?问题|同上|如上|见上|见描述|优化)[：:。.；;，,\s]*$"
+)
+_BUG_SIGNAL_RX = re.compile(
+    r"(?:bug|报错|提示|异常|失败|无法|不能|不会|不会自动|不生效|不正确|不一致|丢失|重复|没有生成|查询不到|查不到|未生成|不显示|没有显示|没显示|导致|缺少|错误|卡死|闪退|崩溃|乱码|未触发)",
+    re.I,
+)
+_ACTION_INTENT_RX = re.compile(
+    r"(?:需要(?:新增|增加|添加|修改|调整|屏蔽|去掉|删除|显示|支持|同步|校验|提醒|弹窗|配置|优先|开发)|希望(?:增加|新增|添加|修改|调整|显示|支持|去掉|屏蔽|能够|可以)|改成|改为|修改为|调整为|增加|新增|添加|加入|去掉|删除|屏蔽|隐藏|支持现场维护|优先取|同步国家平台|导出|打印|过滤|校验|提醒|弹窗|配置|开放.+权限)",
+    re.I,
+)
+_ROOT_CAUSE_CODE_RX = re.compile(
+    r"(?:[a-z]{2,4}_[a-z0-9_]{3,}|[A-Z][a-zA-Z0-9]+(?:Service|Impl|Controller|Mapper|Dao|Repository)\b|L\d{2,5}\b|skywalking|\bsql\b|select\s|update\s|where\s|tijiaobz|zuofeibz)",
+    re.I,
+)
+_DEPT_ROLE_RX = re.compile(
+    r"(?:"
+    r"医务科|护理部|质控科|病案室|信息科|医保办|医保科|财务科|门诊办|院感科|药剂科|药学部|设备科|总务科|后勤|科教科|体检中心|检验科|放射科|超声科|病理科|输血科|营养科|康复科|手术室|麻醉科|手麻科|急诊科|儿科|妇产科|心内科|骨科|重症|ICU|"
+    r"收费员|挂号员|出纳|会计|住院医生|门诊医生|主治医生|麻醉医生|管床医生|医生|护士长|责任护士|结算护士|护士|药师|药剂师|检验师|技师|质控员|病案员|编码员|收费处|入院准备中心|住院处|出入院|"
+    r"病区医生站|病区护士站|门急诊医生站|门诊医生站|急诊留观护士站|急诊护士站|医技工作站|药房|药库|西药房|中药房|材料库|卫生材料库|二级库|挂号收费|住院收费"
+    r")"
+)
+_MATERIAL_NEED_RX = re.compile(
+    r"(?:接口|对接|三方|第三方|国家平台|医保局|报文|协议|xml|json|附卡|模板|报表|单据格式|盘点表|清单格式|导入模板|规范文件|政策性|公文|红头文件|pdf样式|打印格式)",
+    re.I,
+)
+_DEV_ANCHOR_RX = re.compile(
+    r"(?:页面|界面|按钮|接口|字段|菜单|查询|列表|弹窗|报表|单据|模板|模块|列显示|一列|该列|到达时间列|选项|勾选|复选|右键|抬头|参数|配置|打印|导出|保存|删除|暂存|结算|复核|开嘱|开医嘱|医嘱|汇总|审核|入库|退费|请领|发药|录入|登记|筛选|校验|提醒|日志|记录单|台账|闭环|归档|\bsql\b|Service|Impl|[a-z]{2,4}_[a-z0-9_]{3,})",
+    re.I,
+)
+_DEV_STEP_RX = re.compile(
+    r"(?:点击|点删除|点查询|勾选|取消勾选|输入|选择|进入|打开|保存后|结算后|复核时|接诊时|查询时|删除后|提交后|然后|但是|导致|目前|当前|当.+时|先.+再|去掉.+新增|优先取|对比|而不是)",
+    re.I,
+)
 
-def score_requirement(item: dict, sections: dict, attachment_count: int) -> dict:
+
+def _strip_subject_prefix(subject: str) -> str:
+    s = (subject or "").strip()
+    while True:
+        ns = _TITLE_PREFIX_RX.sub("", s).strip()
+        if ns == s:
+            break
+        s = ns
+    return s
+
+
+def _is_pure_title_repeat(subject: str, desc: str) -> bool:
+    ns = _NON_WORD_RX.sub("", _strip_subject_prefix(subject).lower())
+    nd = _NON_WORD_RX.sub("", _strip_subject_prefix(desc).lower())
+    if not nd or not ns:
+        return False
+    return nd == ns or (len(nd) <= len(ns) + 4 and (nd in ns or ns in nd))
+
+
+def score_requirement(
+    item: dict,
+    sections: dict,
+    attachment_count: int,
+    media: dict | None = None,
+) -> dict:
     scores = {}
     issues = []
 
+    media_info = media if isinstance(media, dict) else {}
+    media_images = list(media_info.get("images") or [])
+    media_videos = list(media_info.get("videos") or [])
+    media_files = list(media_info.get("files") or [])
+    media_links = list(media_info.get("links") or [])
+
+    subject = str(item.get("subject", "") or "")
+    raw_desc_sec = (sections.get("需求或问题描述") or "").strip()
+    shot_text = (sections.get("相关截图") or "").strip()
+    goal_text = (sections.get("目标") or "").strip()
+    dept_text = (sections.get("提出科室/角色") or "").strip()
+    material_text = (sections.get("相关材料") or "").strip()
+    notes_text = (sections.get("注意事项") or "").strip()
+
+    extra_desc_from_shot = _extract_substantive_shot_text(sections)
+    effective_desc = (
+        raw_desc_sec + (" " + extra_desc_from_shot if extra_desc_from_shot else "")
+    ).strip()
+    is_title_repeat = (
+        _is_pure_title_repeat(subject, effective_desc) if effective_desc else False
+    )
+
     # 1. 需求描述 (30分)
-    desc_text = sections.get("需求或问题描述", "").strip()
-    if not desc_text:
+    if not effective_desc:
         scores["需求描述"] = 0
         issues.append("「需求或问题描述」完全为空，必须填写")
-    elif len(desc_text) < 15:
+    elif is_title_repeat and len(effective_desc) < 40:
+        scores["需求描述"] = 12 if len(effective_desc) >= 15 else 10
+        issues.append(
+            "「需求或问题描述」仅重复标题内容（%d字），请补充具体页面、操作步骤及异常表现"
+            % len(effective_desc)
+        )
+    elif len(effective_desc) < 15:
         scores["需求描述"] = 10
         issues.append(
             "「需求或问题描述」过于简短（仅%d字），需要补充具体的业务场景和操作步骤"
-            % len(desc_text)
+            % len(effective_desc)
         )
-    elif len(desc_text) < 50:
+    elif len(effective_desc) < 30:
         scores["需求描述"] = 20
         issues.append(
-            "「需求或问题描述」内容不够详尽，建议补充：在哪个页面、什么操作、遇到什么问题、期望什么行为"
+            "「需求或问题描述」内容偏简略（%d字），建议补充涉及页面、操作步骤与具体表现"
+            % len(effective_desc)
         )
+    elif len(effective_desc) < 50:
+        if (
+            not is_title_repeat
+            and _DEV_ANCHOR_RX.search(effective_desc)
+            and (_BUG_SIGNAL_RX.search(effective_desc) or _ACTION_INTENT_RX.search(effective_desc))
+        ):
+            scores["需求描述"] = 25
+        else:
+            scores["需求描述"] = 20
+            issues.append(
+                "「需求或问题描述」内容不够详尽，建议补充：在哪个页面、什么操作、遇到什么问题、期望什么行为"
+            )
     else:
         scores["需求描述"] = 30
 
     # 2. 目标/预期结果 (20分)
-    goal_text = sections.get("目标", "").strip()
-    if not goal_text:
-        scores["目标/预期结果"] = 0
-        issues.append("「目标」为空，必须说明做完后要达到什么效果")
-    elif len(goal_text) < 10:
-        scores["目标/预期结果"] = 8
-        issues.append("「目标」描述过于简短，需明确预期结果")
+    if goal_text:
+        if _GOAL_VAGUE_RX.match(goal_text):
+            scores["目标/预期结果"] = 6
+            issues.append(
+                "「目标」表述过于笼统（“%s”），请明确做完后的具体界面或业务效果"
+                % goal_text[:20]
+            )
+        elif len(goal_text) < 10:
+            if (
+                len(effective_desc) >= 30
+                and not is_title_repeat
+                and _DEV_ANCHOR_RX.search(effective_desc + goal_text)
+            ):
+                scores["目标/预期结果"] = 14
+            else:
+                scores["目标/预期结果"] = 8
+                issues.append("「目标」描述过于简短，需明确预期结果")
+        else:
+            scores["目标/预期结果"] = 20
     else:
-        scores["目标/预期结果"] = 20
+        has_bug = bool(_BUG_SIGNAL_RX.search(effective_desc))
+        has_action = bool(_ACTION_INTENT_RX.search(effective_desc))
+        has_anchor = bool(_DEV_ANCHOR_RX.search(effective_desc))
+        has_step = bool(_DEV_STEP_RX.search(effective_desc))
+        if (
+            not is_title_repeat
+            and len(effective_desc) >= 45
+            and has_anchor
+            and (has_bug or has_action)
+            and has_step
+        ):
+            scores["目标/预期结果"] = 16
+        elif (
+            not is_title_repeat
+            and len(effective_desc) >= 35
+            and has_anchor
+            and (has_bug or has_action)
+        ):
+            scores["目标/预期结果"] = 12
+        else:
+            scores["目标/预期结果"] = 0
+            issues.append("「目标」为空，必须说明做完后要达到什么效果")
 
     # 3. 相关截图 (15分)
-    if attachment_count > 0:
+    visual_count = int(attachment_count or 0) + len(media_images) + len(media_videos)
+    has_code_root_cause = (
+        bool(_ROOT_CAUSE_CODE_RX.search(effective_desc + " " + goal_text))
+        and len(effective_desc + goal_text) >= 80
+    )
+    if visual_count > 0:
         scores["相关截图"] = 15
-    elif sections.get("相关截图", "").strip():
+    elif has_code_root_cause:
         scores["相关截图"] = 10
+    elif shot_text and not _SHOT_NOISE_TEXT_RX.match(shot_text):
+        scores["相关截图"] = 8
     else:
         scores["相关截图"] = 0
         issues.append("「相关截图」为空，建议上传界面截图或参考图，帮助开发理解")
 
-    # 4. 提出科室/角色 (10分)
-    dept_text = sections.get("提出科室/角色", "").strip()
-    if dept_text:
-        scores["提出科室/角色"] = 10
-    else:
-        scores["提出科室/角色"] = 0
-        issues.append("「提出科室/角色」为空，需明确是哪个科室或角色提出的诉求")
-
-    # 5. 相关材料 (10分)
-    material_text = sections.get("相关材料", "").strip()
-    if material_text or attachment_count > 0:
-        scores["相关材料"] = 10
-    else:
-        scores["相关材料"] = 0
-        issues.append("「相关材料」为空，如有相关文档、接口说明、参考链接请补充")
-
-    # 6. 系统归属 (10分)
+    # 6（提前解析系统字段供科室兜底复用）. 系统归属
     system_field = None
     for cf in item.get("customFieldValues", []):
         if cf.get("fieldName") == "系统":
@@ -961,22 +1503,74 @@ def score_requirement(item: dict, sections: dict, attachment_count: int) -> dict
             if vals:
                 system_field = vals[0].get("displayValue", "")
             break
+
+    # 4. 提出科室/角色 (10分)
+    if dept_text:
+        scores["提出科室/角色"] = 10
+    else:
+        body_and_title = subject + " " + effective_desc + " " + goal_text
+        if _DEPT_ROLE_RX.search(body_and_title):
+            scores["提出科室/角色"] = 8
+        elif system_field and system_field != "其他":
+            scores["提出科室/角色"] = 5
+        else:
+            scores["提出科室/角色"] = 0
+            issues.append("「提出科室/角色」为空，需明确是哪个科室或角色提出的诉求")
+
+    # 5. 相关材料 (5分，条件触发加分项；普通单无材料不扣分不刷噪音)
+    has_material_evidence = (
+        bool(material_text)
+        or int(attachment_count or 0) > 0
+        or len(media_files) > 0
+        or len(media_links) > 0
+    )
+    media_count = len(media_images) + len(media_videos) + len(media_files)
+    needs_material = bool(
+        _MATERIAL_NEED_RX.search(subject + " " + effective_desc + " " + goal_text)
+    )
+    if has_material_evidence:
+        scores["相关材料"] = 5
+    elif needs_material and media_count == 0 and len(effective_desc) < 120:
+        scores["相关材料"] = 0
+        issues.append("涉及接口/报表/模板类诉求，建议补充接口文档、字段清单或模板样式材料")
+    else:
+        scores["相关材料"] = 0
+
+    # 6. 系统归属 (10分)
     if system_field:
         scores["系统归属"] = 10
     else:
         scores["系统归属"] = 0
         issues.append("「系统」字段为空，必须选择所属子系统（如挂号收费、住院、手麻等）")
 
-    # 7. 可开发性 (5分)
-    total_text = desc_text + goal_text
-    keywords = ["页面", "按钮", "接口", "字段", "菜单", "查询", "列表", "弹窗", "报表"]
-    if len(total_text) > 100 and any(kw in total_text for kw in keywords):
+    # 7. 可开发性 (10分)
+    combined = (effective_desc + " " + goal_text + " " + notes_text).strip()
+    anchor_hits = len(set(_DEV_ANCHOR_RX.findall(combined)))
+    has_step_or_contrast = bool(_DEV_STEP_RX.search(combined))
+    has_bug_or_action = bool(
+        _BUG_SIGNAL_RX.search(combined) or _ACTION_INTENT_RX.search(combined)
+    )
+    if is_title_repeat and len(goal_text) < 12 and not extra_desc_from_shot:
+        scores["可开发性"] = 0
+        issues.append("描述信息不足以让开发理解具体要改什么，建议补充涉及的页面、操作路径及预期逻辑")
+    elif (
+        len(combined) >= 60
+        and anchor_hits >= 2
+        and (has_step_or_contrast or has_code_root_cause)
+    ) or (len(combined) >= 100 and anchor_hits >= 1):
+        scores["可开发性"] = 10
+    elif (
+        len(combined) >= 35
+        and anchor_hits >= 1
+        and has_bug_or_action
+        and (has_step_or_contrast or visual_count > 0)
+    ):
+        scores["可开发性"] = 7
+    elif len(combined) >= 50 and anchor_hits >= 1 and has_bug_or_action:
         scores["可开发性"] = 5
-    elif len(total_text) > 50:
-        scores["可开发性"] = 3
     else:
         scores["可开发性"] = 0
-        issues.append("描述信息不足以让开发理解具体要改什么，建议补充涉及的页面、功能模块")
+        issues.append("描述信息不足以让开发理解具体要改什么，建议补充涉及的页面、功能模块及操作步骤")
 
     total = sum(scores.values())
     return {
@@ -1123,9 +1717,9 @@ def build_comment(item: dict, score_result: dict, creator_name: str,
         ("目标/预期结果", 20),
         ("相关截图", 15),
         ("提出科室/角色", 10),
-        ("相关材料", 10),
+        ("相关材料", 5),
         ("系统归属", 10),
-        ("可开发性", 5),
+        ("可开发性", 10),
     ]
     for key, full in labels:
         got = scores.get(key, 0)
@@ -1828,7 +2422,17 @@ def main():
                 att_count = 0
 
             sections = extract_description_sections(raw_desc)
-            score_result = score_requirement(item, sections, att_count)
+            media = extract_description_media(raw_desc)
+            score_callable = getattr(score_requirement, "side_effect", None)
+            score_target = score_callable if callable(score_callable) else score_requirement
+            score_sig = inspect.signature(score_target)
+            if "media" in score_sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD
+                for p in score_sig.parameters.values()
+            ):
+                score_result = score_requirement(item, sections, att_count, media=media)
+            else:
+                score_result = score_requirement(item, sections, att_count)
 
             result = {
                 "serialNumber": sn,
@@ -1843,6 +2447,8 @@ def main():
                 "scores": score_result["scores"],
                 "issues": score_result["issues"],
                 "attachmentCount": att_count,
+                "embeddedImageCount": len(media["images"]),
+                "embeddedMediaCount": len(media["images"]) + len(media["videos"]),
                 "sections": {k: v for k, v in sections.items()},
             }
             results.append(result)
@@ -1943,27 +2549,58 @@ def main():
     to_comment = []
     force = args.force
 
-    # ── 5. 发评论 + 邮件（带 PG 去重）──
+    # ── 5. 发评论 + 邮件（带 PG 去重、内容指纹防刷屏与已交付状态保护）──
     if args.comment and fail_count > 0:
-        # 第一遍：过滤出需要发评论的需求（基于 PG 去重）
+        # 第一遍：过滤出需要发评论的需求（状态门禁 + PG issues_hash 去重 + 内容指纹去重）
         skipped = 0
+        content_skipped = 0
+        status_skipped = 0
         for result in results:
             if result["passed"]:
                 continue
             sn = result["serialNumber"]
+            item_status = str(result.get("status") or "")
+            if not force and item_status in RECTIFY_SKIP_STATUSES:
+                status_skipped += 1
+                print(
+                    "  [SKIP-STATUS] %s — 状态为「%s」，跳过整改通知"
+                    % (sn, item_status)
+                )
+                continue
+
             current_hash = issues_signature(result["issues"])
 
             if not force and was_notified(sn, current_hash, "comment"):
                 skipped += 1
                 continue
 
+            content_sig = content_snapshot_signature(
+                result["subject"],
+                result["system"],
+                result["sections"],
+                result["attachmentCount"],
+            )
+            if not force and has_unmodified_prior_rectification(
+                sn, content_sig, "comment"
+            ):
+                content_skipped += 1
+                print(
+                    "  [DEDUP-CONTENT] %s — 内容较上次已通知版本未变，跳过重复整改评论"
+                    % sn
+                )
+                continue
+
             to_comment.append(result)
 
+        if status_skipped > 0:
+            print("\n状态跳过（已交付不催改）：%d 条" % status_skipped)
         if skipped > 0:
             print("\n去重：跳过 %d 条已发过评论且问题未变的需求" % skipped)
+        if content_skipped > 0:
+            print("\n内容指纹去重：跳过 %d 条规则变更后内容未改动的存量需求" % content_skipped)
 
         if not to_comment:
-            print("\n所有不达标需求均已发过评论且问题未变化，无需重复发送")
+            print("\n所有不达标需求均已跳过或已发过评论且内容未变化，无需重复发送")
         else:
             print("\n正在对 %d 条不达标需求发送评论..." % len(to_comment))
             for result in to_comment:
@@ -2025,22 +2662,37 @@ def main():
             print("  共发送 %d 条AI分析评论" % ai_commented)
             commented_count += ai_commented
 
-    # ── 6. 发邮件（带 PG 去重）──
+    # ── 6. 发邮件（带 PG 去重、内容指纹防刷屏与已交付状态保护）──
+    if args.comment:
         # 收集本次新评论的 serialNumber
         new_sn_set = {r["serialNumber"] for r in to_comment}
         if new_sn_set:
             print("\n正在发送邮件通知...")
-            # 过滤出需要发邮件的需求（基于 PG 去重）
+            # 过滤出需要发邮件的需求（基于 PG 去重 + 内容指纹 + 状态门禁）
             email_results = []
             email_skipped = 0
             for result in results:
                 if result["passed"]:
                     continue
                 sn = result["serialNumber"]
-                current_hash = issues_signature(result["issues"])
                 if sn not in new_sn_set:
                     continue
+                item_status = str(result.get("status") or "")
+                if not force and item_status in RECTIFY_SKIP_STATUSES:
+                    continue
+                current_hash = issues_signature(result["issues"])
                 if not force and was_notified(sn, current_hash, "email"):
+                    email_skipped += 1
+                    continue
+                content_sig = content_snapshot_signature(
+                    result["subject"],
+                    result["system"],
+                    result["sections"],
+                    result["attachmentCount"],
+                )
+                if not force and has_unmodified_prior_rectification(
+                    sn, content_sig, "email"
+                ):
                     email_skipped += 1
                     continue
                 email_results.append(result)

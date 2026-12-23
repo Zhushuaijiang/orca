@@ -10,6 +10,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import stat
 import subprocess
 import sys
@@ -89,7 +90,7 @@ class RequirementQualityAuditSecurityTest(unittest.TestCase):
             self.assertIn("YUNXIAO_ACCESS_TOKEN", proc_no_ai.stderr)
             self.assertNotIn("REQ_AUDIT_HIS_MCP_TOKEN", proc_no_ai.stderr)
         finally:
-            pathlib.Path(clean_env["HOME"]).rmdir()
+            shutil.rmtree(clean_env["HOME"], ignore_errors=True)
 
     def test_env_file_permission_gate_and_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -961,6 +962,429 @@ class RequirementQualityAuditReliabilityTest(unittest.TestCase):
             self.assertEqual(comment_calls, [])
             self.assertEqual(stdout.count("[SKIP] 获取详情失败"), 4)
             self.assertIn("获取详情失败（已跳过评分与通知）：4 条", stdout)
+
+
+class RequirementQualityAuditScoringAndDedupTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.mod = load_audit_module()
+        reset_module_state(self.mod)
+
+    @staticmethod
+    def _make_item(
+        subject: str,
+        system: str = "挂号收费",
+        status: str = "新",
+        sn: str = "ORIGIN-80001",
+    ) -> dict:
+        custom_fields = []
+        if system:
+            custom_fields.append(
+                {
+                    "fieldName": "系统",
+                    "values": [{"displayValue": system}],
+                }
+            )
+        return {
+            "id": "wid-" + sn,
+            "serialNumber": sn,
+            "subject": subject,
+            "creator": {"id": "u-test", "name": "测试提单人"},
+            "status": {"name": status},
+            "customFieldValues": custom_fields,
+        }
+
+    def test_extract_description_media_handles_html_jsonml_float_dims_and_filters_noise(self) -> None:
+        raw_desc = json.dumps(
+            {
+                "htmlValue": (
+                    "<article>"
+                    "<p>需求或问题描述</p>"
+                    '<p><img src="https://devops.aliyun.com/projex/api/workitem/file/url?fileIdentifier=img001&amp;x=1" '
+                    'style="width:693px;height:405.20454545454544px"></p>'
+                    '<p><img data-src="https://devops.aliyun.com/projex/api/workitem/file/url?fileIdentifier=img002"></p>'
+                    '<p><img src="https://example.com/icon.png" style="width:16px;height:16px"></p>'
+                    '<p><img src="https://example.com/emoji/smile.png" width="200" height="200"></p>'
+                    '<p><img src="javascript:alert(1)"></p>'
+                    '<p><img src=""></p>'
+                    '<p><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></p>'
+                    '<p><video src="https://example.com/repro.mp4"></video></p>'
+                    '<p><a href="https://example.com/spec.pdf">接口说明</a></p>'
+                    '<p><a href="https://docs.example.com/guide">参考文档</a></p>'
+                    "</article>"
+                ),
+                "jsonMLValue": [
+                    "root",
+                    {},
+                    [
+                        "p",
+                        {},
+                        [
+                            "img",
+                            {
+                                "src": "https://devops.aliyun.com/projex/api/workitem/file/url?fileIdentifier=img001&x=1",
+                                "width": 693.0,
+                                "height": 405.20454545454544,
+                            },
+                        ],
+                        [
+                            "img",
+                            {
+                                "fileIdentifier": "img003",
+                                "width": 800.5,
+                            },
+                        ],
+                        [
+                            "img",
+                            {
+                                "src": "https://example.com/tiny.png",
+                                "width": 24.0,
+                                "height": 24.0,
+                            },
+                        ],
+                        [
+                            "file",
+                            {
+                                "name": "interface_spec.docx",
+                                "url": "https://devops.aliyun.com/projex/api/workitem/file/url?fileIdentifier=doc001",
+                            },
+                        ],
+                    ],
+                ],
+            },
+            ensure_ascii=False,
+        )
+        media = self.mod.extract_description_media(raw_desc)
+        # img001 deduplicated across htmlValue (&amp; unescaped) and jsonMLValue; img002 missing dims preserved; img003 single dim preserved
+        self.assertEqual(media["images"], ["fid:img001", "fid:img002", "fid:img003"])
+        self.assertEqual(media["videos"], ["https://example.com/repro.mp4"])
+        self.assertEqual(media["files"], ["https://example.com/spec.pdf", "fid:doc001"])
+        self.assertEqual(media["links"], ["https://docs.example.com/guide"])
+
+        # Markdown fallback
+        md_media = self.mod.extract_description_media("详见图 ![shot](https://example.com/shot1.png)")
+        self.assertEqual(md_media["images"], ["https://example.com/shot1.png"])
+
+    def test_extract_description_sections_html_parser_blocks_tables_script_and_fallback(self) -> None:
+        nested_html = json.dumps(
+            {
+                "htmlValue": (
+                    "<style>.x{color:red}</style>"
+                    "<script>var secret='ignore';</script>"
+                    "<div><p>需求或问题描述：</p>"
+                    "<div><p>在收费结算页面\u200b点击删除后<br>再点暂存提示无数据</p></div>"
+                    "<table><tr><td>列A</td><td>列B</td></tr></table>"
+                    "<ul><li>步骤1</li><li>步骤2</li></ul>"
+                    "<p>相关截图：</p><p>现场使用skywalking排查发现sql查询语句条件错误导致重复统计</p>"
+                    "<p>目标：</p><p>\ufeff删除后允许正常暂存剩余费用</p></div>"
+                )
+            },
+            ensure_ascii=False,
+        )
+        secs = self.mod.extract_description_sections(nested_html)
+        self.assertNotIn("secret", secs["需求或问题描述"])
+        self.assertNotIn("color:red", secs["需求或问题描述"])
+        self.assertNotIn("\u200b", secs["需求或问题描述"])
+        self.assertIn("列A 列B", secs["需求或问题描述"])
+        self.assertIn("步骤1", secs["需求或问题描述"])
+        self.assertNotIn("\ufeff", secs["目标"])
+        self.assertEqual(secs["目标"], "删除后允许正常暂存剩余费用")
+
+        # Substantive text under 相关截图 is included in build_description_text for AI analysis
+        ai_text = self.mod.build_description_text(secs)
+        self.assertIn("【相关截图补充说明】", ai_text)
+        self.assertIn("skywalking", ai_text)
+
+        # Placeholder noise under 相关截图 is NOT included in build_description_text
+        noise_secs = dict(secs)
+        noise_secs["相关截图"] = "见截图："
+        self.assertNotIn("【相关截图补充说明】", self.mod.build_description_text(noise_secs))
+
+        # Free-form HTML without template headings falls back into 需求或问题描述
+        freeform = "<p>住院医生站开立医嘱后点击复核报错，导致无法执行。</p>"
+        ff_secs = self.mod.extract_description_sections(freeform)
+        self.assertIn("住院医生站开立医嘱后点击复核报错", ff_secs["需求或问题描述"])
+
+    def test_score_requirement_fixes_false_negatives_and_blocks_vague_tickets(self) -> None:
+        # 1) Clear bug with embedded screenshots, empty goal/dept/material -> PASS with 0 material noise
+        bug_item = self._make_item("【示例医院】收费结算(暂存)模块bug", system="挂号收费")
+        bug_raw = json.dumps(
+            {
+                "htmlValue": (
+                    "<p>需求或问题描述：</p>"
+                    "<p>挂号收费-收费结算暂存模块输入费用后，在没有收费结算之前如果需要删除，"
+                    "点删除后再选择暂存时系统提示没有需要暂存的数据，已确认bug</p>"
+                    "<p>相关截图：</p>"
+                    '<p><img src="https://devops.aliyun.com/projex/api/workitem/file/url?fileIdentifier=s1" style="width:754px;height:417px"></p>'
+                    "<p>目标：</p><p></p>"
+                    "<p>提出科室/角色：</p><p></p>"
+                    "<p>相关材料：</p><p></p>"
+                )
+            },
+            ensure_ascii=False,
+        )
+        bug_secs = self.mod.extract_description_sections(bug_raw)
+        bug_media = self.mod.extract_description_media(bug_raw)
+        bug_score = self.mod.score_requirement(bug_item, bug_secs, 0, media=bug_media)
+        self.assertTrue(bug_score["passed"])
+        self.assertGreaterEqual(bug_score["total"], 85)
+        self.assertEqual(bug_score["scores"]["相关截图"], 15)
+        self.assertEqual(bug_score["scores"]["提出科室/角色"], 8)
+        self.assertEqual(bug_score["issues"], [])
+
+        # Verify build_comment uses updated max scores (相关材料 /5, 可开发性 /10)
+        comment_text = self.mod.build_comment(bug_item, bug_score, "测试员")
+        self.assertIn("相关材料：0/5", comment_text)
+        self.assertIn("可开发性：10/10", comment_text)
+
+        # 2) Backend code/SQL root cause without screenshots -> PASS
+        code_item = self._make_item("【示例医院】取消汇总日报后收费员无法重新生成日报", system="挂号收费")
+        code_secs = {
+            "需求或问题描述": (
+                "取消汇总时，代码只把汇总日报表置为已取消（tijiaobz=-2、zuofeibz=1），"
+                "没有清掉 mz_ribao1.huizongrbid 里的旧汇总 ID，所以重新生成汇总时按 huizongrbid 关联不到这份日报，"
+                "操作失败。根因位置：RiBaoServiceImpl.quXiaoYiTjHzRb（L1706）只清理了汇总表。"
+            ),
+            "相关截图": "",
+            "目标": "",
+            "提出科室/角色": "",
+            "相关材料": "",
+            "注意事项": "",
+        }
+        code_score = self.mod.score_requirement(code_item, code_secs, 0)  # Also verifies 3-arg compatibility
+        self.assertTrue(code_score["passed"])
+        self.assertEqual(code_score["scores"]["相关截图"], 10)
+        self.assertEqual(code_score["scores"]["提出科室/角色"], 8)
+
+        # 3) Substantive text under 相关截图 with 系统="其他" -> PASS and 提出科室/角色=0 (no false match on 病历库)
+        trace_item = self._make_item("【示例医院】病历库菜单根据诊断筛选条件查询出来的数据重复", system="其他")
+        trace_secs = {
+            "需求或问题描述": "如下图，根据诊断查询出来的数据是重复的",
+            "相关截图": "现场初步排查，根据接口使用skywalking进行链路跟踪发现，sql查询语句中包含错误前缀导致筛选出来的数据是重复的",
+            "目标": "",
+            "提出科室/角色": "",
+            "相关材料": "",
+            "注意事项": "",
+        }
+        trace_score = self.mod.score_requirement(
+            trace_item, trace_secs, 0, media={"images": ["fid:t1"], "videos": [], "files": [], "links": []}
+        )
+        self.assertTrue(trace_score["passed"])
+        self.assertEqual(trace_score["scores"]["提出科室/角色"], 0)
+        self.assertEqual(trace_score["total"], 81)
+
+        # 4) Vague 1-liner without screenshot or UI anchor -> MUST FAIL
+        vague_item = self._make_item("【示例医院】CA扫码登录", system="病区医生站")
+        vague_secs = {
+            "需求或问题描述": "医院要求统一操作路径，统一在登录时进行CA签名，如果放在签名时大家理解不了。",
+            "相关截图": "",
+            "目标": "",
+            "提出科室/角色": "",
+            "相关材料": "",
+            "注意事项": "",
+        }
+        vague_score = self.mod.score_requirement(vague_item, vague_secs, 0)
+        self.assertFalse(vague_score["passed"])
+        self.assertLessEqual(vague_score["total"], 40)
+
+        # 5) Pure title repetition across all 5 hospital prefix bracket styles -> MUST FAIL
+        for prefix in ("【示例医院】", "[示例医院]", "{示例医院}", "（示例医院）", "(示例医院)"):
+            rep_item = self._make_item(f"{prefix}病历质控：无手术记录", system="病历质控")
+            rep_secs = {
+                "需求或问题描述": "病历质控：无手术记录",
+                "相关截图": "",
+                "目标": "按照要求实现",
+                "提出科室/角色": "医务科",
+                "相关材料": "",
+                "注意事项": "",
+            }
+            rep_score = self.mod.score_requirement(
+                rep_item, rep_secs, 0, media={"images": ["fid:r1"], "videos": [], "files": [], "links": []}
+            )
+            self.assertFalse(rep_score["passed"], msg=f"prefix {prefix} should fail")
+            self.assertEqual(rep_score["scores"]["目标/预期结果"], 6)
+            self.assertEqual(rep_score["scores"]["可开发性"], 0)
+
+        # 6) Material-heavy strict AND rule: triggers hint only when no material, media_count==0, len(effective_desc)<120
+        mat_item = self._make_item("【示例医院】医保接口对接改造", system="医保管理")
+        mat_secs = {
+            "需求或问题描述": "需要对接医保局新接口完成报文上传功能",
+            "相关截图": "",
+            "目标": "按医保接口规范完成对接",
+            "提出科室/角色": "医保科",
+            "相关材料": "",
+            "注意事项": "",
+        }
+        mat_no_media = self.mod.score_requirement(mat_item, mat_secs, 0)
+        self.assertTrue(any("接口/报表/模板" in x for x in mat_no_media["issues"]))
+
+        mat_with_img = self.mod.score_requirement(
+            mat_item, mat_secs, 0, media={"images": ["fid:m1"], "videos": [], "files": [], "links": []}
+        )
+        self.assertFalse(any("接口/报表/模板" in x for x in mat_with_img["issues"]))
+
+    def test_content_snapshot_signature_and_prior_rectification_json_query(self) -> None:
+        # Normalization: zero-width chars, extra whitespace, None vs ""
+        sig1 = self.mod.content_snapshot_signature(
+            "【医院】标题 | 含竖线",
+            None,
+            {"需求或问题描述": "第一行\u200b   第二行", "目标": ""},
+            0,
+        )
+        sig2 = self.mod.content_snapshot_signature(
+            "【医院】标题 | 含竖线",
+            "",
+            {"需求或问题描述": "第一行 第二行\ufeff"},
+            0,
+        )
+        self.assertEqual(sig1, sig2)
+
+        # Changing text or attachment_count changes signature
+        sig_changed = self.mod.content_snapshot_signature(
+            "【医院】标题 | 含竖线",
+            "",
+            {"需求或问题描述": "第一行 第二行 补充步骤"},
+            0,
+        )
+        self.assertNotEqual(sig1, sig_changed)
+
+        captured_sql: list[str] = []
+        pg_row = {
+            "subject": "【医院】标题 | 含竖线",
+            "system_field": "",
+            "sections": {"需求或问题描述": "第一行\n第二行", "目标": ""},
+            "attachment_count": 0,
+        }
+
+        def fake_pg_exec(sql: str, timeout: int = 60):
+            captured_sql.append(sql)
+            return json.dumps([pg_row], ensure_ascii=False) + "\n", "", 0
+
+        with mock.patch.object(self.mod, "pg_exec", side_effect=fake_pg_exec):
+            self.assertTrue(
+                self.mod.has_unmodified_prior_rectification("ORIGIN-80002", sig1, "comment")
+            )
+            self.assertFalse(
+                self.mod.has_unmodified_prior_rectification("ORIGIN-80002", sig_changed, "comment")
+            )
+
+        self.assertIn("row_to_json", captured_sql[0])
+        self.assertIn("issues_hash <> 'analysis'", captured_sql[0])
+        self.assertIn("ORDER BY n.sent_at DESC, n.id DESC, i.id DESC LIMIT 1", captured_sql[0])
+
+    def test_main_dedup_content_skip_status_and_no_analysis_email_flow(self) -> None:
+        vague_html = json.dumps(
+            {
+                "htmlValue": (
+                    "<p>需求或问题描述：</p><p>无手术记录</p>"
+                    "<p>目标：</p><p></p>"
+                    '<p><img src="https://devops.aliyun.com/projex/api/workitem/file/url?fileIdentifier=e1" style="width:600px;height:400px"></p>'
+                )
+            },
+            ensure_ascii=False,
+        )
+        items = [
+            # 1) Already delivered status -> [SKIP-STATUS]
+            {
+                "id": "w-done",
+                "serialNumber": "ORIGIN-81001",
+                "subject": "【示例医院】无手术记录",
+                "creator": {"id": "u1", "name": "竺帅江"},
+                "status": {"name": "发布完成"},
+                "customFieldValues": [{"fieldName": "系统", "values": [{"displayValue": "病历质控"}]}],
+            },
+            # 2) Unmodified prior rectification -> [DEDUP-CONTENT]
+            {
+                "id": "w-same",
+                "serialNumber": "ORIGIN-81002",
+                "subject": "【示例医院】无手术记录",
+                "creator": {"id": "u2", "name": "竺帅江"},
+                "status": {"name": "新"},
+                "customFieldValues": [{"fieldName": "系统", "values": [{"displayValue": "病历质控"}]}],
+            },
+            # 3) Brand new failing item -> sends comment AND triggers email even with --no-analysis
+            {
+                "id": "w-new",
+                "serialNumber": "ORIGIN-81003",
+                "subject": "【示例医院】无手术记录",
+                "creator": {"id": "u3", "name": "竺帅江"},
+                "status": {"name": "新"},
+                "customFieldValues": [{"fieldName": "系统", "values": [{"displayValue": "病历质控"}]}],
+            },
+        ]
+
+        comment_calls: list[dict] = []
+        saved_results: list[dict] = []
+        email_called_with: list[list] = []
+
+        class FakeMcp:
+            def initialize(self):
+                pass
+
+            def call(self, name: str, arguments: dict):
+                if name == "create_work_item_comment":
+                    comment_calls.append(arguments)
+                    return {"ok": True}
+                raise AssertionError(f"Unexpected MCP call: {name}")
+
+        def fake_save_item(run_id: int, res: dict) -> int:
+            saved_results.append(dict(res))
+            return len(saved_results)
+
+        def fake_unmodified(sn: str, sig: str, channel: str = "comment") -> bool:
+            return sn == "ORIGIN-81002"
+
+        def fake_send_emails(fail_list: list):
+            email_called_with.append(list(fail_list))
+            return 1, ["zhushuaijiang@df-mic.com"]
+
+        with tempfile.TemporaryDirectory() as td:
+            cache_dir = pathlib.Path(td)
+            out_buf = io.StringIO()
+            with mock.patch.dict(
+                os.environ,
+                {"REQ_AUDIT_PG_PASS": FAKE_PG, "YUNXIAO_ACCESS_TOKEN": FAKE_YX},
+                clear=True,
+            ):
+                reset_module_state(self.mod)
+                with (
+                    mock.patch.object(sys, "argv", ["requirement_quality_audit.py", "--comment", "--no-analysis"]),
+                    mock.patch.object(self.mod, "CACHE_DIR", cache_dir),
+                    mock.patch.object(self.mod, "pg_check", return_value=True),
+                    mock.patch.object(self.mod, "create_audit_run", return_value=2001),
+                    mock.patch.object(self.mod, "make_mcp_client", return_value=FakeMcp()),
+                    mock.patch.object(self.mod, "fetch_all_origins", return_value=items),
+                    mock.patch.object(
+                        self.mod,
+                        "get_full_work_item",
+                        side_effect=lambda c, wid: {"id": wid, "description": vague_html},
+                    ),
+                    mock.patch.object(self.mod, "get_attachment_count", return_value=0),
+                    mock.patch.object(self.mod, "save_audit_item", side_effect=fake_save_item),
+                    mock.patch.object(self.mod, "was_notified", return_value=False),
+                    mock.patch.object(
+                        self.mod,
+                        "has_unmodified_prior_rectification",
+                        side_effect=fake_unmodified,
+                    ),
+                    mock.patch.object(self.mod, "record_notification", return_value=None),
+                    mock.patch.object(self.mod, "send_emails", side_effect=fake_send_emails),
+                    mock.patch.object(self.mod, "update_audit_run", return_value=None),
+                    mock.patch.object(self.mod.time, "sleep", return_value=None),
+                    contextlib.redirect_stdout(out_buf),
+                ):
+                    self.mod.main()
+
+            stdout = out_buf.getvalue()
+            self.assertIn("[SKIP-STATUS] ORIGIN-81001", stdout)
+            self.assertIn("[DEDUP-CONTENT] ORIGIN-81002", stdout)
+            self.assertEqual([c["workItemId"] for c in comment_calls], ["w-new"])
+            # Step 6 email ran under --no-analysis and only emailed ORIGIN-81003
+            self.assertEqual(len(email_called_with), 1)
+            self.assertEqual([r["serialNumber"] for r in email_called_with[0]], ["ORIGIN-81003"])
+            # PG audit_items.attachment_count stayed raw att_count (0), NOT polluted by embeddedImageCount (1)
+            for res in saved_results:
+                self.assertEqual(res["attachmentCount"], 0)
+                self.assertEqual(res["embeddedImageCount"], 1)
 
 
 if __name__ == "__main__":
