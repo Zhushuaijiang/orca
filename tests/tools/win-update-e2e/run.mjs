@@ -190,19 +190,27 @@ async function runProof(ctx, args) {
   const tabIds = await listTabIds(session.page)
   log('sessions', `terminal ready; tab ids: ${tabIds.join(', ')}`)
 
-  // Prove baseline input while shell is idle, before marker loop owns foreground and prevents command execution.
-  const echoBeforeUpdate = await probeEcho(session.page, runDir, 'echo-pre')
-  log('sessions', `pre-update echo interactive: ${echoBeforeUpdate}`)
-
-  await startMarker(session.page, { canary, pidFile: markerPidFile, heartbeatFile })
-  const markerLive = await probeHeartbeatAdvancing(heartbeatFile)
-  created.markerPid = readIntFile(markerPidFile)
-  log('marker', `pid=${created.markerPid} heartbeatAdvancing=${markerLive}`)
-
-  const preDaemon = resolveScopedDaemon(userDataDir)
+  // Clean idle boots defer daemon startup until the first terminal spawns (#70455); wait for the
+  // cold Windows daemon (up to the 60 s startup budget) before typing probes into the pane.
+  const preDaemon = await waitForScopedDaemon(userDataDir, 60_000)
   preDaemon.pids.forEach((p) => created.daemonPids.add(p))
   log('daemon', `pre-update daemon pid=${preDaemon.pid} appVersion=${preDaemon.appVersion}`)
   log('daemon', `pre-update daemon exe: ${preDaemon.exePath ?? '(unknown)'}`)
+  if (preDaemon.pid == null) {
+    dumpDaemonLog(userDataDir)
+    dumpStartupDiagnostics(userDataDir)
+  }
+
+  // Prove baseline input while shell is idle, before marker loop owns foreground and prevents command execution.
+  const echoBeforeUpdate =
+    (await probeEcho(session.page, runDir, 'echo-pre')) ||
+    (await probeEcho(session.page, runDir, 'echo-pre-retry'))
+  log('sessions', `pre-update echo interactive: ${echoBeforeUpdate}`)
+
+  await startMarker(session.page, { canary, pidFile: markerPidFile, heartbeatFile })
+  created.markerPid = await waitForMarkerPid(markerPidFile, 10_000)
+  const markerLive = await probeHeartbeatAdvancing(heartbeatFile)
+  log('marker', `pid=${created.markerPid} heartbeatAdvancing=${markerLive}`)
   if (opts.daemonFallback) {
     const installFolder = path.dirname(base.exePath).toLowerCase()
     if (!preDaemon.exePath?.toLowerCase().startsWith(`${installFolder}${path.sep}`)) {
@@ -371,6 +379,39 @@ function resolveScopedDaemon(userDataDir) {
     // First command-line token distinguishes relocated daemon-host from a fresh install-dir fork.
     exePath: daemonExePath(scanEntry?.commandLine),
     pids: [...pids]
+  }
+}
+
+async function waitForScopedDaemon(userDataDir, timeoutMs = 60_000) {
+  const deadline = Date.now() + timeoutMs
+  let resolved = resolveScopedDaemon(userDataDir)
+  while (resolved.pid == null && Date.now() < deadline) {
+    await delay(1_000)
+    resolved = resolveScopedDaemon(userDataDir)
+  }
+  return resolved
+}
+
+async function waitForMarkerPid(markerPidFile, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs
+  let pid = readIntFile(markerPidFile)
+  while (pid == null && Date.now() < deadline) {
+    await delay(500)
+    pid = readIntFile(markerPidFile)
+  }
+  return pid
+}
+
+function dumpStartupDiagnostics(userDataDir) {
+  const logPath = path.join(userDataDir, 'startup-diagnostics.log')
+  try {
+    const lines = readFileSync(logPath, 'utf8').trim().split('\n')
+    log('startup-diag', `${logPath} (${lines.length} lines):`)
+    for (const line of lines.slice(-40)) {
+      console.log(`    ${line}`)
+    }
+  } catch {
+    log('startup-diag', `${logPath} (unavailable)`)
   }
 }
 
