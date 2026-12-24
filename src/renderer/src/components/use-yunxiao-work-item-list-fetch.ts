@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 
-import type { YunxiaoListWorkItemsResult } from '../../../shared/types'
+import type {
+  YunxiaoListWorkItemsResult,
+  YunxiaoWorkItemCategory,
+  YunxiaoWorkItemFacet
+} from '../../../shared/types'
 import {
+  mergeYunxiaoFacetCatalog,
   recordYunxiaoWorkItemListSession,
   restoreYunxiaoWorkItemListSession,
   sameYunxiaoWorkItemFetchInputs,
@@ -24,15 +29,32 @@ export function useYunxiaoWorkItemListFetch({
   statusIds
 }: YunxiaoWorkItemListFetchArgs): {
   result: YunxiaoListWorkItemsResult | null
+  sprints: YunxiaoWorkItemFacet[]
+  statuses: YunxiaoWorkItemFacet[]
   loading: boolean
 } {
   const [restoredSession] = useState(restoreYunxiaoWorkItemListSession)
   const [result, setResult] = useState<YunxiaoListWorkItemsResult | null>(
     restoredSession?.result ?? null
   )
+  const [statuses, setStatuses] = useState<YunxiaoWorkItemFacet[]>(
+    () =>
+      restoredSession?.availableStatuses ??
+      (restoredSession?.result?.ok ? restoredSession.result.statuses : [])
+  )
+  const [sprints, setSprints] = useState<YunxiaoWorkItemFacet[]>(
+    () =>
+      restoredSession?.availableSprints ??
+      (restoredSession?.result?.ok ? restoredSession.result.sprints : [])
+  )
   const [loading, setLoading] = useState(false)
   const lastFetchInputsRef = useRef<YunxiaoWorkItemFetchInputs | null>(
     restoredSession ? { ...restoredSession, refreshNonce: 0 } : null
+  )
+  const statusesCatalogRef = useRef<YunxiaoWorkItemFacet[]>(statuses)
+  const sprintsCatalogRef = useRef<YunxiaoWorkItemFacet[]>(sprints)
+  const lastCatalogCategoryRef = useRef<YunxiaoWorkItemCategory | 'all'>(
+    restoredSession?.category ?? category
   )
 
   useEffect(() => {
@@ -69,10 +91,33 @@ export function useYunxiaoWorkItemListFetch({
         if (!cancelled) {
           setResult(nextResult)
           if (nextResult.ok) {
+            const categoryChanged = lastCatalogCategoryRef.current !== category
+            lastCatalogCategoryRef.current = category
+            // Why: filtered queries only return facets from matching rows; keep known options so
+            // multi-selecting or switching statuses never collapses the dropdown mid-selection.
+            const nextStatuses = mergeYunxiaoFacetCatalog(
+              categoryChanged ? [] : statusesCatalogRef.current,
+              nextResult.statuses,
+              { filtered: statusIds.length > 0, selectedIds: statusIds }
+            )
+            const nextSprints = mergeYunxiaoFacetCatalog(
+              sprintsCatalogRef.current,
+              nextResult.sprints,
+              {
+                filtered: sprintId !== 'all' || statusIds.length > 0,
+                selectedIds: sprintId === 'all' ? [] : [sprintId]
+              }
+            )
+            statusesCatalogRef.current = nextStatuses
+            sprintsCatalogRef.current = nextSprints
+            setStatuses(nextStatuses)
+            setSprints(nextSprints)
             recordYunxiaoWorkItemListSession({
               ...fetchInputs,
               defaultStatusesPending,
-              result: nextResult
+              result: nextResult,
+              availableStatuses: nextStatuses,
+              availableSprints: nextSprints
             })
           }
         }
@@ -101,5 +146,5 @@ export function useYunxiaoWorkItemListFetch({
     statusIds
   ])
 
-  return { result, loading }
+  return { result, sprints, statuses, loading }
 }

@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { TaskPageYunxiaoWorkItemList } from './task-page-yunxiao-work-item-list'
+import { recordYunxiaoWorkItemListSession } from './task-page-yunxiao-work-item-model'
 
 const listWorkItems = vi.fn()
 const listTodoPool = vi.fn()
@@ -36,6 +37,7 @@ vi.mock('./yunxiao-todo-pool-automation', () => ({
 }))
 
 beforeEach(() => {
+  recordYunxiaoWorkItemListSession(null)
   listWorkItems.mockResolvedValue({
     ok: true,
     items: [],
@@ -84,5 +86,64 @@ describe('TaskPageYunxiaoWorkItemList', () => {
       'status-dev',
       'status-fix'
     ])
+  })
+
+  it('preserves all known status options while selecting and switching statuses', async () => {
+    listWorkItems.mockImplementation(async ({ filters }) => {
+      const selected = filters?.statusIds as string[] | undefined
+      if (!selected || selected.length === 0) {
+        return {
+          ok: true,
+          items: [],
+          people: [],
+          sprints: [],
+          statuses: [
+            { id: 'status-done', name: '已完成', count: 56 },
+            { id: 'status-dev', name: '待开发', count: 3 },
+            { id: 'status-new', name: '新', count: 1 }
+          ],
+          page: 1,
+          perPage: 100,
+          hasMore: false
+        }
+      }
+      return {
+        ok: true,
+        items: [],
+        people: [],
+        sprints: [],
+        statuses: selected
+          .filter((id) => id === 'status-dev' || id === 'status-done' || id === 'status-new')
+          .map((id) => ({
+            id,
+            name: id === 'status-dev' ? '待开发' : id === 'status-done' ? '已完成' : '新',
+            count: id === 'status-dev' ? 4 : 1
+          })),
+        page: 1,
+        perPage: 100,
+        hasMore: false
+      }
+    })
+
+    render(<TaskPageYunxiaoWorkItemList onStartWorkspace={vi.fn()} />)
+    await waitFor(() => expect(listWorkItems).toHaveBeenCalledTimes(2))
+
+    // Open status dropdown after default statuses narrowed the response: unselected 已完成 must remain visible.
+    fireEvent.pointerDown(screen.getByRole('button', { name: /2 statuses/i }))
+    const doneOption = await screen.findByRole('menuitemcheckbox', { name: /已完成/ })
+    expect(doneOption).toBeTruthy()
+
+    // Select 已完成 without closing the menu or needing to switch to All statuses first.
+    fireEvent.click(doneOption)
+    await waitFor(() => expect(listWorkItems).toHaveBeenCalledTimes(3))
+    expect(listWorkItems.mock.calls[2][0].filters.statusIds).toEqual([
+      'status-new',
+      'status-dev',
+      'status-done'
+    ])
+
+    // Menu remains open and still shows all statuses for continued multi-selection.
+    expect(screen.getByRole('menuitemcheckbox', { name: /待开发/ })).toBeTruthy()
+    expect(screen.getByRole('menuitemcheckbox', { name: /新/ })).toBeTruthy()
   })
 })

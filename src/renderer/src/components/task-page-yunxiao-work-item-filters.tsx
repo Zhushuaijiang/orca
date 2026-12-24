@@ -6,7 +6,9 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import {
@@ -24,6 +26,7 @@ import type {
 } from '../../../shared/types'
 import {
   getDefaultYunxiaoStatusNames,
+  resolveDefaultYunxiaoStatusIds,
   statusSelectionLabel,
   todoPoolStatusSelectionLabel,
   todoPoolStatusLabel,
@@ -129,6 +132,9 @@ export function WorkItemFilters({
 >): JSX.Element {
   const t = useTranslate()
   const defaultStatusNames = getDefaultYunxiaoStatusNames(category)
+  const resolvedDefaultStatusIds = resolveDefaultYunxiaoStatusIds(statuses, category).filter((id) =>
+    statuses.some((facet) => facet.id === id)
+  )
   return (
     <>
       <Select
@@ -198,13 +204,29 @@ export function WorkItemFilters({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-52">
           {defaultStatusNames.length > 0 ? (
-            <DropdownMenuLabel inset>
-              <span className="block truncate">
-                {t('auto.components.TaskPage.yunxiaoDefaultStatuses', 'Default: {{value0}}', {
-                  value0: defaultStatusNames.join(', ')
-                })}
-              </span>
-            </DropdownMenuLabel>
+            resolvedDefaultStatusIds.length > 0 ? (
+              <DropdownMenuItem
+                inset
+                onSelect={(event) => {
+                  event.preventDefault()
+                  onStatusIdsChange(resolvedDefaultStatusIds)
+                }}
+              >
+                <span className="block truncate text-muted-foreground">
+                  {t('auto.components.TaskPage.yunxiaoDefaultStatuses', 'Default: {{value0}}', {
+                    value0: defaultStatusNames.join(', ')
+                  })}
+                </span>
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuLabel inset>
+                <span className="block truncate">
+                  {t('auto.components.TaskPage.yunxiaoDefaultStatuses', 'Default: {{value0}}', {
+                    value0: defaultStatusNames.join(', ')
+                  })}
+                </span>
+              </DropdownMenuLabel>
+            )
           ) : null}
           <DropdownMenuCheckboxItem
             checked={statusIds.length === 0}
@@ -213,13 +235,14 @@ export function WorkItemFilters({
           >
             {t('auto.components.TaskPage.yunxiaoAllStatuses', 'All statuses')}
           </DropdownMenuCheckboxItem>
+          {statuses.length > 0 ? <DropdownMenuSeparator /> : null}
           {statuses.map((status) => (
             <DropdownMenuCheckboxItem
               key={status.id}
               checked={isStatusSelected(statusIds, status)}
               onSelect={(event) => event.preventDefault()}
               onCheckedChange={(checked) =>
-                onStatusIdsChange(toggleStatusSelection(statusIds, status, checked))
+                onStatusIdsChange(toggleStatusSelection(statusIds, status, checked === true))
               }
             >
               <span className="min-w-0 flex-1 truncate">{status.name}</span>

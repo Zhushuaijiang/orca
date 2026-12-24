@@ -59,7 +59,7 @@ export function TaskPageYunxiaoWorkItemList({
   const [page, setPage] = useState(restoredSession?.page ?? 1)
   const [refreshNonce, setRefreshNonce] = useState(0)
   const [todoPoolNonce, setTodoPoolNonce] = useState(0)
-  const { result, loading } = useYunxiaoWorkItemListFetch({
+  const { result, sprints, statuses, loading } = useYunxiaoWorkItemListFetch({
     appliedQuery,
     category,
     defaultStatusesPending,
@@ -105,8 +105,6 @@ export function TaskPageYunxiaoWorkItemList({
   }, [queryInput])
 
   const items = useMemo(() => (result?.ok ? result.items : []), [result])
-  const sprints = useMemo(() => (result?.ok ? result.sprints : []), [result])
-  const statuses = useMemo(() => (result?.ok ? result.statuses : []), [result])
   useEffect(() => {
     if (!defaultStatusesPending || statuses.length === 0) {
       return

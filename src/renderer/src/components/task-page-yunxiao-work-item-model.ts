@@ -23,6 +23,8 @@ export type YunxiaoWorkItemFetchInputs = {
 export type YunxiaoWorkItemListSession = Omit<YunxiaoWorkItemFetchInputs, 'refreshNonce'> & {
   defaultStatusesPending: boolean
   result: YunxiaoListWorkItemsResult
+  availableStatuses?: YunxiaoWorkItemFacet[]
+  availableSprints?: YunxiaoWorkItemFacet[]
 }
 
 // Why: the task page unmounts on every view switch; keep the last list so returning is instant until a manual refresh.
@@ -32,7 +34,7 @@ export function restoreYunxiaoWorkItemListSession(): YunxiaoWorkItemListSession 
   return lastYunxiaoWorkItemListSession
 }
 
-export function recordYunxiaoWorkItemListSession(session: YunxiaoWorkItemListSession): void {
+export function recordYunxiaoWorkItemListSession(session: YunxiaoWorkItemListSession | null): void {
   lastYunxiaoWorkItemListSession = session
 }
 
@@ -172,6 +174,38 @@ export function resolveDefaultYunxiaoStatusIds(
     const status = statuses.find((facet) => facet.name === name || facet.id === name)
     return status?.id ?? name
   })
+}
+
+export function mergeYunxiaoFacetCatalog(
+  previous: readonly YunxiaoWorkItemFacet[],
+  incoming: readonly YunxiaoWorkItemFacet[],
+  options: { filtered: boolean; selectedIds?: readonly string[] }
+): YunxiaoWorkItemFacet[] {
+  if (!options.filtered) {
+    return [...incoming]
+  }
+  if (previous.length === 0) {
+    return [...incoming]
+  }
+  const selected = new Set(options.selectedIds ?? [])
+  const unmatchedIncoming = new Set(incoming)
+  const merged = previous.map((existing) => {
+    const match = incoming.find(
+      (candidate) => candidate.id === existing.id || candidate.name === existing.name
+    )
+    if (match) {
+      unmatchedIncoming.delete(match)
+      return { id: match.id, name: match.name, count: match.count }
+    }
+    if (selected.has(existing.id) || selected.has(existing.name)) {
+      return { ...existing, count: 0 }
+    }
+    return existing
+  })
+  for (const extra of unmatchedIncoming) {
+    merged.push(extra)
+  }
+  return merged
 }
 
 export function sameStringSet(left: readonly string[], right: readonly string[]): boolean {

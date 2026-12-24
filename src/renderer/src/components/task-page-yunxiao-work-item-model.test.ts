@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   facetLabel,
   getDefaultYunxiaoStatusNames,
+  mergeYunxiaoFacetCatalog,
   resolveDefaultYunxiaoStatusIds,
   statusSelectionLabel
 } from './task-page-yunxiao-work-item-model'
@@ -45,5 +46,35 @@ describe('task-page-yunxiao-work-item-model', () => {
     const statuses = [{ id: 'status-dev', name: '待开发', count: 5 }]
     expect(facetLabel(statuses, 'status-dev')).toBe('待开发')
     expect(facetLabel(statuses, '待开发')).toBe('待开发')
+  })
+
+  it('keeps previously known options and order when a filtered response narrows facets', () => {
+    const previous = [
+      { id: 'status-done', name: '已完成', count: 56 },
+      { id: 'status-closed', name: '已关闭', count: 27 },
+      { id: 'status-dev', name: '待开发', count: 3 },
+      { id: 'status-new', name: '新', count: 1 }
+    ]
+    const merged = mergeYunxiaoFacetCatalog(
+      previous,
+      [
+        { id: 'status-dev', name: '待开发', count: 4 },
+        { id: 'status-extra', name: '待验收', count: 2 }
+      ],
+      { filtered: true, selectedIds: ['status-dev', 'status-new'] }
+    )
+    expect(merged).toEqual([
+      { id: 'status-done', name: '已完成', count: 56 },
+      { id: 'status-closed', name: '已关闭', count: 27 },
+      { id: 'status-dev', name: '待开发', count: 4 },
+      { id: 'status-new', name: '新', count: 0 },
+      { id: 'status-extra', name: '待验收', count: 2 }
+    ])
+  })
+
+  it('replaces the catalog cleanly on unfiltered responses', () => {
+    const previous = [{ id: 'status-old', name: '旧状态', count: 9 }]
+    const incoming = [{ id: 'status-dev', name: '待开发', count: 3 }]
+    expect(mergeYunxiaoFacetCatalog(previous, incoming, { filtered: false })).toEqual(incoming)
   })
 })
