@@ -215,8 +215,7 @@ function verifyMacEntitlements(macApp) {
 
 async function buildMacApp() {
   run('pnpm', ['run', 'build:desktop'])
-  run('pnpm', ['run', 'build:computer-macos'])
-  run('pnpm', ['run', 'build:notification-status-macos'])
+  run('pnpm', ['run', 'build:native'])
   run('pnpm', ['run', 'ensure:electron-runtime'])
   run('pnpm', [
     'exec',

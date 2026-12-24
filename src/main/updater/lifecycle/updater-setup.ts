@@ -1,7 +1,7 @@
 import { initDfhisUpdater } from '../../dfhis-updater'
 import {
   resolveAppReleaseFeedConfig,
-  resolveReleaseFeedConfigFromEnv
+  resolveAppReleaseFeedConfigSync
 } from '../../updater-release-feed-config'
 import { app } from 'electron'
 import type { BrowserWindow } from 'electron'
@@ -139,7 +139,10 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
   }
 
   setupAutoUpdater(mainWindow: BrowserWindow | null, opts?: UpdaterSetupOptions): void {
-    this.releaseFeedConfig = resolveReleaseFeedConfigFromEnv()
+    // Resolve packaged feed metadata synchronously: awaiting here left a window
+    // where `disabled` builds fell back to the GitHub feed and offered upstream
+    // releases that would overwrite DFHIS customizations.
+    this.releaseFeedConfig = resolveAppReleaseFeedConfigSync(() => app.getAppPath())
     void resolveAppReleaseFeedConfig(() => app.getAppPath()).then((config) => {
       this.releaseFeedConfig = config
       if (app.isPackaged && this.activeUpdateSource === 'release' && config.mode === 'github') {

@@ -56,9 +56,7 @@ jobs:
           test "$(uname -m)" = arm64
           pnpm run verify:macos-entitlements
           pnpm run build:desktop
-          pnpm run build:computer-macos
-          pnpm run build:keyboard-layout-macos
-          pnpm run build:notification-status-macos
+          pnpm run build:native
           pnpm run ensure:electron-runtime
           pnpm exec electron-builder --config config/electron-builder.config.cjs --mac dir --arm64 --publish never
       - name: Verify package version, entitlements, and background startup

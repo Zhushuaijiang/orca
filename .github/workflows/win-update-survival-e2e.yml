@@ -67,9 +67,7 @@ jobs:
           check-latest: true
 
       - name: Setup pnpm
-        uses: pnpm/setup@v2
-        with:
-          install: false
+        uses: ./.github/actions/setup-pnpm
 
       # Cache installer by product inputs so harness-only changes skip ~20min build; hash before native install generates artifacts.
       - name: Cache branch installer
@@ -102,14 +100,14 @@ jobs:
       - uses: ./.github/actions/install-mobile-dependencies
         if: steps.cache-installer.outputs.cache-hit != 'true'
 
-      - uses: ./.github/actions/prepare-windows-agent-hook
+      - uses: ./.github/actions/prepare-windows-package-rust
         if: steps.cache-installer.outputs.cache-hit != 'true'
 
       - name: Build Windows installer (unsigned)
         if: steps.cache-installer.outputs.cache-hit != 'true'
         run: |
-          node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
           pnpm run build:desktop
+          node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
           pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never
 
       - name: Cache successfully built installer before survival verification

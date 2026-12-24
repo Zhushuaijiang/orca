@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -31,6 +32,27 @@ type PackagedReleaseFeedConfig = {
   latestDownloadUrl?: unknown
 }
 
+function parsePackagedReleaseFeedConfig(raw: string): PackagedReleaseFeedConfig {
+  const parsed: unknown = JSON.parse(raw)
+  if (!parsed || typeof parsed !== 'object') {
+    return {}
+  }
+  const orca = 'orca' in parsed ? parsed.orca : undefined
+  if (!orca || typeof orca !== 'object' || !('releaseFeed' in orca)) {
+    return {}
+  }
+  const feed = orca.releaseFeed
+  if (!feed || typeof feed !== 'object') {
+    return {}
+  }
+  return {
+    mode: 'mode' in feed ? feed.mode : undefined,
+    atomUrl: 'atomUrl' in feed ? feed.atomUrl : undefined,
+    downloadBaseUrl: 'downloadBaseUrl' in feed ? feed.downloadBaseUrl : undefined,
+    latestDownloadUrl: 'latestDownloadUrl' in feed ? feed.latestDownloadUrl : undefined
+  }
+}
+
 async function readPackagedReleaseFeedConfig(
   packageJsonPath: string | undefined
 ): Promise<PackagedReleaseFeedConfig> {
@@ -38,24 +60,27 @@ async function readPackagedReleaseFeedConfig(
     return {}
   }
   try {
-    const parsed: unknown = JSON.parse(await readFile(packageJsonPath, 'utf8'))
-    if (!parsed || typeof parsed !== 'object') {
-      return {}
-    }
-    const orca = 'orca' in parsed ? parsed.orca : undefined
-    if (!orca || typeof orca !== 'object' || !('releaseFeed' in orca)) {
-      return {}
-    }
-    const feed = orca.releaseFeed
-    if (!feed || typeof feed !== 'object') {
-      return {}
-    }
-    return {
-      mode: 'mode' in feed ? feed.mode : undefined,
-      atomUrl: 'atomUrl' in feed ? feed.atomUrl : undefined,
-      downloadBaseUrl: 'downloadBaseUrl' in feed ? feed.downloadBaseUrl : undefined,
-      latestDownloadUrl: 'latestDownloadUrl' in feed ? feed.latestDownloadUrl : undefined
-    }
+    return parsePackagedReleaseFeedConfig(await readFile(packageJsonPath, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Synchronous counterpart of {@link readPackagedReleaseFeedConfig}.
+ *
+ * Why: updater setup resolves the feed before any await point, so an async-only
+ * read left a window where packaged `releaseFeed.mode: 'disabled'` was invisible
+ * and the GitHub default leaked through. DFHIS builds must never check GitHub.
+ */
+function readPackagedReleaseFeedConfigSync(
+  packageJsonPath: string | undefined
+): PackagedReleaseFeedConfig {
+  if (!packageJsonPath) {
+    return {}
+  }
+  try {
+    return parsePackagedReleaseFeedConfig(readFileSync(packageJsonPath, 'utf8'))
   } catch {
     return {}
   }
@@ -110,4 +135,22 @@ export async function resolveAppReleaseFeedConfig(
     packageJsonPath = undefined
   }
   return resolveReleaseFeedConfig(packageJsonPath, env)
+}
+
+/**
+ * Synchronous variant used by updater setup, which must not await before the
+ * first feed-dependent decision. Without this, packaged `disabled` builds fell
+ * back to the GitHub feed for the duration of the async read.
+ */
+export function resolveAppReleaseFeedConfigSync(
+  getAppPath: () => string,
+  env: NodeJS.ProcessEnv = process.env
+): ReleaseFeedConfig {
+  let packageJsonPath: string | undefined
+  try {
+    packageJsonPath = join(getAppPath(), 'package.json')
+  } catch {
+    packageJsonPath = undefined
+  }
+  return resolveReleaseFeedConfigFromEnv(env, readPackagedReleaseFeedConfigSync(packageJsonPath))
 }

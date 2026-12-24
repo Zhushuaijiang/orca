@@ -242,8 +242,7 @@ function currentBranch() {
 async function buildMacApp() {
   for (const args of [
     ['run', 'build:desktop'],
-    ['run', 'build:computer-macos'],
-    ['run', 'build:notification-status-macos'],
+    ['run', 'build:native'],
     ['run', 'ensure:electron-runtime']
   ]) {
     const pnpm = pnpmArgs(args)
