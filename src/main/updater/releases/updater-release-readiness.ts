@@ -4,9 +4,55 @@ import {
 } from '../../updater-release-feed-config'
 import { net } from 'electron'
 import { parse } from 'yaml'
-import { WINDOWS_ARM64_UPDATE_CHANNEL } from '../../../shared/updater/release-channel'
+import {
+  getUpdateManifestNamesForPlatform,
+  WINDOWS_ARM64_UPDATE_CHANNEL,
+  WINDOWS_X64_UPDATE_CHANNEL
+} from '../../../shared/updater/release-channel'
+import type { RemoteServerUpdateInstallMode } from '../../../shared/remote-runtime/host-catalog/remote-server-update'
 import { readManifestDaemonProtocolVersion } from '../../../shared/updater/daemon-protocol-downgrade'
+import { answerProxyLoginOnce } from '../../network/electron-proxy-credentials'
+import { getMainHttpClient } from '../../network/http-client'
 import { isWindowsArm64 } from '../../windows-arm64'
+import { compareVersions, isValidVersion } from './updater-fallback'
+import { raceWithAbort, type DatedReleaseTag } from './updater-release-delay'
+
+const CUSTOM_ENTRY_RE = /<entry>([\s\S]*?)<\/entry>/g
+const CUSTOM_TAG_HREF_RE = /href="[^"]*\/releases\/tag\/([^"]+)"/
+const CUSTOM_ENTRY_UPDATED_RE = /<updated>([^<]+)<\/updated>/
+
+export async function fetchCustomReleaseFeedTags(
+  releaseFeed: GithubReleaseFeedConfig,
+  signal?: AbortSignal
+): Promise<DatedReleaseTag[] | null> {
+  if (signal?.aborted) {
+    return null
+  }
+  try {
+    const fetchSignal = signal
+      ? AbortSignal.any([AbortSignal.timeout(FETCH_TIMEOUT_MS), signal])
+      : AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    const res = await getMainHttpClient().fetch(releaseFeed.atomUrl, { signal: fetchSignal })
+    if (!res.ok) {
+      return null
+    }
+    const tags: DatedReleaseTag[] = []
+    for (const entry of (await res.text()).matchAll(CUSTOM_ENTRY_RE)) {
+      const tag = entry[1].match(CUSTOM_TAG_HREF_RE)?.[1]
+      const version = tag ? tag.replace(/^v/i, '') : ''
+      if (tag && isValidVersion(version)) {
+        const releasedAt = Date.parse(entry[1].match(CUSTOM_ENTRY_UPDATED_RE)?.[1] ?? '')
+        tags.push({ tag, version, releasedAt: Number.isNaN(releasedAt) ? null : releasedAt })
+      }
+    }
+    tags.sort((left, right) => compareVersions(right.version, left.version))
+    return tags
+  } catch {
+    return null
+  }
+}
+
+const inFlightAssetHeads = new Map<string, Promise<ReleaseReadiness>>()
 
 export const FETCH_TIMEOUT_MS = 5000
 
@@ -17,7 +63,7 @@ export function getReleaseDownloadUrl(
   return `${releaseFeed.downloadBaseUrl}/${encodeURIComponent(tag)}`
 }
 
-function getPlatformManifestName(): string {
+export function getPlatformManifestName(): string {
   if (process.platform === 'darwin') {
     return 'latest-mac.yml'
   }
@@ -28,7 +74,7 @@ function getPlatformManifestName(): string {
   if (isWindowsArm64()) {
     return `${WINDOWS_ARM64_UPDATE_CHANNEL}.yml`
   }
-  return 'latest.yml'
+  return `${WINDOWS_X64_UPDATE_CHANNEL}.yml`
 }
 
 function getReleaseManifestUrl(tag: string, releaseFeed: GithubReleaseFeedConfig): string {
@@ -78,27 +124,38 @@ type ReleaseHeadResponse = { statusCode: number; redirectUrl?: string }
 
 export function requestReleaseHead(
   assetUrl: string,
-  redirect: 'manual' | 'follow' = 'manual'
+  redirect: 'manual' | 'follow' = 'manual',
+  signal?: AbortSignal
 ): Promise<ReleaseHeadResponse | null> {
+  if (signal?.aborted) {
+    return Promise.resolve(null)
+  }
   return new Promise((resolve) => {
     const request = net.request({ method: 'HEAD', url: assetUrl, redirect })
-    let settled = false
-    const settle = (response: ReleaseHeadResponse | null): void => {
-      if (settled) {
-        return
-      }
-      settled = true
-      clearTimeout(timeout)
-      resolve(response)
+    const proxySession = getMainHttpClient().proxySession()
+    if (proxySession) {
+      answerProxyLoginOnce(request, proxySession)
     }
-    const timeout = setTimeout(() => {
+    let settled = false
+    const onAbort = (): void => {
       try {
         request.abort()
       } catch {
         // The request may already have been cancelled by Electron.
       }
       settle(null)
-    }, FETCH_TIMEOUT_MS)
+    }
+    const settle = (response: ReleaseHeadResponse | null): void => {
+      if (settled) {
+        return
+      }
+      settled = true
+      clearTimeout(timeout)
+      signal?.removeEventListener('abort', onAbort)
+      resolve(response)
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    const timeout = setTimeout(onAbort, FETCH_TIMEOUT_MS)
 
     if (redirect === 'manual') {
       request.on('redirect', (statusCode, _method, redirectUrl) => {
@@ -123,38 +180,111 @@ export function requestReleaseHead(
 async function getReleaseAssetReadiness(
   tag: string,
   assetName: string,
-  releaseFeed: GithubReleaseFeedConfig
+  releaseFeed: GithubReleaseFeedConfig = DEFAULT_RELEASE_FEED,
+  forceManualRedirect = false,
+  signal?: AbortSignal
 ): Promise<ReleaseReadiness> {
+  if (signal?.aborted) {
+    return 'unavailable'
+  }
+  const key = `${releaseFeed.downloadBaseUrl}\0${tag}\0${assetName}\0${forceManualRedirect ? 1 : 0}`
+  const existing = inFlightAssetHeads.get(key)
+  if (existing) {
+    return (await raceWithAbort(existing, signal)) ?? 'unavailable'
+  }
   const isRelativeAsset = !/^https?:\/\//i.test(assetName)
   const isFeedReleaseAsset =
-    isRelativeAsset || assetName.startsWith(`${releaseFeed.downloadBaseUrl}/`)
+    forceManualRedirect ||
+    isRelativeAsset ||
+    assetName.startsWith(`${releaseFeed.downloadBaseUrl}/`)
   const assetUrl = isRelativeAsset
     ? getReleaseAssetUrl(tag, assetName.split('/').findLast(Boolean) ?? assetName, releaseFeed)
     : assetName
-  // Why: net.fetch HEAD leaves its response without an error listener, so a proxy 407 would crash main.
-  const response = await requestReleaseHead(assetUrl, isFeedReleaseAsset ? 'manual' : 'follow')
-  if (!response) {
-    return 'unavailable'
+  const load = (async (): Promise<ReleaseReadiness> => {
+    // Why: net.fetch HEAD leaves its response without an error listener, so a proxy 407 would crash main.
+    const response = await requestReleaseHead(assetUrl, isFeedReleaseAsset ? 'manual' : 'follow')
+    if (!response) {
+      return 'unavailable'
+    }
+    const ready =
+      response.redirectUrl !== undefined
+        ? response.statusCode >= 300 && response.statusCode < 400
+        : response.statusCode >= 200 && response.statusCode < 300
+    return response.statusCode === 404 ? 'not-ready' : ready ? 'ready' : 'unavailable'
+  })()
+  inFlightAssetHeads.set(key, load)
+  void load.finally(() => {
+    if (inFlightAssetHeads.get(key) === load) {
+      inFlightAssetHeads.delete(key)
+    }
+  })
+  return (await raceWithAbort(load, signal)) ?? 'unavailable'
+}
+
+export const ORCA_SERVER_SHA256SUMS_ASSET = 'orca-server-sha256sums.txt'
+
+export function isLinuxHeadlessServerTarget(target: {
+  hostPlatform?: NodeJS.Platform
+  installMode?: RemoteServerUpdateInstallMode
+}): boolean {
+  return target.hostPlatform === 'linux' && target.installMode === 'supervised-headless-serve'
+}
+
+export async function probeRemoteServerTagReadiness(
+  tag: string,
+  target: { hostPlatform?: NodeJS.Platform; installMode?: RemoteServerUpdateInstallMode },
+  signal?: AbortSignal
+): Promise<PlatformManifestStatus> {
+  const assetNames = isLinuxHeadlessServerTarget(target)
+    ? [ORCA_SERVER_SHA256SUMS_ASSET]
+    : target.hostPlatform
+      ? getUpdateManifestNamesForPlatform(target.hostPlatform)
+      : []
+  if (assetNames.length === 0) {
+    return { readiness: 'ready', daemonProtocolVersion: null }
   }
-  const ready =
-    response.redirectUrl !== undefined
-      ? response.statusCode >= 300 && response.statusCode < 400
-      : response.statusCode >= 200 && response.statusCode < 300
-  return response.statusCode === 404 ? 'not-ready' : ready ? 'ready' : 'unavailable'
+  const results = await Promise.all(
+    assetNames.map((assetName) =>
+      getReleaseAssetReadiness(tag, assetName, DEFAULT_RELEASE_FEED, true, signal)
+    )
+  )
+  const readiness: ReleaseReadiness = results.includes('ready')
+    ? 'ready'
+    : results.includes('unavailable')
+      ? 'unavailable'
+      : 'not-ready'
+  return { readiness, daemonProtocolVersion: null }
+}
+
+function isGithubReleaseFeedConfig(
+  value: AbortSignal | GithubReleaseFeedConfig | undefined
+): value is GithubReleaseFeedConfig {
+  return typeof value === 'object' && value !== null && 'mode' in value && value.mode === 'github'
 }
 
 export async function getPlatformManifestStatus(
   tag: string,
-  releaseFeed: GithubReleaseFeedConfig = DEFAULT_RELEASE_FEED
+  signalOrReleaseFeed?: AbortSignal | GithubReleaseFeedConfig,
+  releaseFeedArg?: GithubReleaseFeedConfig
 ): Promise<PlatformManifestStatus> {
+  const releaseFeed = isGithubReleaseFeedConfig(signalOrReleaseFeed)
+    ? signalOrReleaseFeed
+    : (releaseFeedArg ?? DEFAULT_RELEASE_FEED)
+  const signal = isGithubReleaseFeedConfig(signalOrReleaseFeed) ? undefined : signalOrReleaseFeed
   const status = (readiness: ReleaseReadiness, daemonProtocolVersion: number | null = null) => ({
     readiness,
     daemonProtocolVersion
   })
+  if (signal?.aborted) {
+    return status('unavailable')
+  }
   try {
     // Feed entries may precede manifests or installer assets; do not offer downloads that would 404.
     const manifestUrl = getReleaseManifestUrl(tag, releaseFeed)
-    const res = await net.fetch(manifestUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+    const fetchSignal = signal
+      ? AbortSignal.any([AbortSignal.timeout(FETCH_TIMEOUT_MS), signal])
+      : AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    const res = await getMainHttpClient().fetch(manifestUrl, { signal: fetchSignal })
     if (res.status === 404) {
       return status('not-ready')
     }
@@ -165,7 +295,7 @@ export async function getPlatformManifestStatus(
     let manifest: Parameters<typeof getManifestAssetNames>[0]
     let assetNames: string[]
     try {
-      manifest = parse(manifestText)
+      manifest = parse(manifestText, { maxAliasCount: 0, logLevel: 'silent' })
       assetNames = getManifestAssetNames(manifest)
     } catch {
       return status('not-ready')
@@ -174,7 +304,9 @@ export async function getPlatformManifestStatus(
       return status('not-ready')
     }
     const assetResults = await Promise.all(
-      assetNames.map((assetName) => getReleaseAssetReadiness(tag, assetName, releaseFeed))
+      assetNames.map((assetName) =>
+        getReleaseAssetReadiness(tag, assetName, releaseFeed, false, signal)
+      )
     )
     const daemonProtocolVersion = readManifestDaemonProtocolVersion(manifest)
     return assetResults.includes('not-ready')

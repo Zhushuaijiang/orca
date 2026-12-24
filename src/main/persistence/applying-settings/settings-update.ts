@@ -1,5 +1,6 @@
 import { applyMobilePairingCustomAddressUpdates } from './mobile-pairing-settings-update'
 import { normalizeAuxiliaryModelSettings } from '../../../shared/auxiliary-model-settings'
+import { applySidebarIntroUpdate } from '../../../shared/settings/sidebar-sections-intro'
 import { publishSettingsUpdate } from './settings-update-effects'
 import { legacyChatPermissionWrite } from './legacy-chat-permission-write'
 import { stampDefaultOnMigrationGuards } from './default-on-migration-guards'
@@ -32,18 +33,17 @@ import { normalizePRBotAuthorOverrides } from '../../../shared/source-control/re
 import { normalizeMachineName } from '../../../shared/remote-runtime/host-metadata/machine-name'
 import { mergeWorkspaceCleanupRulesInput } from '../../../shared/workspace-cleanup/workspace-cleanup-policy'
 import type { PersistedState } from '../../../shared/orca-profiles/persisted-state-types'
-import { mergeLegacyCommitMessageAiIntoSourceControlAi } from '../../../shared/source-control/ai/settings/source-control-ai-legacy-reconciliation'
-import { normalizeSourceControlAiSettings } from '../../../shared/source-control/ai/settings/source-control-ai-settings'
-import { projectSourceControlAiToLegacyCommitMessageAi } from '../../../shared/source-control/ai/settings/source-control-ai-legacy-projection'
 import type { ProtectedSecretPersistence } from '../../credentials/protected-secret-persistence'
 import { normalizeNotificationSettings } from './onboarding-normalization'
-import { retireLegacyInstructionsForClearedTextActionRecipes } from './source-control-settings'
+import { reconcileSourceControlSettingsUpdate } from './source-control-settings'
 import {
   buildWorkspaceDirHistoryForUpdate,
   normalizeWorkspaceDirSetting,
   stripRetiredGlobalSettings
 } from './terminal-settings-migrations'
 import { chatHistoryDeletionUpdates } from '../../../shared/settings/workspace-chat-history-settings'
+import { applyProviderAccountOrderUpdate } from './provider-account-order-update'
+import { applyAutomaticAccountSwitchSettingsUpdate } from './automatic-account-switch-settings-update'
 
 export type SettingsMutationOperations = {
   state: PersistedState
@@ -59,6 +59,16 @@ export function updateSettings(
   options: { notifyListeners?: boolean; originWebContentsId?: number } = {}
 ): GlobalSettings {
   const sanitizedUpdates = normalizeWorkspaceDirSetting(stripRetiredGlobalSettings(updates))
+  applySidebarIntroUpdate(operations.state.settings, sanitizedUpdates)
+  applyProviderAccountOrderUpdate(operations.state.settings, sanitizedUpdates)
+  applyAutomaticAccountSwitchSettingsUpdate(operations.state.settings, updates, sanitizedUpdates)
+  if (
+    Object.keys(updates).length === 1 &&
+    (('providerAccountOrder' in updates && sanitizedUpdates.providerAccountOrder === undefined) ||
+      ('pausedAccounts' in updates && sanitizedUpdates.pausedAccounts === undefined))
+  ) {
+    return operations.state.settings
+  }
   Object.assign(sanitizedUpdates, chatHistoryDeletionUpdates(operations.state.settings, updates))
   const linkBehavior = updates.terminalLinkClickBehavior
   if (linkBehavior === 'actions' || linkBehavior === 'open' || linkBehavior === 'none') {
@@ -71,6 +81,9 @@ export function updateSettings(
     sanitizedUpdates.windowBackgroundBlur = windowMaterial !== 'off'
   }
   // Normalize at the store boundary so every writer rejects truthy non-booleans.
+  if ('keepScreenOn' in updates) {
+    sanitizedUpdates.keepScreenOn = updates.keepScreenOn === true
+  }
   if ('minimizeToTrayOnClose' in updates) {
     sanitizedUpdates.minimizeToTrayOnClose = updates.minimizeToTrayOnClose === true
   }
@@ -91,6 +104,9 @@ export function updateSettings(
     if (!sanitizedUpdates.experimentalAppRail) {
       sanitizedUpdates.experimentalActivityCenter = false
     }
+  }
+  if ('appRailAutoHide' in updates) {
+    sanitizedUpdates.appRailAutoHide = updates.appRailAutoHide === true
   }
   if ('experimentalActivityCenter' in updates) {
     const railEnabled =
@@ -247,26 +263,7 @@ export function updateSettings(
       sanitizedUpdates.auxiliaryModels
     )
   }
-  if ('sourceControlAi' in sanitizedUpdates) {
-    sanitizedUpdates.sourceControlAi = retireLegacyInstructionsForClearedTextActionRecipes(
-      sanitizedUpdates.sourceControlAi,
-      operations.state.settings
-    )
-    const normalizedSourceControlAi = normalizeSourceControlAiSettings(
-      sanitizedUpdates.sourceControlAi,
-      operations.state.settings.commitMessageAi
-    )
-    sanitizedUpdates.sourceControlAi = normalizedSourceControlAi
-    sanitizedUpdates.commitMessageAi = projectSourceControlAiToLegacyCommitMessageAi(
-      normalizedSourceControlAi,
-      operations.state.settings.commitMessageAi
-    )
-  } else if ('commitMessageAi' in sanitizedUpdates) {
-    sanitizedUpdates.sourceControlAi = mergeLegacyCommitMessageAiIntoSourceControlAi(
-      operations.state.settings.sourceControlAi,
-      sanitizedUpdates.commitMessageAi
-    )
-  }
+  reconcileSourceControlSettingsUpdate(operations.state.settings, sanitizedUpdates)
   const previousSettings = operations.state.settings
   operations.state.settings = {
     ...operations.state.settings,

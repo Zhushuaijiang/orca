@@ -1,67 +1,27 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { posix } from 'node:path'
+import {
+  parseAssignedValue,
+  stripTrailingComment,
+  type StartupFileSyntax
+} from './shell-startup-assignment-parser'
+
+export { parseAssignedValue, stripTrailingComment, type StartupFileSyntax }
 
 // Scan only the active shell family; mixing files lets unused config override the real startup value.
-const ZSH_ENV_FILE = '.zshenv'
-const ZSH_AFTER_ENV_FILES = ['.zprofile', '.zshrc', '.zlogin']
+export const ZSH_ENV_FILE = '.zshenv'
+export const ZSH_AFTER_ENV_FILES = ['.zprofile', '.zshrc', '.zlogin']
 // Orca login Bash sources the first available login file and does not force .bashrc.
-const BASH_LOGIN_FILES = ['.bash_profile', '.bash_login', '.profile']
+export const BASH_LOGIN_FILES = ['.bash_profile', '.bash_login', '.profile']
 // fish reads sorted conf.d snippets before config.fish for login and non-login shells.
-const FISH_SNIPPET_DIR = 'conf.d'
-const FISH_SNIPPET_SUFFIX = '.fish'
-const FISH_CONFIG_FILE = 'config.fish'
-
-type StartupFileSyntax = 'export' | 'fish-set'
+export const FISH_SNIPPET_DIR = 'conf.d'
+export const FISH_SNIPPET_SUFFIX = '.fish'
+export const FISH_CONFIG_FILE = 'config.fish'
 
 type ShellStartupFiles = {
   paths: readonly string[]
   syntax: StartupFileSyntax
-}
-
-function parseAssignedValue(
-  content: string,
-  name: string,
-  home: string,
-  syntax: StartupFileSyntax
-): string | undefined {
-  const assignment =
-    syntax === 'fish-set'
-      ? new RegExp(`^set\\s+((?:-{1,2}[A-Za-z][\\w-]*\\s+)+)${name}\\s+(.+)$`)
-      : new RegExp(`^export\\s+${name}=()(.+)$`)
-  let lastMatch: string | undefined
-
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim()
-    const match = assignment.exec(line)
-    if (!match?.[2] || (syntax === 'fish-set' && !fishFlagsExport(match[1] ?? ''))) {
-      continue
-    }
-    // Strip only unquoted trailing comments before unquoting the value.
-    const decommented = stripTrailingComment(match[2])
-    const { text, quoted } = unquoteShellValue(decommented)
-    // Single quotes preserve HOME/tilde literally.
-    const expanded = quoted === "'" ? text : expandHome(text, home)
-    if (expanded.length > 0) {
-      lastMatch = expanded
-    }
-  }
-
-  return lastMatch
-}
-
-function parseExportedValue(content: string, name: string, home: string): string | undefined {
-  return parseAssignedValue(content, name, home, 'export')
-}
-
-// Only exported fish assignments reach child processes.
-function fishFlagsExport(flags: string): boolean {
-  return flags
-    .trim()
-    .split(/\s+/)
-    .some((flag) =>
-      flag.startsWith('--') ? flag === '--export' : /^-[A-Za-z]*x[A-Za-z]*$/.test(flag)
-    )
 }
 
 function readStartupFile(path: string): string | null {
@@ -125,7 +85,8 @@ function zshPathsFromEnv(
   zshEnvPath: string,
   zshEnv: string | null
 ): readonly string[] {
-  const zshDir = zshEnv ? (parseExportedValue(zshEnv, 'ZDOTDIR', home) ?? home) : home
+  // .zshenv can redirect later startup files through ZDOTDIR, exported or not.
+  const zshDir = zshEnv ? (parseAssignedValue(zshEnv, 'ZDOTDIR', home, 'parameter') ?? home) : home
   return [zshEnvPath, ...ZSH_AFTER_ENV_FILES.map((file) => posix.join(zshDir, file))]
 }
 
@@ -182,52 +143,11 @@ function zshStartupFilePaths(home: string): readonly string[] {
   return zshPathsFromEnv(home, zshEnvPath, readStartupFile(zshEnvPath))
 }
 
-function unquoteShellValue(value: string): { text: string; quoted: '"' | "'" | null } {
-  const trimmed = value.trim()
-  if (trimmed.length >= 2) {
-    if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-      return { text: trimmed.slice(1, -1), quoted: '"' }
-    }
-    if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
-      return { text: trimmed.slice(1, -1), quoted: "'" }
-    }
-  }
-  return { text: trimmed, quoted: null }
-}
-
-export function stripTrailingComment(value: string): string {
-  // Preserve quoted hashes and hashes within words; only unquoted word-boundary # starts a comment.
-  let inSingle = false
-  let inDouble = false
-  for (let i = 0; i < value.length; i++) {
-    const ch = value[i]
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle
-    } else if (ch === '"' && !inSingle) {
-      inDouble = !inDouble
-    } else if (ch === '#' && !inSingle && !inDouble) {
-      const prev = value[i - 1]
-      if (prev === undefined || prev === ' ' || prev === '\t') {
-        return value.slice(0, i).trimEnd()
-      }
-    }
-  }
-  return value
-}
-
-function expandHome(value: string, home: string): string {
-  // Expand HOME only at its boundary, never inside HOMER/HOMEPATH/HOME_DIR.
-  return value
-    .replace(/^~(?=$|\/)/, home)
-    .replace(/\$\{HOME\}/g, home)
-    .replace(/\$HOME(?![A-Za-z0-9_])/g, home)
-}
-
 export const SHELL_STARTUP_ENV_CACHE_MAX_ENTRIES = 256
 const cache = new Map<string, string | undefined>()
 
 /** Discover exported overlay sources before GUI-launched Orca's PTY rc files overwrite the overlay.
- * Static hint only: active-shell startup order, last assignment wins; no conditionals, sourcing or expansion beyond HOME/tilde.
+ * Static hint only: active-shell startup order, last assignment wins; no conditionals, sourcing or expansion beyond HOME/tilde and ${NAME:-word}.
  * fish universal values require a config assignment; Windows defaults read nothing (Git Bash/PowerShell use separate probes).
  * Bounded memoization keys by name, home, shell and configHome. */
 export function readShellStartupEnvVar(
@@ -282,7 +202,7 @@ export async function readShellStartupEnvVarAsync(
   for (const filePath of paths) {
     const content = await readStartupFileAsync(filePath)
     if (content !== null) {
-      lastMatch = parseAssignedValue(content, name, home, syntax) ?? lastMatch
+      lastMatch = parseAssignedValue(content, name, home, syntax, lastMatch)
     }
   }
   return setCachedEnv(cacheKey, lastMatch)
@@ -311,9 +231,11 @@ function readStartupFilesEnvVar(
   const { paths, syntax } = shellStartupFiles(home, shell, configHome)
   for (const path of paths) {
     const content = readStartupFile(path)
-    if (content !== null) {
-      lastMatch = parseAssignedValue(content, name, home, syntax) ?? lastMatch
+    if (content === null) {
+      continue
     }
+
+    lastMatch = parseAssignedValue(content, name, home, syntax, lastMatch)
   }
   return setCachedEnv(cacheKey, lastMatch)
 }

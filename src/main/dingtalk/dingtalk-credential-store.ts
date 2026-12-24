@@ -104,7 +104,7 @@ export class DingTalkCredentialStore {
       }
       throw error
     }
-    const token = readStoredCredentialToken('DingTalk', raw)
+    const token = await readStoredCredentialToken('DingTalk', raw)
     if (!token) {
       return null
     }

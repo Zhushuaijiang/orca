@@ -1,4 +1,9 @@
 import {
+  closeCachedAntigravitySummaryDb,
+  queryCachedAntigravitySummaryTitles,
+  queryCachedAntigravitySummaryWorkspaces
+} from '../../antigravity/session-scanner-antigravity-summaries-db-cache'
+import {
   listDevinSqliteSessions,
   parseDevinSqliteSession,
   captureDevinSqliteSession
@@ -83,6 +88,18 @@ export async function handleOpenCodeSqliteRequest(
     }
     if (request.kind === 'yunxiao-search') {
       const value = await searchYunxiaoSqliteSessions(request)
+      return { id: request.id, ok: true, value }
+    }
+    if (request.kind === 'antigravity-summary-workspaces') {
+      const value = queryCachedAntigravitySummaryWorkspaces(request.dbPath, request.conversationIds)
+      return { id: request.id, ok: true, value }
+    }
+    if (request.kind === 'antigravity-summary-workspaces-close') {
+      closeCachedAntigravitySummaryDb(request.dbPath)
+      return { id: request.id, ok: true, value: null }
+    }
+    if (request.kind === 'antigravity-summary-titles') {
+      const value = queryCachedAntigravitySummaryTitles(request.dbPath, request.conversationIds)
       return { id: request.id, ok: true, value }
     }
     if (request.kind === 'hermes-history') {

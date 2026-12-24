@@ -1,3 +1,4 @@
+import type { GitLabMergeMRResult } from '../../../shared/gitlab/gitlab-types'
 import type { IssueSourcePreference } from '../../../shared/repository/repo-types'
 import { acquire, release } from '../requests/glab-request-admission'
 import {
@@ -94,6 +95,28 @@ export async function reopenMR(
   )
 }
 
+// Why: while a pipeline runs, glab exits 0 after only enabling auto-merge; its wording differs by version.
+const GLAB_MR_AUTO_MERGE_SET =
+  /will merge when pipeline succeeds|will auto-merge|auto-merge enabled/i
+
+function isAutoMergeResponse(stdout: string): boolean {
+  if (GLAB_MR_AUTO_MERGE_SET.test(stdout)) {
+    return true
+  }
+  try {
+    const parsed: unknown = JSON.parse(stdout)
+    if (typeof parsed === 'object' && parsed !== null) {
+      const record = parsed as Record<string, unknown>
+      if (record.state !== 'merged') {
+        return record.merge_when_pipeline_succeeds === true || record.auto_merge_enabled === true
+      }
+    }
+  } catch {
+    // Non-JSON output was already checked against GLAB_MR_AUTO_MERGE_SET above.
+  }
+  return false
+}
+
 export async function mergeMR(
   repoPath: string,
   iid: number,
@@ -102,8 +125,8 @@ export async function mergeMR(
   connectionId?: string | null,
   projectRef?: ProjectRef | null,
   localGitOptions: LocalGitExecOptions = {}
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  return withProjectRef<{ ok: true } | { ok: false; error: string }>(
+): Promise<GitLabMergeMRResult> {
+  return withProjectRef<GitLabMergeMRResult>(
     repoPath,
     preference,
     connectionId,
@@ -112,7 +135,7 @@ export async function mergeMR(
       await acquire()
       try {
         // REST merge instead of `glab mr merge` — self-managed GitLab rejects the CLI flags.
-        await glabExecFileAsync(
+        const { stdout } = await glabExecFileAsync(
           [
             'api',
             ...glabHostnameArgs(projectRef, connectionId),
@@ -129,7 +152,7 @@ export async function mergeMR(
             ...glabHostEnvOptions(projectRef)
           }
         )
-        return { ok: true }
+        return isAutoMergeResponse(stdout) ? { ok: true, autoMerge: true } : { ok: true }
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }
       } finally {

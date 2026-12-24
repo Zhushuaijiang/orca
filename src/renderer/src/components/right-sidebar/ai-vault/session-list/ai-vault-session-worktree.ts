@@ -6,6 +6,7 @@ import type { Worktree } from '../../../../../../shared/worktree/types'
 import type { AiVaultSession } from '../../../../../../shared/ai-vault/contracts/ai-vault-types'
 import {
   buildAiVaultSessionWorktreeMap,
+  createAiVaultSessionWorktreeResolver,
   resolveAiVaultSessionWorktreeDisplay as resolveSharedWorktreeDisplay,
   resolveAiVaultSessionWorktreeInfo as resolveSharedWorktreeInfo,
   type AiVaultSessionWorktreeInfo
@@ -37,6 +38,7 @@ function resolveRequirementPreferredInfo(args: {
   repos?: WorktreeRepos
   worktrees: readonly Worktree[]
   activeWorktreeId: string | null
+  paneOwnerWorkspaceId?: string | null
 }): AiVaultSessionWorktreeInfo | null {
   const preferred = requirementMatchedWorktrees(args.session, args.worktrees)
   if (preferred.length === 0) {
@@ -51,6 +53,7 @@ export function resolveAiVaultSessionWorktreeInfo(args: {
   repos?: WorktreeRepos
   worktrees: readonly Worktree[]
   activeWorktreeId: string | null
+  paneOwnerWorkspaceId?: string | null
 }): AiVaultSessionWorktreeInfo | null {
   return resolveRequirementPreferredInfo(args) ?? resolveSharedWorktreeInfo(args)
 }
@@ -83,7 +86,27 @@ export function useAiVaultSessionOwnerWorkspaces(
   )
 }
 
-/** Keep active-worktree state out of this map; callers stamp current per row. */
+export function useAiVaultSessionWorktreeResolver({
+  repos = [],
+  worktrees
+}: {
+  repos?: WorktreeRepos
+  worktrees: readonly Worktree[]
+}): ReturnType<typeof createAiVaultSessionWorktreeResolver> {
+  return useMemo(() => {
+    const sharedResolve = createAiVaultSessionWorktreeResolver({ repos, worktrees })
+    return (session, paneOwnerWorkspaceId = null) =>
+      resolveRequirementPreferredInfo({
+        session,
+        repos,
+        worktrees,
+        activeWorktreeId: null,
+        paneOwnerWorkspaceId
+      }) ?? sharedResolve(session, paneOwnerWorkspaceId)
+  }, [repos, worktrees])
+}
+
+/** Keep active-worktree state out of this map; callers stamp current per row to avoid rebuilding candidates × sessions. */
 export function useAiVaultSessionWorktreeMap({
   sessions,
   repos = [],

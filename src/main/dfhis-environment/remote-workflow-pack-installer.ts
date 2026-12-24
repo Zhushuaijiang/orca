@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { getAppEnvironment } from '../../shared/app-environment'
+import { getAppEnvironment, hasAppEnvironment } from '../../shared/app-environment'
 import { renameWithWindowsRetry } from '../filesystem/windows-rename-retry'
 import { cancelUnreadResponseBody } from '../lib/unread-response-body'
 import { writePluginFileAtomically } from '../plugins/installation/plugin-atomic-file-write'
@@ -118,7 +118,7 @@ export async function getCachedRemoteSkillPackPathIfPresent(
     if (
       !metadata ||
       (!options.retainCacheAcrossAppUpgrades &&
-        metadata.appVersion !== getAppEnvironment().getVersion())
+        metadata.appVersion !== (hasAppEnvironment() ? getAppEnvironment().getVersion() : '0.0.0'))
     ) {
       return null
     }
@@ -296,7 +296,7 @@ export async function installRemoteSkillPack(
       await swapCacheDirectoryAtomically(stagingDirectory, cachePath)
       const metadata: RemoteWorkflowPackCacheMetadata = {
         schemaVersion: 1,
-        appVersion: getAppEnvironment().getVersion(),
+        appVersion: hasAppEnvironment() ? getAppEnvironment().getVersion() : '0.0.0',
         ...(manifest.version ? { manifestVersion: manifest.version } : {})
       }
       await writePluginFileAtomically(

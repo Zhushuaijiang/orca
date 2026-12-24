@@ -64,25 +64,33 @@ describe('DFHIS release pipeline contract', () => {
     const workflow = parse(
       readFileSync(join(projectDir, '.github/workflows/windows-signing-rehearsal.yml'), 'utf8')
     )
-    const steps = workflow.jobs.rehearse.steps
-    const names = steps.map((step) => step.name)
-    const buildIndex = names.indexOf('Build unsigned Windows installer artifact')
-    const runtimeIndex = names.indexOf('Install and launch Windows artifact')
-    const uploadIndex = names.indexOf('Upload unsigned Windows installer artifact')
+    const buildSteps = workflow.jobs['build-unsigned'].steps
+    const buildNames = buildSteps.map((step) => step.name)
+    const buildIndex = buildNames.indexOf('Build unsigned Windows installer artifact')
+    const runtimeIndex = buildNames.indexOf('Install and launch Windows artifact')
+    const uploadIndex = buildNames.indexOf('Upload unsigned Windows installer artifact')
 
+    expect(buildIndex).toBeGreaterThan(-1)
     expect(runtimeIndex).toBe(buildIndex + 1)
     expect(uploadIndex).toBe(runtimeIndex + 1)
-    expect(steps[runtimeIndex].run).toContain('verify-windows-installer-runtime.ps1')
-    expect(steps[runtimeIndex].run).toContain("-EvidencePath 'windows-runtime-evidence.txt'")
-    const signedRuntime = steps.find(
+    expect(buildSteps[runtimeIndex].run).toContain('verify-windows-installer-runtime.ps1')
+    expect(buildSteps[runtimeIndex].run).toContain("-EvidencePath 'windows-runtime-evidence.txt'")
+    expect(buildSteps[uploadIndex].with.path).toContain('windows-runtime-evidence.txt')
+
+    const signSteps = workflow.jobs['sign-and-verify'].steps
+    const signedRuntime = signSteps.find(
       (step) => step.name === 'Install and launch signed Windows artifact'
     )
+    expect(signedRuntime.run).toContain('verify-windows-installer-runtime.ps1')
     expect(signedRuntime.run).toContain("-EvidencePath 'windows-signed-runtime-evidence.txt'")
-    const evidenceUpload = steps.find(
-      (step) => step.name === 'Upload rehearsal evidence and installer'
+    const stageStep = signSteps.find(
+      (step) => step.name === 'Stage flat rehearsal output directory with audit record'
     )
-    expect(evidenceUpload.with.path).toContain('windows-runtime-evidence.txt')
-    expect(evidenceUpload.with.path).toContain('windows-signed-runtime-evidence.txt')
+    expect(stageStep.run).toContain('windows-signed-runtime-evidence.txt')
+    const bundleUpload = signSteps.find(
+      (step) => step.name === 'Upload verified signed rehearsal bundle (flat layout)'
+    )
+    expect(bundleUpload.with.path).toContain('rehearsal-output/**')
   })
 
   it('does not fail a successful Windows runtime check during process cleanup', () => {

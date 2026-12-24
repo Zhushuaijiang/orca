@@ -1,15 +1,13 @@
 import { isAgentSettingsRowId } from '../agents/agent-settings-navigation'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { SourceControlAiSettingsPatch } from '../../../../../shared/source-control/ai/settings/source-control-ai-settings-types'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useIsNarrowerThan } from '../../rail-page/use-is-narrower-than'
 import { useAppStore } from '../../../store/index'
-import { translate } from '@/i18n/i18n'
 import { mergeFontSuggestions } from '../appearance/fonts/font-suggestions'
 import {
   listInstalledFontFamilies,
   setInstalledFontsUnavailable
 } from '../appearance/fonts/installed-font-list'
 import type { SettingsStoreModel } from './use-settings-store-model'
-import { registerSettingsLeaveGuard } from './settings-leave-guard'
 import type { SettingsDeepLinkTargetWatch } from '../navigation/settings-deep-link-target-watcher'
 import {
   applySettingsTargetHighlightBleed,
@@ -21,16 +19,15 @@ import {
   cancelPendingSettingsDeepLinkTargetWatch,
   cancelPendingSettingsSubsectionScrollFrame,
   getSettingsScrollTarget,
-  readSourceControlAiSettings,
   scrollSubsectionIntoView,
   SETTINGS_TARGET_HIGHLIGHT_MS
 } from '../navigation/settings-navigation-foundations'
 import { cancelPendingSettingsTargetFocus } from '../navigation/settings-target-focus'
-
-const RESOLVED_WRITE_QUEUE = Promise.resolve()
+import { useSettingsSourceControlAiGuard } from './use-settings-source-control-ai-guard'
 
 export type SettingsInteractionModel = Pick<
   SettingsStoreModel,
+  | 'activeSectionId'
   | 'closeSettingsPage'
   | 'confirm'
   | 'hasUnsavedBranchPromptChanges'
@@ -64,24 +61,20 @@ function isFullyVisibleIn(target: HTMLElement, container: HTMLElement): boolean 
 
 export function useSettingsInteractionController(model: SettingsInteractionModel) {
   const {
-    closeSettingsPage,
-    confirm,
-    hasUnsavedBranchPromptChanges,
-    hasUnsavedChatPromptChanges,
-    hasUnsavedAuxiliaryModelChanges,
-    hasUnsavedCommitPromptChanges,
+    activeSectionId,
     highlightedSettingsTarget,
     setFontSuggestions,
-    setHasUnsavedBranchPromptChanges,
-    setHasUnsavedChatPromptChanges,
-    setHasUnsavedAuxiliaryModelChanges,
-    setHasUnsavedCommitPromptChanges,
     setHighlightedSettingsTarget,
-    setSettingsSearchQuery,
-    setSourceControlAiPromptDiscardSignal,
-    settings,
-    updateSettingsOrThrow
+    setSettingsSearchQuery
   } = model
+  const sourceControlAiGuard = useSettingsSourceControlAiGuard(model)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const compact = useIsNarrowerThan(rootRef, 816)
+  const [navigationOpen, setNavigationOpen] = useState(false)
+  const browseButtonRef = useRef<HTMLButtonElement>(null)
+  if (navigationOpen && !compact) {
+    setNavigationOpen(false)
+  }
   const contentScrollRef = useRef<HTMLDivElement | null>(null)
   // Windowed lists need a render when the scroller attaches.
   const [contentScrollElement, setContentScrollElement] = useState<HTMLDivElement | null>(null)
@@ -89,8 +82,9 @@ export function useSettingsInteractionController(model: SettingsInteractionModel
   const installedFontsLoadedRef = useRef(false)
   const installedFontsLoadPromiseRef = useRef<Promise<void> | null>(null)
   const settingsMountedRef = useRef(true)
-  const pendingNavSectionRef = useRef<string | null>(null)
-  const pendingScrollTargetRef = useRef<string | null>(null)
+  // The reopened section stays pending because a remote group's appears only after its host answers.
+  const pendingNavSectionRef = useRef<string | null>(activeSectionId)
+  const pendingScrollTargetRef = useRef<string | null>(activeSectionId)
   const pendingSubsectionScrollFrameRef = useRef<number | null>(null)
   const pendingScrollTargetWatchRef = useRef<SettingsDeepLinkTargetWatch | null>(null)
   // A deep link that asked for focus: the subsection id, until its reveal starts the focus watch.
@@ -98,47 +92,10 @@ export function useSettingsInteractionController(model: SettingsInteractionModel
   const pendingFocusWatchRef = useRef<SettingsDeepLinkTargetWatch | null>(null)
   const repoHooksRequestSeqRef = useRef(0)
   const shortcutsEscapeConfirmUntilRef = useRef(0)
-  const sourceControlAiWriteQueueRef = useRef<Promise<void>>(RESOLVED_WRITE_QUEUE)
-
-  const hasUnsavedSourceControlAiPromptChanges =
-    hasUnsavedCommitPromptChanges ||
-    hasUnsavedBranchPromptChanges ||
-    hasUnsavedChatPromptChanges ||
-    hasUnsavedAuxiliaryModelChanges === true
-  // The once-registered close guard reads current dirty state through a ref.
-  const hasUnsavedSourceControlAiPromptChangesRef = useRef(hasUnsavedSourceControlAiPromptChanges)
-  hasUnsavedSourceControlAiPromptChangesRef.current = hasUnsavedSourceControlAiPromptChanges
-
-  const writeSourceControlAiSettingsOrThrow = useCallback(
-    (patch: SourceControlAiSettingsPatch): Promise<void> => {
-      const next = sourceControlAiWriteQueueRef.current
-        .catch(() => undefined)
-        .then(async () => {
-          const latestSettings = useAppStore.getState().settings ?? settings
-          if (!latestSettings) {
-            return
-          }
-
-          const latestConfig = readSourceControlAiSettings(latestSettings)
-          const resolvedPatch = typeof patch === 'function' ? patch(latestConfig) : patch
-          await updateSettingsOrThrow({ sourceControlAi: { ...latestConfig, ...resolvedPatch } })
-        })
-      sourceControlAiWriteQueueRef.current = next
-      return next
-    },
-    [settings, updateSettingsOrThrow]
-  )
-
-  const writeSourceControlAiSettings = useCallback(
-    (patch: SourceControlAiSettingsPatch): Promise<void> =>
-      writeSourceControlAiSettingsOrThrow(patch).catch((error: unknown) => {
-        console.error('Failed to update settings:', error)
-      }),
-    [writeSourceControlAiSettingsOrThrow]
-  )
 
   const setSettingsRootNode = useCallback(
     (node: HTMLDivElement | null): void => {
+      rootRef.current = node
       if (node) {
         return
       }
@@ -159,6 +116,12 @@ export function useSettingsInteractionController(model: SettingsInteractionModel
     cancelPendingSettingsDeepLinkTargetWatch(pendingScrollTargetWatchRef)
     cancelPendingSettingsTargetFocus({ pendingFocusTargetRef, pendingFocusWatchRef })
   }, [])
+
+  // A section still waiting for its host outranks the fallback shown meanwhile.
+  const rememberSection = useEffectEvent(() =>
+    useAppStore.getState().setLastSettingsSectionId(pendingNavSectionRef.current ?? activeSectionId)
+  )
+  useEffect(() => () => rememberSection(), [])
 
   useEffect(() => {
     // StrictMode replays mount effects; font requests may still commit while mounted.
@@ -234,71 +197,11 @@ export function useSettingsInteractionController(model: SettingsInteractionModel
       })
   }, [setFontSuggestions])
 
-  // Ask without clearing drafts because a later close guard may still veto.
-  const promptDiscardSourceControlAiPromptChanges = useCallback(
-    (signal?: AbortSignal): Promise<boolean> => {
-      return confirm({
-        signal,
-        title: translate(
-          'auto.components.settings.Settings.17bdee4ff1',
-          'Discard unsaved AI settings?'
-        ),
-        description: translate(
-          'auto.components.settings.Settings.43b68e10f0',
-          'You have unsaved AI settings. Leaving will discard them.'
-        ),
-        confirmLabel: translate('auto.components.settings.Settings.65358016ea', 'Discard'),
-        confirmVariant: 'destructive'
-      })
-    },
-    [confirm]
-  )
-
-  const confirmDiscardSourceControlAiPromptChanges = useCallback(
-    async (signal?: AbortSignal): Promise<boolean> => {
-      if (!hasUnsavedSourceControlAiPromptChanges) {
-        return true
-      }
-      const shouldDiscard = await promptDiscardSourceControlAiPromptChanges(signal)
-      if (shouldDiscard) {
-        setSourceControlAiPromptDiscardSignal((signal) => signal + 1)
-        setHasUnsavedCommitPromptChanges(false)
-        setHasUnsavedBranchPromptChanges(false)
-        setHasUnsavedChatPromptChanges(false)
-        setHasUnsavedAuxiliaryModelChanges?.(false)
-      }
-      return shouldDiscard
-    },
-    [
-      promptDiscardSourceControlAiPromptChanges,
-      hasUnsavedSourceControlAiPromptChanges,
-      setSourceControlAiPromptDiscardSignal,
-      setHasUnsavedCommitPromptChanges,
-      setHasUnsavedBranchPromptChanges,
-      setHasUnsavedChatPromptChanges,
-      setHasUnsavedAuxiliaryModelChanges
-    ]
-  )
-
-  // Lets rail navigation outside Settings ask the same discard question before leaving: one registration per
-  // mount, always calling the latest committed check so drafts dirtied after mount are still asked about.
-  const latestConfirmLeaveRef = useRef(confirmDiscardSourceControlAiPromptChanges)
-  useLayoutEffect(() => {
-    latestConfirmLeaveRef.current = confirmDiscardSourceControlAiPromptChanges
-  })
-  useLayoutEffect(
-    () => registerSettingsLeaveGuard((signal) => latestConfirmLeaveRef.current(signal)),
-    []
-  )
-
-  const closeSettingsPageWithPromptGuard = useCallback(async (): Promise<void> => {
-    if (!(await confirmDiscardSourceControlAiPromptChanges())) {
-      return
-    }
-    closeSettingsPage()
-  }, [closeSettingsPage, confirmDiscardSourceControlAiPromptChanges])
-
   return {
+    compact,
+    navigationOpen,
+    setNavigationOpen,
+    browseButtonRef,
     contentScrollRef,
     contentScrollElement,
     searchInputRef,
@@ -310,16 +213,10 @@ export function useSettingsInteractionController(model: SettingsInteractionModel
     pendingFocusWatchRef,
     repoHooksRequestSeqRef,
     shortcutsEscapeConfirmUntilRef,
-    hasUnsavedSourceControlAiPromptChanges,
-    hasUnsavedSourceControlAiPromptChangesRef,
-    writeSourceControlAiSettings,
-    writeSourceControlAiSettingsOrThrow,
+    ...sourceControlAiGuard,
     setSettingsRootNode,
     setContentScrollNode,
-    requestFontSuggestions,
-    promptDiscardSourceControlAiPromptChanges,
-    confirmDiscardSourceControlAiPromptChanges,
-    closeSettingsPageWithPromptGuard
+    requestFontSuggestions
   }
 }
 

@@ -30,6 +30,7 @@ export const DINGTALK_METHODS = [
   defineMethod({
     name: 'dingtalk.status',
     permission: 'workspace',
+    share: 'not-shared',
     params: DingTalkBotCaller,
     handler: async ({ callerSessionId }, { runtime, pairedDeviceId }) => {
       const { botId, botName, service } = resolveBotAndService(
@@ -46,6 +47,7 @@ export const DINGTALK_METHODS = [
   defineMethod({
     name: 'dingtalk.groups',
     permission: 'workspace',
+    share: 'not-shared',
     params: DingTalkBotCaller,
     handler: async ({ callerSessionId }, { runtime, pairedDeviceId }) => {
       const { botId, botName, service } = resolveBotAndService(
@@ -67,6 +69,7 @@ export const DINGTALK_METHODS = [
   defineMethod({
     name: 'dingtalk.post',
     permission: 'workspace',
+    share: 'not-shared',
     params: DingTalkPostParams,
     handler: async ({ callerSessionId, to, text, postId }, { runtime, pairedDeviceId, signal }) => {
       if (runtime.lookAround.botOfTidyUp(callerSessionId)) {

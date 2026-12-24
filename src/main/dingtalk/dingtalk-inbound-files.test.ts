@@ -299,14 +299,17 @@ describe('downloadDingTalkInboundFiles: streaming limits, cleanup, budgets, and 
   }
 
   it('stores same-named files in isolated UUID folders, supports 0-byte 2xx null body and exact maxBytes boundary', async () => {
-    const payloads: Record<string, Response> = {
-      'https://oss.example.com/f1?Signature=s1': new Response('first version', { status: 200 }),
-      'https://oss.example.com/f2?Signature=s2': new Response('second version', { status: 200 }),
-      'https://oss.example.com/empty?Signature=s3': new Response(null, { status: 200 }),
-      'https://oss.example.com/exact?Signature=s4': new Response('1234567890', {
-        status: 200,
-        headers: { 'content-length': '10' }
-      })
+    const payloads: Record<string, () => Response> = {
+      'https://oss.example.com/f1?Signature=s1': () =>
+        new Response('first version', { status: 200 }),
+      'https://oss.example.com/f2?Signature=s2': () =>
+        new Response('second version', { status: 200 }),
+      'https://oss.example.com/empty?Signature=s3': () => new Response(null, { status: 200 }),
+      'https://oss.example.com/exact?Signature=s4': () =>
+        new Response('1234567890', {
+          status: 200,
+          headers: { 'content-length': '10' }
+        })
     }
     const api = new DingTalkOpenApiClient({
       fetch: async (input, init) => {
@@ -324,7 +327,7 @@ describe('downloadDingTalkInboundFiles: streaming limits, cleanup, budgets, and 
           }
           return new Response(JSON.stringify({ downloadUrl: map[downloadCode] }))
         }
-        return payloads[url]!.clone()
+        return payloads[url]!()
       }
     })
 

@@ -5,6 +5,8 @@ import type {
   AutomationWorkspaceProvenance,
   CliWorkspaceProvenance,
   GitPushTarget,
+  OrchestrationWorkspaceProvenance,
+  WorkspaceBotOwner,
   WorkspaceCreatorProvenance,
   WorkspaceLinkedItem,
   WorkspaceAttachment,
@@ -17,6 +19,7 @@ import type { ManualYunxiaoRequirementGate } from '../yunxiao-requirement-prompt
 import type { RequirementReviewRecord } from '../requirement-review'
 import type { SmartTier } from '../sidebar-list/sorting/sort-stamps'
 import type { ExternalConversationLink } from '../connectors/external-conversation-link'
+import type { TaskFolderMemberCheckout } from '../project/task-folder/task-folder-types'
 
 export type ArchivedCheckout = {
   branch: string
@@ -34,6 +37,14 @@ export type WorktreeMeta = {
   hostId?: ExecutionHostId
   /** See Worktree.projectHostSetupId. Persisted for project-first workspace ownership. */
   projectHostSetupId?: string
+  /** Owning multi-repo TaskFolder workspace ID; prevents duplicate per-repo rows & false pruning. */
+  taskFolderId?: string
+  /** Member ID inside the owning TaskFolder workspace. */
+  taskFolderMemberId?: string
+  /** Multi-repo TaskFolder root directory (parent of sibling member checkouts) used as terminal/agent CWD. */
+  taskFolderRoot?: string
+  /** Materialized member checkouts inside taskFolderRoot. */
+  taskFolderMembers?: TaskFolderMemberCheckout[]
   /** See Worktree.ephemeralVmCheckoutMode. */
   ephemeralVmCheckoutMode?: EphemeralVmCheckoutMode
   /** See Worktree.creatorProvenance. */
@@ -114,6 +125,10 @@ export type WorktreeMeta = {
   yunxiaoRequirementGate?: ManualYunxiaoRequirementGate
   /** System-owned provenance for workspaces created via `orca worktree create`. */
   cliProvenance?: CliWorkspaceProvenance
+  /** System-owned provenance for workspaces created by an orchestration worker dispatch. */
+  orchestrationProvenance?: OrchestrationWorkspaceProvenance
+  /** System-owned bot ownership stamped at create or Hand to bot. */
+  botOwner?: WorkspaceBotOwner
   /** System-owned connector threads whose agents run here; never published on `Worktree`. */
   externalConversations?: ExternalConversationLink[]
 }

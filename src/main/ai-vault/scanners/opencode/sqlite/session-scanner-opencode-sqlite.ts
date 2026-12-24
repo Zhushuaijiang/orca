@@ -17,13 +17,15 @@ import { addTokenUsage } from '../../../parsing/session-scanner-token-values'
 import { readPartDataRow, readSessionRow } from './session-scanner-opencode-sqlite-rows'
 import {
   canCountOpenCodeMessages,
-  canReadOpenCodeMessageParts
+  canReadOpenCodeMessageParts,
+  openCodeVisiblePartFilter
 } from './session-scanner-opencode-sqlite-schema'
 import { normalizeTitleText } from '../../../parsing/session-scanner-text-normalization'
 import { zcodeVisibleMessageFilter } from '../../zcode/session-scanner-zcode-visibility'
 import { zcodeTranscriptOrder } from '../../zcode/session-scanner-zcode-order'
 import type SyncDatabase from '../../../../sqlite/sync-database'
 import { columnExists, tableExists } from '../../../../opencode-usage/schema-helpers'
+import { sessionTokenTotal } from '../../../../opencode-usage/opencode-usage-row-queries'
 
 const OPENCODE_SQLITE_PREVIEW_LIMIT = 5
 // Bound previews to recent messages to avoid scanning large historical tool blobs; worker timeout caps residual work.
@@ -78,6 +80,7 @@ function buildSessionQuery(db: SyncDatabase, agent: 'opencode' | 'zcode'): strin
                  ${sessionNumberColumnSelect(db, 'tokens_output')} AS tokens_output,
                  ${sessionNumberColumnSelect(db, 'tokens_reasoning')} AS tokens_reasoning,
                  ${sessionNumberColumnSelect(db, 'tokens_cache_read')} AS tokens_cache_read,
+                 ${sessionNumberColumnSelect(db, 'tokens_cache_write')} AS tokens_cache_write,
                  ${sessionNumberColumnSelect(db, 'cost')} AS cost,
                  ${messageCountSubquery} AS message_count
           FROM session s
@@ -110,10 +113,9 @@ function extractModelId(modelJson: string | null): string | null {
 }
 
 function mapPreviewRole(role: string | null): AiVaultSessionPreviewMessage['role'] {
-  if (role === 'user' || role === 'assistant' || role === 'system' || role === 'tool') {
-    return role
-  }
-  return 'unknown'
+  return role === 'user' || role === 'assistant' || role === 'system' || role === 'tool'
+    ? role
+    : 'unknown'
 }
 
 export function extractPartText(partData: string): string | null {
@@ -123,13 +125,7 @@ export function extractPartText(partData: string): string | null {
       parsed && typeof parsed === 'object' && !Array.isArray(parsed)
         ? (parsed as Record<string, unknown>)
         : null
-    if (!record) {
-      return null
-    }
-    if (typeof record.text === 'string') {
-      return record.text
-    }
-    return null
+    return typeof record?.text === 'string' ? record.text : null
   } catch {
     return null
   }
@@ -175,10 +171,12 @@ function readFirstUserPromptFromOpenCodeDb(
                    ${zcodeVisibleMessageFilter(agent)}
                    AND json_extract(m.data, '$.role') = 'user'
                    AND json_extract(fp.data, '$.type') = 'text'
+                   ${openCodeVisiblePartFilter('fp')}
                  ORDER BY ${zcodeTranscriptOrder(db, agent, 'message', 'm', 'ASC')}
                  LIMIT 1
                )
            AND json_extract(p.data, '$.type') = 'text'
+           ${openCodeVisiblePartFilter()}
          ORDER BY ${zcodeTranscriptOrder(db, agent, 'part', 'p', 'ASC')}
          LIMIT ${FIRST_USER_PROMPT_PART_LIMIT}`
       )
@@ -221,6 +219,7 @@ function buildPreviewQuery(db: SyncDatabase, agent: 'opencode' | 'zcode'): strin
           JOIN part p ON p.message_id = m.id
           WHERE json_extract(m.data, '$.role') IN ('user','assistant')
             AND json_extract(p.data, '$.type') = 'text'
+            ${openCodeVisiblePartFilter()}
           ORDER BY ${
             agent === 'zcode'
               ? `${zcodeTranscriptOrder(db, agent, 'message', 'm', 'DESC')}, ${zcodeTranscriptOrder(db, agent, 'part', 'p', 'DESC')}`
@@ -276,14 +275,13 @@ export function readOpenCodeSqliteSession(args: {
   accumulator.title = normalizeTitleText(row.title ?? '')
   accumulator.cwd = row.directory
   accumulator.model = extractModelId(row.model_json)
-  accumulator.totalTokens =
-    (row.tokens_input ?? 0) + (row.tokens_output ?? 0) + (row.tokens_reasoning ?? 0)
+  accumulator.totalTokens = sessionTokenTotal(row)
   addTokenUsage(accumulator, accumulator.model, {
-    input: row.tokens_input ?? 0,
-    cacheRead: row.tokens_cache_read ?? 0,
-    cacheWrite: 0,
-    output: row.tokens_output ?? 0,
-    reasoning: row.tokens_reasoning ?? 0,
+    input: row.tokens_input,
+    cacheRead: row.tokens_cache_read,
+    cacheWrite: row.tokens_cache_write,
+    output: row.tokens_output,
+    reasoning: row.tokens_reasoning,
     total: accumulator.totalTokens
   })
   accumulator.messageCount = row.message_count ?? 0

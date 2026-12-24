@@ -119,54 +119,63 @@ export const YUNXIAO_METHODS = [
   defineMethod({
     name: 'yunxiao.listWorkItems',
     permission: 'workspace',
+    share: 'not-shared',
     params: YunxiaoListWorkItems,
     handler: (params) => listYunxiaoWorkItems(params)
   }),
   defineMethod({
     name: 'yunxiao.createRequirement',
     permission: 'workspace',
+    share: 'not-shared',
     params: YunxiaoCreateRequirement,
     handler: (params) => createYunxiaoRequirement(params)
   }),
   defineMethod({
     name: 'yunxiao.listRequirementFieldOptions',
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: () => listYunxiaoRequirementFieldOptions()
   }),
   defineMethod({
     name: 'yunxiao.archiveRequirement',
     permission: 'workspace',
+    share: 'not-shared',
     params: YunxiaoArchiveRequirement,
     handler: (params) => archiveYunxiaoRequirement(params)
   }),
   defineMethod({
     name: 'yunxiao.getWorkItemDetail',
     permission: 'workspace',
+    share: 'not-shared',
     params: YunxiaoWorkItemDetail,
     handler: (params) => getYunxiaoWorkItemDetail(params)
   }),
   defineMethod({
     name: 'yunxiao.updateWorkItemDescription',
     permission: 'workspace',
+    share: 'not-shared',
     params: YunxiaoUpdateWorkItemDescription,
     handler: (params) => updateYunxiaoWorkItemDescription(params)
   }),
   defineMethod({
     name: 'yunxiao.listTodoPool',
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: (_params, { runtime }) => runtime.listYunxiaoTodoPool()
   }),
   defineMethod({
     name: 'yunxiao.addTodoPoolItems',
     permission: 'workspace',
+    share: 'not-shared',
     params: YunxiaoTodoPoolAdd,
     handler: (params, { runtime }) => runtime.addYunxiaoTodoPoolItems(params.items)
   }),
   defineMethod({
     name: 'yunxiao.updateTodoPoolItem',
     permission: 'workspace',
+    share: 'not-shared',
     params: YunxiaoTodoPoolUpdate,
     handler: (params, { runtime }) => {
       const { requirementContract, ...rest } = params.updates
@@ -182,6 +191,7 @@ export const YUNXIAO_METHODS = [
   defineMethod({
     name: 'yunxiao.removeTodoPoolItem',
     permission: 'workspace',
+    share: 'not-shared',
     params: requiredString('Missing Yunxiao todo pool item id'),
     handler: (params, { runtime }) => runtime.removeYunxiaoTodoPoolItem(params)
   })

@@ -12,6 +12,7 @@ export const AUXILIARY_GENERATION_METHODS = [
   defineMethod({
     name: 'auxiliary.resolveLaunch',
     permission: 'workspace',
+    share: 'not-shared',
     params: AuxiliaryResolveLaunch,
     handler: (params, { runtime }) =>
       runtime.resolveRuntimeAuxiliaryLaunch(
@@ -24,6 +25,7 @@ export const AUXILIARY_GENERATION_METHODS = [
   defineMethod({
     name: 'auxiliary.auto',
     permission: 'workspace',
+    share: 'not-shared',
     params: AuxiliaryAuto,
     handler: (params, { runtime }) =>
       runtime.runRuntimeAuxiliaryAuto(
@@ -37,6 +39,7 @@ export const AUXILIARY_GENERATION_METHODS = [
   defineMethod({
     name: 'auxiliary.route',
     permission: 'workspace',
+    share: 'not-shared',
     params: AuxiliaryRoute,
     handler: (params, { runtime }) =>
       runtime.routeRuntimeAuxiliaryTask(
@@ -50,12 +53,14 @@ export const AUXILIARY_GENERATION_METHODS = [
   defineMethod({
     name: 'auxiliary.history',
     permission: 'workspace',
+    share: 'not-shared',
     params: AuxiliaryHistory,
     handler: (params, { runtime }) => runtime.listRuntimeAuxiliaryRoutes(params.worktree)
   }),
   defineMethod({
     name: 'auxiliary.generate',
     permission: 'workspace',
+    share: 'not-shared',
     params: AuxiliaryGenerate,
     handler: (params, { runtime }) =>
       runtime.generateRuntimeAuxiliaryTask(
@@ -70,6 +75,7 @@ export const AUXILIARY_GENERATION_METHODS = [
   defineMethod({
     name: 'auxiliary.cancel',
     permission: 'workspace',
+    share: 'not-shared',
     params: AuxiliaryCancel,
     handler: (params, { runtime }) =>
       runtime.cancelRuntimeAuxiliaryTask(params.worktree, params.task)

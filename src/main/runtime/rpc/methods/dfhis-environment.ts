@@ -252,18 +252,21 @@ export const DFHIS_ENVIRONMENT_METHODS = [
   defineMethod({
     name: 'dfhisEnvironment.getConfig',
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => ({ config: await loadDfHisEnvironmentConfigSnapshot() })
   }),
   defineMethod({
     name: 'dfhisEnvironment.check',
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => ({ check: await checkDfHisEnvironment() })
   }),
   defineMethod({
     name: 'dfhisEnvironment.install',
     permission: 'host-admin',
+    share: 'not-shared',
     params: DfHisEnvironmentConfigInputSchema,
     handler: async (params) => ({ result: await installDfHisEnvironment(params) })
   })

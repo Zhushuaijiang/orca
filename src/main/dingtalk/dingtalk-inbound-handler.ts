@@ -1,4 +1,4 @@
-import { BARE_MENTION_NOTE } from '../connector-cloud/connector-deliveries'
+import { BARE_MENTION_NOTE } from '../connector-cloud/connector-delivery-notes'
 import { isQuietBotResult } from '../../shared/bot-quiet-result'
 import type { Bot, BotDingTalk } from '../../shared/bot-types'
 import { CHAT_GONE_REFUSAL } from '../../shared/connectors/connector-cloud-contract'

@@ -6,15 +6,10 @@ import {
   getCommitMessageModel,
   isCustomAgentId,
   isNamingOnlyTextAgent,
-  listCommitMessageAgentCapabilities,
   resolveCommitMessageAgentChoice
 } from './generation/commit-message-agent-spec'
 import { LOCAL_COMMIT_MESSAGE_HOST_KEY } from './generation/commit-message-host-key'
-import {
-  textGenerationFailure,
-  type TextGenerationFailureCode,
-  type TextGenerationFailureFields
-} from '../../text-generation/text-generation-failure-copy'
+import type { TextGenerationFailureFields } from '../../text-generation/text-generation-failure-copy'
 import type { GlobalSettings } from '../../settings/global-settings-types'
 import type { Repo } from '../../repository/repo-types'
 import type { TuiAgent } from '../../agent-launch/catalog/tui-agent'
@@ -35,6 +30,13 @@ import {
 import { normalizeRepoSourceControlAiOverrides as normalizeRepoOverrides } from './settings/source-control-ai-repo-settings'
 import { normalizeSourceControlAiSettings as normalizeSettings } from './settings/source-control-ai-settings'
 import { hasActionAgentRecipe } from './recipes/source-control-ai-command-template'
+import {
+  agentCannotGenerateFailure,
+  commandTemplateEmptyFailure,
+  customCommandEmptyFailure,
+  noModelForAgentFailure,
+  unsupportedSourceControlAiAgentFailure
+} from './source-control-ai-operation-failures'
 import type {
   AiTextOperation,
   SourceControlAiModelChoice,
@@ -92,52 +94,6 @@ export type ResolveSourceControlAiPrCreationDefaultsInput = {
   prCreationProductDefaults?: SourceControlAiPrCreationDefaults
 }
 
-const COMMAND_TEMPLATE_EMPTY = {
-  commitMessage: 'commandTemplateEmptyCommitMessage',
-  pullRequest: 'commandTemplateEmptyPullRequest',
-  branchName: 'commandTemplateEmptyBranchName',
-  conversationName: 'commandTemplateEmptyChatName',
-  dictationCleanup: 'commandTemplateEmptyDictationCleanup'
-} as const satisfies Record<AiTextOperation, TextGenerationFailureCode>
-
-const AGENT_CANNOT_GENERATE = {
-  commitMessage: 'agentCannotGenerateCommitMessage',
-  pullRequest: 'agentCannotGeneratePullRequest',
-  branchName: 'agentCannotGenerateBranchName',
-  conversationName: 'agentCannotGenerateChatName',
-  dictationCleanup: 'agentCannotGenerateDictationCleanup'
-} as const satisfies Record<AiTextOperation, TextGenerationFailureCode>
-
-// Each failure names the settings page where the action's agent is chosen.
-const AGENT_UNSUPPORTED = {
-  commitMessage: 'sourceControlAgentUnsupported',
-  pullRequest: 'sourceControlAgentUnsupported',
-  branchName: 'sourceControlAgentUnsupported',
-  conversationName: 'chatNameAgentUnsupported',
-  dictationCleanup: 'dictationCleanupAgentUnsupported'
-} as const satisfies Record<AiTextOperation, TextGenerationFailureCode>
-
-const CUSTOM_COMMAND_EMPTY = {
-  commitMessage: 'sourceControlCustomCommandEmpty',
-  pullRequest: 'sourceControlCustomCommandEmpty',
-  branchName: 'sourceControlCustomCommandEmpty',
-  conversationName: 'chatNameCustomCommandEmpty',
-  // The custom command is set under Source Control AI for every action that isn't a chat name.
-  dictationCleanup: 'sourceControlCustomCommandEmpty'
-} as const satisfies Record<AiTextOperation, TextGenerationFailureCode>
-
-function supportedAgentLabels(operation: AiTextOperation): string {
-  return listCommitMessageAgentCapabilities(operation)
-    .map((capability) => capability.label)
-    .join(', ')
-}
-
-function resolveFailure(
-  failure: TextGenerationFailureFields
-): { ok: false } & TextGenerationFailureFields {
-  return { ok: false, ...failure }
-}
-
 export function resolveSourceControlAiForOperation(
   input: ResolveSourceControlAiInput
 ): ResolveSourceControlAiResult {
@@ -152,12 +108,7 @@ function resolveLegacySourceControlAiForOperation(
   const repoOverrides = isGlobalAiTextAction(input.operation)
     ? null
     : normalizeRepoOverrides(input.repo?.sourceControlAi)
-  const agentUnsupported = (): { ok: false } & TextGenerationFailureFields =>
-    resolveFailure(
-      textGenerationFailure(AGENT_UNSUPPORTED[input.operation], {
-        agents: supportedAgentLabels(input.operation)
-      })
-    )
+  const agentUnsupported = () => unsupportedSourceControlAiAgentFailure(input.operation)
   const prCreationDefaults = resolvePrCreationDefaults(
     source,
     repoOverrides,
@@ -165,7 +116,7 @@ function resolveLegacySourceControlAiForOperation(
   )
   const actionRecipe = resolveActionRecipeForTextOperation(source, repoOverrides, input.operation)
   if (!actionRecipe.commandInputTemplate.trim()) {
-    return resolveFailure(textGenerationFailure(COMMAND_TEMPLATE_EMPTY[input.operation]))
+    return commandTemplateEmptyFailure(input.operation)
   }
   const preferredAgent = hasActionAgentRecipe(actionRecipe) ? actionRecipe.agentId : source.agentId
   const agentChoice = resolveCommitMessageAgentChoice(
@@ -191,7 +142,7 @@ function resolveLegacySourceControlAiForOperation(
   }
   if (isCustomAgentId(agentChoice)) {
     if (!customAgentCommand) {
-      return resolveFailure(textGenerationFailure(CUSTOM_COMMAND_EMPTY[input.operation]))
+      return customCommandEmptyFailure(input.operation)
     }
     return {
       ok: true,
@@ -222,12 +173,7 @@ function resolveLegacySourceControlAiForOperation(
   }
   const spec = getCommitMessageAgentSpec(resolvedAgent)
   if (!spec || (input.operation !== 'conversationName' && isNamingOnlyTextAgent(resolvedAgent))) {
-    return resolveFailure(
-      textGenerationFailure(AGENT_CANNOT_GENERATE[input.operation], {
-        agent: spec?.label ?? resolvedAgent,
-        agents: supportedAgentLabels(input.operation)
-      })
-    )
+    return agentCannotGenerateFailure(input.operation, spec?.label ?? resolvedAgent)
   }
   const hostKey = input.discoveryHostKey ?? LOCAL_COMMIT_MESSAGE_HOST_KEY
   const listing = getFreshAccountModelListing(source, legacy, hostKey, resolvedAgent)
@@ -258,14 +204,15 @@ function resolveLegacySourceControlAiForOperation(
       ? (listing.find((candidate) => candidate.isDefault) ?? listing[0])
       : getCommitMessageModel(resolvedAgent, spec.defaultModelId))
   if (!model) {
-    return resolveFailure(textGenerationFailure('noModelForAgent', { label: spec.label }))
+    return noModelForAgentFailure(spec.label)
   }
   const thinkingLevel = resolveThinkingLevel({
     model,
     source,
     legacy,
     repoOverrides,
-    operation: input.operation
+    operation: input.operation,
+    agentId: resolvedAgent
   })
   const agentCommandOverride = input.settings.agentCmdOverrides?.[resolvedAgent]?.trim()
   return {

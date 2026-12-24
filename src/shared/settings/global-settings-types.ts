@@ -1,6 +1,7 @@
 import type { AgentGlobalSettings } from '../agent-global-settings-types'
 import type { MiniMaxEndpoint } from '../minimax-endpoint'
 import type { TaskProviderGatingSettings } from '../task-provider-gating-settings'
+import type { ThreadRowDisplay } from './thread-row-display'
 import type { AgentLaunchChoices } from '../agent-launch/choices/agent-launch-choices'
 import type { TelemetrySettings } from '../telemetry/telemetry-settings-types'
 import type { BrowserProfileScope } from '../browser/profiles/browser-profile-scope'
@@ -18,20 +19,15 @@ import type { TerminalCustomTheme } from '../terminal-themes/terminal-custom-the
 import type { GlobalWindowsRuntimeDefault } from '../execution-host/project-runtime-preference'
 import type { PersistedNativeChatSessionOptions } from '../native-chat/input/native-chat-session-options'
 import type { AgentChatPermissionMode } from '../agent-launch/permissions/agent-chat-permission-mode'
-import type { ComputerAwakeMode } from '../app-lifecycle/computer-awake-mode'
 import type { CommitMessageAiSettings } from '../source-control/ai/generation/commit-message-ai-types'
 import type { HostSettingOverrides } from '../execution-host/host-setting-overrides'
-import type {
-  ClaudeManagedAccount,
-  ClaudeManagedAccountRuntimeSelection,
-  CodexManagedAccount,
-  CodexManagedAccountRuntimeSelection
-} from '../agent-accounts/managed-account-types'
+import type * as ManagedAccounts from '../agent-accounts/managed-account-types'
 import type { NotificationSettings } from '../notifications/notification-settings-types'
 import type { CtrlTabOrderMode } from '../workspace-layout/tab-groups/tab-types'
 import type { TerminalQuickCommand } from '../terminal/quick-commands/terminal-quick-command-types'
 import type { TuiAgent } from '../agent-launch/catalog/tui-agent'
 import type { ZcodePlanSite } from '../agent-accounts/usage-credentials/zcode-plan-sites'
+import type { GitDiffEncoding } from '../git/diff/git-diff-encoding'
 import type {
   AgentDashboardMode,
   BranchPrefixStrategy,
@@ -83,6 +79,8 @@ export type GlobalSettings = AgentGlobalSettings &
     editorInlineBlame: boolean
     /** Defaults on for profiles saved before file-editor wrapping became configurable. */
     editorWordWrap?: boolean
+    /** Fetch remote JSON schemas and SchemaStore filename mappings for JSON/JSONC validation. */
+    editorRemoteJsonSchemas?: boolean
     /** Persisted opt-out for browser spellcheck noise in rich Markdown editing surfaces. */
     richMarkdownSpellcheckEnabled?: boolean
     /** View newly opened Markdown files start in (see markdown-default-view-mode.ts); absent = Rich. */
@@ -102,6 +100,8 @@ export type GlobalSettings = AgentGlobalSettings &
     terminalFontWeight: number
     /** One-shot Windows move from the old 500 default to Regular; pending until its notice is closed. */
     terminalFontWeightWindowsRegular?: 'notice-pending' | 'done'
+    /** One-time notice for profiles that had the retired Terminal attention experiment on; pending until shown. */
+    terminalAttentionDeprecationNotice?: 'notice-pending' | 'done'
     terminalFontWeightBold: number
     terminalLineHeight: number
     terminalScrollSensitivity: number
@@ -123,10 +123,8 @@ export type GlobalSettings = AgentGlobalSettings &
     terminalCursorBlink: boolean
     terminalThemeDark: string
     terminalCustomThemes?: TerminalCustomTheme[]
-    terminalDividerColorDark: string
     terminalUseSeparateLightTheme: boolean
     terminalThemeLight: string
-    terminalDividerColorLight: string
     /** Mirror the terminal palette into Claude Code's theme; off restores the theme Orca replaced. */
     claudeCodeThemeSync: boolean
     /** `pending` until the offer toast shows at the next Claude launch, then `settled`. */
@@ -134,7 +132,6 @@ export type GlobalSettings = AgentGlobalSettings &
     terminalInactivePaneOpacity: number
     terminalActivePaneOpacity: number
     terminalPaneOpacityTransitionMs: number
-    terminalDividerThicknessPx: number
     terminalBackgroundOpacity?: number
     /** xterm minimumContrastRatio floor for terminal panes (#10754). Undefined keeps the automatic,
      *  background-luminance-gated floor (3 dark / 4.5 light); 1 disables contrast correction so TUIs
@@ -204,13 +201,13 @@ export type GlobalSettings = AgentGlobalSettings &
     terminalLinkClickBehavior?: 'actions' | 'open' | 'none'
     /** Middle mouse URL behavior; defaults to opening the primary routed destination. */
     terminalUrlMiddleClickBehavior?: 'open' | 'actions' | 'none'
-    /** Resume working structured chats after restart; on for new profiles, off for profiles that predate the default. Off still lists them for review before token spending. */
+    /** Resume interrupted chats on restart and recover active terminal agents after a host reboot. */
     nativeChatResumeWorkOnRestart?: boolean
-    /** Queue follow-ups while the agent works on capable hosts; absent means on. */
+    /** Queue follow-ups while the agent works on capable hosts; off for new profiles, on for older ones. */
     nativeChatQueueFollowUps?: boolean
     /** Teach newly started native chats to create inline visuals; absent means on. */
     nativeChatInlineVisuals?: boolean
-    /** Hovering a web link in chat fetches the page to preview it; absent means on. GitHub cards ignore this. */
+    /** Hovering a web link in chat or a terminal fetches the page to preview it; absent means on. GitHub cards ignore this. */
     nativeChatLinkPreviews?: boolean
     /** Spellcheck and autocorrect (system text replacement) in the chat composer; absent means on. */
     nativeChatComposerSpellcheck?: boolean
@@ -255,7 +252,7 @@ export type GlobalSettings = AgentGlobalSettings &
     orchestrationCoordinatorApprovalsEnabled?: boolean
     /** Only toggles the sidebar shortcut; Artifacts stay reachable from Settings. */
     showArtifactsButton?: boolean
-    /** Only toggles the sidebar shortcut; Skills stay reachable from Settings. */
+    /** Controls the shortcut when the Skills page is available. */
     showSkillsButton?: boolean
     /** Only toggles the sidebar shortcut; Orca Mobile stays reachable from Settings. */
     showMobileButton?: boolean
@@ -292,6 +289,8 @@ export type GlobalSettings = AgentGlobalSettings &
     /** Where the Floating Workspace toggle is shown; defaults to the floating button for discoverability. */
     floatingTerminalTriggerLocation: FloatingTerminalTriggerLocation
     diffDefaultView: 'inline' | 'side-by-side'
+    diffGuessFileEncoding?: boolean
+    diffFileEncoding?: GitDiffEncoding
     diffWordWrap: boolean
     diffShowWhitespace: boolean
     /** Opt-in: single-file diffs collapse unchanged regions, as the combined diff view already does; optional for legacy settings. */
@@ -305,13 +304,13 @@ export type GlobalSettings = AgentGlobalSettings &
     /** Prompt-cache TTL (ms); only 300000 (5 min standard) or 3600000 (1 hr, extended-TTL plans). */
     promptCacheTtlMs: number
     /** Why: durable main-owned pref so Orca can prepare shared ~/.codex before the renderer hydrates. */
-    codexManagedAccounts: CodexManagedAccount[]
+    codexManagedAccounts: ManagedAccounts.CodexManagedAccount[]
     activeCodexManagedAccountId: string | null
-    activeCodexManagedAccountIdsByRuntime?: CodexManagedAccountRuntimeSelection
+    activeCodexManagedAccountIdsByRuntime?: ManagedAccounts.CodexManagedAccountRuntimeSelection
     /** Why: persist only per-account auth (not a CLAUDE_CONFIG_DIR swap) so switching accounts doesn't fork Claude's shared chat/session context. */
-    claudeManagedAccounts: ClaudeManagedAccount[]
+    claudeManagedAccounts: ManagedAccounts.ClaudeManagedAccount[]
     activeClaudeManagedAccountId: string | null
-    activeClaudeManagedAccountIdsByRuntime?: ClaudeManagedAccountRuntimeSelection
+    activeClaudeManagedAccountIdsByRuntime?: ManagedAccounts.ClaudeManagedAccountRuntimeSelection
     /** Dismissed the "System default may hold a copied login" notice in Settings > Accounts. */
     claudeCopiedSystemDefaultNoticeDismissed?: boolean
     /** Scope bash/zsh HISTFILE and fish_history by worktree so ArrowUp does not expose other worktrees’ commands; default true. */
@@ -328,6 +327,8 @@ export type GlobalSettings = AgentGlobalSettings &
     terminalHiddenDeliveryGate?: boolean
     /** Kill switch for main's model query responder (Phase 5); active only when both Phase-4 gates are also on. */
     terminalModelQueryAuthority?: boolean
+    /** Kill switch for hidden-output tail replay on reveal; active only when terminalHiddenDeliveryGate is also on. */
+    terminalHiddenOutputTailReplay?: boolean
     /** New-workspace agent: null chooses first detected, blank launches no agent, otherwise select that TuiAgent. */
     defaultTuiAgent: TuiAgent | 'blank' | null
     /** @deprecated Retained for older peers; setup-only is now a per-create choice. */
@@ -408,10 +409,6 @@ export type GlobalSettings = AgentGlobalSettings &
     confirmClosePinnedTab: boolean
     /** Why: preview tabs reuse one slot per group, so browsing replaces the open file; off makes every open its own tab. Defaults on. */
     editorPreviewTabsEnabled: boolean
-    /** When true, Orca requests local awake assertions while hook-reported agents are working. */
-    keepComputerAwakeWhileAgentsRun: boolean
-    /** Optional for mixed-version compatibility; the legacy boolean maps true to Auto. */
-    computerAwakeMode?: ComputerAwakeMode
     /** macOS Option: auto uses keyboard layout (US → Meta, others compose); false composes; true sends Meta on both keys; left/right select one.
      * See docs/terminal-option-key-layout-aware-default.md. */
     terminalMacOptionAsAlt: 'auto' | 'true' | 'false' | 'left' | 'right'
@@ -434,22 +431,25 @@ export type GlobalSettings = AgentGlobalSettings &
     mobilePairingCustomAddress?: string | null
     /** Saved custom addresses available in both mobile pairing pickers. */
     mobilePairingCustomAddresses?: string[]
-    /** Share this computer: interface picked for "Another device", kept while it is briefly disconnected. */
-    runtimePairingInterface?: { name: string; address: string } | null
     /** Name this runtime reports to paired clients; empty uses the host's detected name. */
     machineName: string
     /** Opt-in animated pet overlay; off unmounts it and renderer toggles apply immediately. */
     experimentalPet: boolean
     /** Legacy persisted key from before the sidekick -> pet rename; read only during migration, new writes use experimentalPet. */
     experimentalSidekick?: boolean
+    threadRowDisplay?: Partial<ThreadRowDisplay>
     /** Experimental: left-sidebar Agents view — threaded feed of agent completions, blocking/unread state, worktree creation. */
     experimentalActivity: boolean
     /** Experimental: pop-out Kanban dashboard for monitoring and opening agent terminals across worktrees. */
     experimentalAgentDashboardPopout?: boolean
+    /** Set the first time the Agent Dashboard is enabled, so its opt-in row stays findable after it is turned off. */
+    experimentalAgentDashboardEverEnabled?: boolean
     /** Experimental: panel beside chats and terminals listing the agents each agent works with; off mounts nothing. */
     experimentalOrchestrationPanel?: boolean
     /** Experimental: icon-only app rail left of the workspace list for switching between Orca destinations; on for new profiles, off for profiles saved before this default. */
     experimentalAppRail?: boolean
+    /** App rail slides off-screen and peeks back on left-edge hover or keyboard focus, like the macOS Dock's auto-hide. */
+    appRailAutoHide?: boolean
     /** Experimental: Activity Center inbox on the app rail for agents and bots needing attention; requires experimentalAppRail. */
     experimentalActivityCenter?: boolean
     /** Set after the one-time legacy Agents tab introduction has been acknowledged. */
@@ -462,8 +462,6 @@ export type GlobalSettings = AgentGlobalSettings &
     experimentalAgentDashboardShowIdle?: boolean
     /** One-shot migration guard for defaulting the Agents view off; later explicit opt-ins persist normally. */
     experimentalActivityDefaultedOffForAllUsers?: boolean
-    /** Experimental: persistent terminal-pane attention ring for bell + agent-completion events. Opt-in while tuning signal/noise. */
-    experimentalTerminalAttention: boolean
     /** Experimental: automatically sleep completed, resumable background agent terminals. */
     experimentalAgentHibernation?: boolean
     /** Milliseconds a completed agent must stay idle before hibernation can be considered. */
@@ -474,8 +472,10 @@ export type GlobalSettings = AgentGlobalSettings &
     experimentalPluginIsolatedFrames?: boolean
     /** Experimental: per-workspace on-demand environment recipes and setup surface. */
     experimentalEphemeralVms?: boolean
-    /** Experimental (Windows): add WSL distros as hosts, each running its own Orca server. */
+    /** Windows: add WSL distros as hosts, each running its own Orca server. On by default; see wsl-hosts-setting.ts. */
     experimentalWslHosts?: boolean
+    /** One-shot guard: the pre-rollout false default flips on once; later explicit false sticks. */
+    experimentalWslHostsDefaultedOn?: boolean
     /** Declined the add-project offer to run a `\\wsl.localhost` project's distro as a host. */
     wslHostOfferDismissed?: boolean
     /** Compact worktree cards: hide the metadata row when title and branch say the same thing. */

@@ -7,7 +7,7 @@ import { extractString } from '../../shared/text/trimmed-string'
 import { readDfHisEnvironmentConfig } from '../dfhis-environment/config'
 import {
   kimiSessionIndexPathFromStatePath,
-  readKimiWorkDirBySessionId,
+  readKimiSessionIndex,
   resolveKimiSessionsDir
 } from './scanners/kimi/session-scanner-kimi-paths'
 import { getNativeOpenCodeSqliteClient } from './scanners/opencode/reader-transport/session-scanner-opencode-sqlite-shared-client'
@@ -113,10 +113,8 @@ async function searchKimiStatePaths(
       } catch {
         continue
       }
-      const workDirs = await readKimiWorkDirBySessionId(
-        kimiSessionIndexPathFromStatePath(statePath)
-      )
-      const cwd = workDirs.get(sessionName) ?? null
+      const entries = await readKimiSessionIndex(kimiSessionIndexPathFromStatePath(statePath))
+      const cwd = entries.get(sessionName)?.workDir ?? null
       if (
         matchesText(extractString(record?.title), normalized, compact) ||
         matchesText(extractString(record?.lastPrompt), normalized, compact) ||

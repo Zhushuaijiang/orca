@@ -1,8 +1,25 @@
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi
+} from 'vitest'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type * as WorktreeScanCacheModule from '../git/worktrees/catalog/worktree-scan-cache'
+import {
+  getAppEnvironment,
+  hasAppEnvironment,
+  setAppEnvironment,
+  type AppEnvironment
+} from '../../shared/app-lifecycle/app-environment'
+import { loadHeadlessEmulator } from '../daemon/emulation/headless-emulator-loader'
 import { setYunxiaoRequirementPromptGateEnabled } from '../../shared/yunxiao-requirement-prompt-gate'
 import { setDfHisWorkflowPackRefreshInstallerForTests } from '../dfhis-environment/workflow-pack-refresh'
 import type { FolderWorkspace } from '../../shared/folder-workspaces/folder-workspace-types'
@@ -13,7 +30,15 @@ import {
   partialRuntimeStore,
   storeFolderWorkspace
 } from './construction/test-context/runtime-store-partial-fixture'
+import {
+  announceSessionWrites,
+  asProfileSessionStore,
+  forgetInstalledPaneSession
+} from './terminal/layout/profile-session-store.test-fixture'
+import { commitFakeSpawnsInRuntimeTests } from './terminal/layout/bind-first-pane.test-fixture'
 import { OrcaRuntimeService } from './orca-runtime'
+
+commitFakeSpawnsInRuntimeTests(OrcaRuntimeService.prototype)
 
 const TEST_REPO_ID = 'repo-1'
 const TEST_REPO_PATH = '/tmp/repo'
@@ -91,7 +116,7 @@ const baseWorktreeMeta = {
   lastActivityAt: 0
 }
 
-const store = partialRuntimeStore({
+const baseStoreFields = {
   getRepos: () => [
     {
       id: TEST_REPO_ID,
@@ -101,29 +126,39 @@ const store = partialRuntimeStore({
       addedAt: 1
     }
   ],
-  getRepo: (id) => (id === TEST_REPO_ID ? store.getRepos()[0] : undefined),
+  getRepo: (id: string) => (id === TEST_REPO_ID ? baseStoreFields.getRepos()[0] : undefined),
   getAllWorktreeMeta: () => ({ [TEST_WORKTREE_ID]: baseWorktreeMeta }),
-  getWorktreeMeta: (worktreeId) => (worktreeId === TEST_WORKTREE_ID ? baseWorktreeMeta : undefined),
-  setWorktreeMeta: (_target: HostWorktreeTarget, meta) => ({ ...baseWorktreeMeta, ...meta }),
+  getWorktreeMeta: (worktreeId: string) =>
+    worktreeId === TEST_WORKTREE_ID ? baseWorktreeMeta : undefined,
+  setWorktreeMeta: (_target: HostWorktreeTarget, meta: Partial<typeof baseWorktreeMeta>) => ({
+    ...baseWorktreeMeta,
+    ...meta
+  }),
   removeWorktreeMeta: () => {},
   getSettings: () => ({
     workspaceDir: '/tmp/workspaces',
     nestWorkspaces: false,
     refreshLocalBaseRefOnWorktreeCreate: false,
-    branchPrefix: 'none',
+    branchPrefix: 'none' as const,
     branchPrefixCustom: ''
   })
-})
+}
+
+const store = partialRuntimeStore(baseStoreFields)
 
 function createFolderWorkspaceRuntimeStore(
   folderWorkspace: FolderWorkspace = makeFolderWorkspace(),
   projectGroup: ProjectGroup = makeFolderProjectGroup()
 ) {
-  return partialRuntimeStore({
-    ...store,
+  const folderStore = partialRuntimeStore({
+    ...baseStoreFields,
     getProjectGroups: () => [projectGroup],
-    getFolderWorkspaces: () => [folderWorkspace]
+    getFolderWorkspaces: () => [folderWorkspace],
+    getFolderWorkspace: (id) => (id === folderWorkspace.id ? folderWorkspace : undefined)
   })
+  announceSessionWrites(folderStore)
+  asProfileSessionStore(folderStore, 'local')
+  return folderStore
 }
 
 function acknowledgeAgentPromptSubmit(
@@ -136,9 +171,42 @@ function acknowledgeAgentPromptSubmit(
   }
 }
 
+const APP_ENV_SLOT = Symbol.for('orca.host.appEnvironment')
+let originalAppEnv: AppEnvironment | null = null
+
 describe('Yunxiao requirement gate', () => {
-  beforeEach(() => setDfHisWorkflowPackRefreshInstallerForTests(async () => undefined))
+  beforeAll(async () => {
+    await loadHeadlessEmulator()
+    originalAppEnv = hasAppEnvironment() ? getAppEnvironment() : null
+    if (!originalAppEnv) {
+      setAppEnvironment({
+        getPath: (name) => (name === 'userData' ? '/tmp/orca-yunxiao-gate-test' : '/tmp'),
+        getAppPath: () => process.cwd(),
+        getVersion: () => '0.0.0-test',
+        isPackaged: () => false,
+        getCliLauncherPath: () => null,
+        onWillQuit: () => {},
+        exit: () => {},
+        getAppMetrics: () => []
+      })
+    }
+  })
+
+  afterAll(() => {
+    if (originalAppEnv) {
+      setAppEnvironment(originalAppEnv)
+    } else {
+      Reflect.deleteProperty(globalThis, APP_ENV_SLOT)
+    }
+  })
+
+  beforeEach(() => {
+    announceSessionWrites(store)
+    asProfileSessionStore(store, 'local')
+    setDfHisWorkflowPackRefreshInstallerForTests(async () => undefined)
+  })
   afterEach(() => {
+    forgetInstalledPaneSession(store)
     setDfHisWorkflowPackRefreshInstallerForTests(null)
     setRuntimeDesktopSurface(null)
   })
@@ -570,7 +638,8 @@ describe('Yunxiao requirement gate', () => {
 
     await runtime.createMobileSessionTerminal(`id:${TEST_WORKTREE_ID}`, {
       agent: 'codex',
-      agentPrompt: 'DFHIS-31732'
+      agentPrompt: 'DFHIS-31732',
+      person: 'owner'
     })
 
     expect(ensureDfHisWorkflowPackInstalled).toHaveBeenCalledTimes(2)

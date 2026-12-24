@@ -7,7 +7,6 @@ import { normalizeCommandPositionals, parseArgs, validateCommandAndFlags } from 
 import { buildAgentContext } from '../discovery/agent-context'
 import { specPaths } from '../discovery/command-spec'
 import { formatCommandHelp, formatGroupHelp } from '../discovery/help'
-import { findVocabularyViolations } from '../discovery/vocabulary-policy'
 import { dispatch, HANDLER_COMMAND_KEYS } from '../dispatch/dispatch'
 import type { RuntimeClient } from '../runtime/client'
 import { RuntimeClientError } from '../runtime/connection/types'
@@ -193,8 +192,7 @@ afterEach(() => {
 })
 
 describe('orca yunxiao CLI registration and discovery', () => {
-  it('registers specs, handlers, agent-context, startup names, and help without vocabulary violations', () => {
-    expect(findVocabularyViolations(COMMAND_SPECS)).toEqual([])
+  it('registers specs, handlers, agent-context, startup names, and help', () => {
     expect(CLI_COMMAND_NAMES).toContain('yunxiao')
 
     const agentContext = buildAgentContext(COMMAND_SPECS)

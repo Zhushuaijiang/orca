@@ -29,6 +29,7 @@ export class RuntimeGitCommands {
   readonly runRuntimeAuxiliaryAuto: RuntimeAutomaticTaskRouting['runRuntimeAuxiliaryAuto']
   readonly getRuntimeGitStatus: RuntimeGitStatusCommands['getRuntimeGitStatus']
   readonly getRuntimeGitSubmoduleStatus: RuntimeGitStatusCommands['getRuntimeGitSubmoduleStatus']
+  readonly runRuntimeGitUserAct: RuntimeGitStatusCommands['runRuntimeGitUserAct']
   readonly checkRuntimeGitIgnoredPaths: RuntimeGitStatusCommands['checkRuntimeGitIgnoredPaths']
   readonly getRuntimeGitRefs: RuntimeGitStatusCommands['getRuntimeGitRefs']
   readonly getRuntimeGitHistory: RuntimeGitStatusCommands['getRuntimeGitHistory']
@@ -135,6 +136,8 @@ export class RuntimeGitCommands {
     this.getRuntimeGitStatus = async (...args) => (await getStatus()).getRuntimeGitStatus(...args)
     this.getRuntimeGitSubmoduleStatus = async (...args) =>
       (await getStatus()).getRuntimeGitSubmoduleStatus(...args)
+    this.runRuntimeGitUserAct = async <T>(selector: string, act: () => Promise<T>) =>
+      (await getStatus()).runRuntimeGitUserAct(selector, act)
     this.checkRuntimeGitIgnoredPaths = async (...args) =>
       (await getStatus()).checkRuntimeGitIgnoredPaths(...args)
     this.getRuntimeGitRefs = async (...args) => (await getStatus()).getRuntimeGitRefs(...args)

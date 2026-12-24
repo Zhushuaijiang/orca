@@ -1,5 +1,5 @@
 import type { TaskPageComposerActionsModel } from '../../use-task-page-composer-actions'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { getGitHubRuntimeRepoId } from '@/lib/work-items/github/github-source-runtime-context'
 import {
   Dialog,
@@ -14,7 +14,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import { sameGitHubOwnerRepo } from '@/components/github/IssueSourceIndicator'
 import { getRepoExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { repoMatchesHostIdentity } from '@/store/repos/repo-host-identity'
-import IssueSourceSelector from '@/components/github/IssueSourceSelector'
+import IssueSourceSelector, { effectiveIssueSource } from '@/components/github/IssueSourceSelector'
 import {
   Select,
   SelectTrigger,
@@ -42,6 +42,8 @@ export function TaskPageGitHubIssueDialog({
   model: TaskPageComposerActionsModel
 }): React.JSX.Element | null {
   const t = useTranslate()
+  const projectSelectId = useId()
+  const titleInputId = useId()
   const {
     setIssueSourcePreference,
     submitShortcutLabel,
@@ -81,6 +83,27 @@ export function TaskPageGitHubIssueDialog({
       void handleCreateNewIssue()
     }
   }
+  const targetEntry = newIssueTargetRepo
+    ? githubSourceDisplayState.find((s) =>
+        repoMatchesHostIdentity(newIssueTargetRepo, s.repoId, s.hostId)
+      )
+    : undefined
+  // Use the resolved slug as the source indicator, falling back to displayName.
+  const targetLabel =
+    (targetEntry?.sources?.issues
+      ? `${targetEntry.sources.issues.owner}/${targetEntry.sources.issues.repo}`
+      : null) ?? newIssueTargetRepo?.displayName
+  const forkSourceCandidates =
+    newIssueProvider === 'github' &&
+    newIssueTargetRepo &&
+    targetEntry?.sources?.upstreamCandidate &&
+    targetEntry.sources.originCandidate &&
+    !sameGitHubOwnerRepo(targetEntry.sources.originCandidate, targetEntry.sources.upstreamCandidate)
+      ? {
+          origin: targetEntry.sources.originCandidate,
+          upstream: targetEntry.sources.upstreamCandidate
+        }
+      : null
   return (
     <Dialog
       open={newIssueOpen}
@@ -107,99 +130,57 @@ export function TaskPageGitHubIssueDialog({
                   value0: getNewIssueProviderLabel(newIssueProvider)
                 })}
           </DialogTitle>
-          {(() => {
-            if (newIssueProvider === 'yunxiao') {
-              return (
-                <DialogDescription>
-                  {t(
-                    'auto.components.TaskPage.c57bf5f830',
-                    'Submits through official Yunxiao MCP. After creation, Orca can archive it and dispatch it to the Yunxiao requirement skill.'
-                  )}
-                </DialogDescription>
+          <DialogDescription>
+            {newIssueProvider === 'yunxiao' ? (
+              t(
+                'auto.components.TaskPage.c57bf5f830',
+                'Submits through official Yunxiao MCP. After creation, Orca can archive it and dispatch it to the Yunxiao requirement skill.'
               )
-            }
-            // Use the resolved slug as the source indicator, falling back to displayName.
-            const entry = newIssueTargetRepo
-              ? githubSourceDisplayState.find((s) =>
-                  repoMatchesHostIdentity(newIssueTargetRepo, s.repoId, s.hostId)
-                )
-              : undefined
-            const issuesSlug = entry?.sources?.issues
-              ? `${entry.sources.issues.owner}/${entry.sources.issues.repo}`
-              : null
-            const target = issuesSlug ?? newIssueTargetRepo?.displayName
-            if (
-              newIssueProvider === 'gitlab' &&
+            ) : newIssueProvider === 'gitlab' &&
               newIssueWorkspaceRepo &&
               newIssueTargetRepo &&
-              newIssueWorkspaceRepo.id !== newIssueTargetRepo.id
-            ) {
-              return (
-                <DialogDescription>
-                  {t('auto.components.TaskPage.a4498dc284', 'Filing GitLab issue in')}{' '}
-                  {target ??
-                    t(
-                      'auto.components.TaskPage.filingInThisRepository',
-                      'Filing in this repository'
-                    )}
-                  {t('auto.components.TaskPage.c4e4b59344', ', code changes in')}{' '}
-                  {newIssueWorkspaceRepo.displayName}
-                </DialogDescription>
-              )
-            }
-            return (
-              <DialogDescription>
-                {target
-                  ? t('auto.components.TaskPage.filingInTarget', 'Filing in {{target}}', {
-                      target
-                    })
-                  : t(
-                      'auto.components.TaskPage.filingInThisRepository',
-                      'Filing in this repository'
-                    )}
-              </DialogDescription>
-            )
-          })()}
-          {(() => {
-            if (newIssueProvider !== 'github') {
-              return null
-            }
-            // Keep the fork target selector beside DialogDescription; its div cannot nest inside the description’s p.
-            if (!newIssueTargetRepo) {
-              return null
-            }
-            const entry = githubSourceDisplayState.find((s) =>
-              repoMatchesHostIdentity(newIssueTargetRepo, s.repoId, s.hostId)
-            )
-            if (!entry || !entry.sources?.upstreamCandidate || !entry.sources?.originCandidate) {
-              return null
-            }
-            if (
-              sameGitHubOwnerRepo(entry.sources.originCandidate, entry.sources.upstreamCandidate)
-            ) {
-              return null
-            }
-            return (
-              <div className="mt-1">
-                <IssueSourceSelector
-                  preference={newIssueTargetRepo.issueSourcePreference}
-                  origin={entry.sources.originCandidate}
-                  upstream={entry.sources.upstreamCandidate}
-                  disabled={newIssueSubmitting}
-                  // Why: composer only files issues, so the source tooltip is redundant here (kept on the Tasks header, which also lists PRs).
-                  suppressTooltip
-                  onChange={(next) => {
-                    void setIssueSourcePreference(
-                      newIssueTargetRepo.id,
-                      newIssueTargetRepo.path,
-                      next,
-                      getRepoExecutionHostId(newIssueTargetRepo)
-                    )
-                  }}
-                />
-              </div>
-            )
-          })()}
+              newIssueWorkspaceRepo.id !== newIssueTargetRepo.id ? (
+              <>
+                {t('auto.components.TaskPage.a4498dc284', 'Filing GitLab issue in')}{' '}
+                {targetLabel ??
+                  t('auto.components.TaskPage.filingInThisRepository', 'Filing in this repository')}
+                {t('auto.components.TaskPage.c4e4b59344', ', code changes in')}{' '}
+                {newIssueWorkspaceRepo.displayName}
+              </>
+            ) : targetLabel ? (
+              t('auto.components.TaskPage.filingInTarget', 'Filing in {{target}}', {
+                target: targetLabel
+              })
+            ) : (
+              t('auto.components.TaskPage.filingInThisRepository', 'Filing in this repository')
+            )}
+          </DialogDescription>
+          {/* Keep the fork target selector beside DialogDescription; its div cannot nest inside the description’s p. */}
+          {forkSourceCandidates && newIssueTargetRepo ? (
+            <div className="mt-1">
+              <IssueSourceSelector
+                preference={newIssueTargetRepo.issueSourcePreference}
+                origin={forkSourceCandidates.origin}
+                upstream={forkSourceCandidates.upstream}
+                disabled={newIssueSubmitting}
+                // Why: composer only files issues, so the source tooltip is redundant here (kept on the Tasks header, which also lists PRs).
+                suppressTooltip
+                onChange={(next) => {
+                  if (next !== effectiveIssueSource(newIssueTargetRepo.issueSourcePreference)) {
+                    const reset = resolveUserRepoSwitchReset()
+                    setNewIssueLabels(reset.labels)
+                    setNewIssueAssignees(reset.assignees)
+                  }
+                  void setIssueSourcePreference(
+                    newIssueTargetRepo.id,
+                    newIssueTargetRepo.path,
+                    next,
+                    getRepoExecutionHostId(newIssueTargetRepo)
+                  )
+                }}
+              />
+            </div>
+          ) : null}
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
@@ -261,7 +242,10 @@ export function TaskPageGitHubIssueDialog({
           ) : null}
           {selectedRepos.length > 1 ? (
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-muted-foreground">
+              <label
+                htmlFor={projectSelectId}
+                className="text-[11px] font-medium text-muted-foreground"
+              >
                 {t('auto.components.TaskPage.00022ec0ba', 'Project')}
               </label>
               <Select
@@ -275,7 +259,7 @@ export function TaskPageGitHubIssueDialog({
                 }}
                 disabled={newIssueSubmitting}
               >
-                <SelectTrigger>
+                <SelectTrigger id={projectSelectId}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -289,10 +273,11 @@ export function TaskPageGitHubIssueDialog({
             </div>
           ) : null}
           <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-medium text-muted-foreground">
+            <label htmlFor={titleInputId} className="text-[11px] font-medium text-muted-foreground">
               {t('auto.components.TaskPage.16cba35bee', 'Title')}
             </label>
             <Input
+              id={titleInputId}
               autoFocus
               value={newIssueTitle}
               onChange={(e) => setNewIssueTitle(e.target.value)}
@@ -340,6 +325,7 @@ export function TaskPageGitHubIssueDialog({
             <div className="grid gap-3 sm:grid-cols-2">
               <GitHubIssueLabelSelector
                 labels={newIssueRepoLabels.data}
+                labelColors={newIssueRepoLabels.labelColors}
                 selectedLabels={newIssueLabels}
                 loading={newIssueRepoLabels.loading}
                 error={newIssueRepoLabels.error}

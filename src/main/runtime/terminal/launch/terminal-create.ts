@@ -2,45 +2,38 @@ import {
   assertYunxiaoRequirementAgentCommandGated,
   ensureDfHisWorkflowPackCurrentForPrompt
 } from '../../runtime-yunxiao-requirement-gate'
+import { tabListOfPty } from '../../session-tabs/person/person-workspace-target'
+import { heldTerminalCreate } from '../../session-tabs/person/teammate-workspace-surfaces'
 import type { TerminalWorkspaceCreationEvidence } from './terminal-workspace-scope'
 import {
-  buildCreatedTerminalReply,
   mobileSessionTerminalPublishOptions,
   recordTerminalLaunchMetadata,
-  resolveTerminalLaunchResult
+  resolveTerminalLaunchResult,
+  terminalLaunchPublicFacts
 } from './terminal-launch-result'
 import { revealCreatedTerminal } from './terminal-create-reveal'
+import { inCallerTabGroup } from './caller-pane-placement'
 import type { PaneSpawnOperation } from '../../../ipc/pty/pane/pane-spawn-operation'
 import { OrcaRuntimeWithTerminalCreateDeduplication } from './terminal-create-deduplication'
-import { type PaneStartArgsOf, spawnInAdmittedPane } from './runtime-pane-admission'
+import type { PaneStartArgsOf } from './runtime-pane-admission'
 import type { TerminalCreateOptions } from './terminal-create-options'
 import type { RuntimeTerminalCreate } from '../../../../shared/terminal/runtime/runtime-terminal-create-contract'
-import {
-  admitPairedCreateColors,
-  getTerminalViewerColors
-} from '../view/terminal-view-attribute-store'
+import { admitPairedCreateColors } from '../view/terminal-view-attribute-store'
 import { resolveTerminalPresentation } from './terminal-presentation'
 import {
   allocateTerminalPaneIdentity,
   materializedStablePaneReply
 } from '../identity/runtime-terminal-pane-identity'
 import { randomUUID } from 'node:crypto'
-import type { RuntimePtyController } from '../lifecycle/runtime-pty-controller-contract'
-import { SETUP_AGENT_SEQUENCE_STARTUP_COMMAND_ENV } from '../../../../shared/agent-launch/startup/setup-agent-sequencing'
-import { mergeTerminalEnvDeletionKeys } from './runtime-agent-launch-resolution'
-import { terminalSpawnOptions } from './terminal-spawn-options'
 import { createDesktopTerminal } from './orca-runtime-create-terminal-desktop'
 import { terminalCreateTeamAllocation } from './terminal-create-team-allocation'
 import { createIdempotentCallback } from './pty-spawn-commit-callback'
-import {
-  recordPtySurface,
-  spawnSurfaceClaimSequence
-} from '../surface/pty-recorded-surface-topology'
-import { agentLaunchTokenFor, withAgentLaunchToken } from '../../../agent-launch/agent-launch-token'
+import { recordPtySurface } from '../surface/pty-recorded-surface-topology'
+import { agentLaunchTokenFor } from '../../../agent-launch/agent-launch-token'
 import { seedPtyLaunchTitle } from './pty-launch-title'
 import { migratedPaneRestoreHint } from '../recovery/migrated-pane-restore-cwd'
-import { paneSize, resolvePtyFirstSize } from '../../../ipc/pty/delivery/pty-first-size'
 import * as dependenciesOwner1 from '../../../../shared/workspace-layout/stable-pane-id'
+import { spawnFreshTerminalPane } from './terminal-create-fresh-spawn'
 
 export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTerminalCreateDeduplication {
   protected abstract paneStartStatusArgs: PaneStartArgsOf
@@ -62,37 +55,40 @@ export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTermi
     // Why: this process starts every terminal it can place, so a slow window only delays showing
     // it; a window-made create that timed out here still ran later, and a retry duplicated it.
     if (selector !== undefined) {
-      const { ptyController } = this
-      if (!ptyController?.spawn) {
+      if (!this.ptyController?.spawn) {
         throw new Error('runtime_unavailable')
       }
+      const { ptyController } = this
       const workspace = await this.resolveTerminalCreateLaunchScope(selector, opts, ...evidence)
-      const launchOpts = await this.resolveAgentTerminalCreateOptions(workspace, opts)
+      const agentOpts = await this.resolveAgentTerminalCreateOptions(workspace, opts)
+      // The workspace it is filed under: a teammate's own for theirs, else the one it runs in.
+      const list = tabListOfPty({ worktreeId: workspace.id, holder: agentOpts.holder })
+      const saved = this.getWorkspaceSessionForWorktree(list)
+      const launchOpts = inCallerTabGroup(saved, list, heldTerminalCreate({ id: list }, agentOpts))
       await ensureDfHisWorkflowPackCurrentForPrompt(launchOpts.command)
       assertYunxiaoRequirementAgentCommandGated(launchOpts.command)
       const launchTitleAt = { sequence: this.nextTitleObservationSequence(), epochMs: Date.now() }
       let cwd = this.resolveWorkspaceTerminalStartupCwd(workspace, launchOpts.cwd) ?? workspace.path
-      const session = this.getWorkspaceSessionForWorktree(workspace.id)
       // The window's latest published active group is where its reveal places the tab.
       const groupId =
         launchOpts.targetGroupId ??
-        this.mobileSessionTabsByWorktree.get(workspace.id)?.activeGroupId ??
-        session?.activeGroupIdByWorktree?.[workspace.id]
-      // Unshown workspaces have no measured group; a single group can use the common workspace geometry.
-      const singleGroup =
-        (session?.tabGroups?.[workspace.id]?.length ?? 0) <= 1
-          ? this.singleGroupWorkspaceGridSize
-          : undefined
-      const group = groupId ? this.terminalGroupGridSizes?.[groupId] : undefined
-      const initialSize = resolvePtyFirstSize({ pane: paneSize(session, opts), group, singleGroup })
-      let preAllocatedHandle =
-        launchOpts.preAllocatedHandle ?? this.createPreAllocatedTerminalHandle()
+        this.editorOpenGroupFor(list) ??
+        this.mobileSessionTabsByWorktree.get(list)?.activeGroupId ??
+        saved?.activeGroupIdByWorktree?.[list]
+      const initialSize = this.firstPaneSize({
+        workspaceId: list,
+        tabId: opts.tabId,
+        leafId: opts.leafId,
+        groupId,
+        initialSize: opts.initialSize
+      })
       let { tabId, leafId, paneKey } = allocateTerminalPaneIdentity(launchOpts)
+      let preAllocatedHandle = launchOpts.preAllocatedHandle ?? this.handleForPaneSpawn(paneKey)
       const hint = migratedPaneRestoreHint(this.store, workspace, paneKey)
       const commit = createIdempotentCallback(hint.consumeThen(launchOpts.onPtySpawnCommitted))
       // Claimed before any await, so a concurrent create of this pane cannot slip in between.
       const claimedStablePaneCreate = ptyController.claimStablePaneCreate?.({
-        worktreeId: workspace.id,
+        worktreeId: list,
         connectionId: workspace.connectionId,
         tabId,
         leafId
@@ -101,89 +97,34 @@ export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTermi
       const launchToken = agentLaunchTokenFor(launchOpts, randomUUID)
       const teamAllocation = terminalCreateTeamAllocation(this.claudeAgentTeams)
       let effectiveLaunchConfig = launchOpts.launchConfig
-      let result!: Awaited<ReturnType<NonNullable<RuntimePtyController['spawn']>>>
+      let result!: Awaited<ReturnType<NonNullable<typeof ptyController.spawn>>>
       const spawnFresh = async (operation: PaneSpawnOperation) => {
-        const baseEnv = withAgentLaunchToken(launchOpts.env, launchToken)
-        const agentTeams = await teamAllocation
-          .prepare(
-            {
-              launchConfig: launchOpts.launchConfig,
-              command: launchOpts.command,
-              claudeAgentTeamsSourceCommand: launchOpts.claudeAgentTeamsSourceCommand,
-              claudeAgentTeamsMode: this.store?.getSettings?.().claudeAgentTeamsMode,
-              baseEnv: { ...process.env, ...baseEnv },
-              adoptedBeforeLaunch: null
-            },
-            preAllocatedHandle
-          )
-          .catch((error: unknown) => {
-            releaseStablePaneCreate()
-            throw error
-          })
-        const { plan: agentTeamsPlan, sequencedStartupCommand } = agentTeams
-        effectiveLaunchConfig = agentTeams.effectiveLaunchConfig
-        const env = await this.buildTerminalWorkspaceEnv(
+        const spawned = await spawnFreshTerminalPane({
+          store: this.store,
+          ptyController,
           workspace,
-          {
-            ...baseEnv,
-            ...(sequencedStartupCommand
-              ? {
-                  [SETUP_AGENT_SEQUENCE_STARTUP_COMMAND_ENV]: sequencedStartupCommand
-                }
-              : {})
-          },
-          agentTeamsPlan?.env
-        )
-        const terminalColorQueryReplies = getTerminalViewerColors()
-        if (launchOpts.signal?.aborted) {
-          throw new Error('client_disconnected')
-        }
-        try {
-          const { launchAgent } = launchOpts
-          launchOpts.onPtySpawnDispatched?.({ launchConfig: effectiveLaunchConfig, launchAgent })
-          result = await spawnInAdmittedPane(this.store, ptyController, {
-            ...initialSize,
-            cwd,
-            command: sequencedStartupCommand
-              ? launchOpts.command
-              : (agentTeamsPlan?.command ?? launchOpts.command),
-            launchAgent: launchOpts.launchAgent,
-            ...(launchOpts.trustWorktreeId ? { trustWorktreeId: launchOpts.trustWorktreeId } : {}),
-            launchConfig: effectiveLaunchConfig,
-            ...(launchToken ? { launchToken } : {}),
-            commandDelivery: 'provider',
-            startupCommandDelivery: launchOpts.startupCommandDelivery,
-            env,
-            envToDelete: mergeTerminalEnvDeletionKeys(
-              launchOpts.envToDelete,
-              agentTeamsPlan?.envToDelete
-            ),
-            resumeProviderSession: launchOpts.resumeProviderSession,
-            ...(launchOpts.resumeOrigin ? { resumeOrigin: launchOpts.resumeOrigin } : {}),
-            telemetry: launchOpts.telemetry,
-            connectionId: workspace.connectionId,
-            worktreeId: workspace.id,
-            resolvedWorkspace: workspace,
-            preAllocatedHandle,
-            tabId,
-            leafId,
-            ...terminalSpawnOptions({
-              launchOpts,
-              workspace,
-              preAllocatedHandle,
-              tabId,
-              leafId,
-              terminalColorQueryReplies,
-              launcherSpawnArgs,
-              commit,
-              operation
-            }),
-            ...this.paneStartStatusArgs(launchOpts)
-          })
-        } finally {
-          releaseStablePaneCreate?.()
-        }
-        return result
+          list,
+          cwd,
+          tabId,
+          leafId,
+          preAllocatedHandle,
+          initialSize,
+          launchOpts,
+          launchToken,
+          launcherSpawnArgs,
+          commit,
+          teamAllocation,
+          releaseStablePaneCreate,
+          checkFreshTerminalStart: () =>
+            this.checkFreshTerminalStart(workspace, cwd, tabId, launchOpts, opts),
+          buildTerminalWorkspaceEnv: (baseEnv, teamEnv) =>
+            this.buildTerminalWorkspaceEnv(workspace, baseEnv, teamEnv),
+          paneStartStatusArgs: () => this.paneStartStatusArgs(launchOpts),
+          operation
+        })
+        effectiveLaunchConfig = spawned.effectiveLaunchConfig
+        result = spawned.result
+        return spawned.result
       }
       try {
         // A pane moved from another host reopens where it last was, until a spawn commits.
@@ -195,7 +136,7 @@ export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTermi
           ...initialSize,
           cwd,
           connectionId: workspace.connectionId,
-          worktreeId: workspace.id,
+          worktreeId: list,
           preAllocatedHandle,
           tabId,
           leafId,
@@ -235,7 +176,7 @@ export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTermi
           if (result.wslDistro) {
             this.preparePtyExecutionContext(result.id, result.wslDistro)
           }
-          this.registerPty(result.id, workspace.id, workspace.connectionId, {
+          this.registerPty(result.id, list, workspace.connectionId, {
             tabId,
             leafId,
             terminalHandle: preAllocatedHandle,
@@ -254,12 +195,14 @@ export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTermi
             this.rememberSavedTerminalLaunchResult(result.id, result)
           }
           this.watchLaunchedAgent(pty, launched)
-          recordPtySurface(id, pty, tabId, paneKey, spawnSurfaceClaimSequence(this.graphSequence))
+          recordPtySurface(id, pty)
         }
         const handle = pty ? this.issuePtyHandle(pty) : preAllocatedHandle
+        const executionHostMetadata = this.getPtyExecutionHostMetadata(result.id)
+        const launchIncarnationId = result.incarnationId ?? executionHostMetadata.incarnationId
         if (pty && !launch.adoptedStablePane && launchOpts.deferMobileSessionPublish !== true) {
           this.publishPtyBackedMobileSessionTerminal(
-            workspace.id,
+            list,
             pty,
             mobileSessionTerminalPublishOptions({
               tabId,
@@ -271,15 +214,15 @@ export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTermi
             })
           )
         }
-        const reveal = revealCreatedTerminal({
-          notifier: this.notifier,
+        const { surface, warning } = await revealCreatedTerminal({
+          notifier: this.windowNotifierFor(list),
           workspace,
           ptyId: result.id,
           handle,
           cwd: savedStartupCwd,
           launchOpts: {
             ...launchOpts,
-            title: pty?.title ?? launch.effectiveTitle ?? undefined,
+            title: launch.effectiveTitle?.trim() || pty?.title || undefined,
             launchAgent: pty?.launchAgent ?? undefined,
             viewMode: launch.effectiveViewMode
           },
@@ -291,14 +234,22 @@ export abstract class OrcaRuntimeWithCreateTerminal extends OrcaRuntimeWithTermi
           tabId,
           leafId
         })
-        const { surface, warning } = reveal instanceof Promise ? await reveal : reveal
-        return buildCreatedTerminalReply(
-          result,
-          launch,
-          pty,
-          this.getPtyExecutionHostMetadata(result.id),
-          { handle, savedStartupCwd, tabId, paneKey, worktreeId: workspace.id, surface, warning }
-        )
+        const terminal: RuntimeTerminalCreate = {
+          ...terminalLaunchPublicFacts(result, launch.adoptedStablePane, pty),
+          ...executionHostMetadata,
+          handle,
+          ...(launchIncarnationId ? { incarnationId: launchIncarnationId } : {}),
+          savedStartupCwd,
+          tabId,
+          paneKey,
+          ptyId: result.id,
+          worktreeId: workspace.id,
+          title: launch.effectiveTitle?.trim() || pty?.title || null,
+          surface,
+          ...(result.startupCwdFallback ? { startupCwdFallback: result.startupCwdFallback } : {}),
+          ...(warning ? { warning } : {})
+        }
+        return this.deliverTerminalStartupFollowup(terminal, launchOpts, launch.adoptedStablePane)
       } finally {
         teamAllocation.release()
         releaseStablePaneCreate()

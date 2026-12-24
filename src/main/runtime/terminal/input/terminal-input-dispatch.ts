@@ -12,7 +12,7 @@ import type {
   RuntimeTerminalPromptDelivery,
   RuntimeTerminalSend
 } from '../../../../shared/terminal/runtime/runtime-terminal-send-contract'
-import { OrcaRuntimeWithResolveTerminalPane } from '../recovery/resolve-terminal-pane'
+import { OrcaRuntimeWithRecoverTerminalPane } from '../recovery/recover-terminal-pane'
 import { PROVEN_ABSENT_LEAF_PTY_TTL_MS } from './proven-absent-leaf-pty'
 import { pruneExpiredProvenAbsentLeafPtyVerdicts } from './proven-absent-leaf-pty-verdicts'
 import type { RuntimeAgentPromptWriteOptions } from './agent-prompt-write-options'
@@ -24,15 +24,15 @@ import {
 import {
   agentPromptWriteOptsIn,
   buildAgentPromptPayloadBytes,
-  buildSubmittedAgentPromptResult,
   buildTerminalSendWriteResult
 } from './agent-prompt-submission-payload'
 import {
   getConnectionExecutionHostId,
   normalizeHostPart
 } from '../../../../shared/execution-host/execution-host'
+import { isShellInFront } from './terminal-command-paint-record'
 
-export abstract class OrcaRuntimeWithControllerKnowsPtyIsLive extends OrcaRuntimeWithResolveTerminalPane {
+export abstract class OrcaRuntimeWithControllerKnowsPtyIsLive extends OrcaRuntimeWithRecoverTerminalPane {
   protected abstract writeTerminalAction(
     ptyId: string,
     action: { text?: string; enter?: boolean; interrupt?: boolean },
@@ -46,6 +46,7 @@ export abstract class OrcaRuntimeWithControllerKnowsPtyIsLive extends OrcaRuntim
   protected abstract serializeAgentPromptSubmission<T>(
     ptyId: string,
     generation: number,
+    signal: AbortSignal | undefined,
     submit: () => Promise<T>
   ): Promise<T>
   protected abstract assertAgentPromptGeneration(ptyId: string, expected: number): void
@@ -55,7 +56,7 @@ export abstract class OrcaRuntimeWithControllerKnowsPtyIsLive extends OrcaRuntim
     generation: number,
     pastePayload: string,
     options: RuntimeAgentPromptWriteOptions
-  ): Promise<{ submits: number; prompt?: RuntimeTerminalPromptDelivery }>
+  ): Promise<{ submits: number; bytesWritten: number; prompt?: RuntimeTerminalPromptDelivery }>
   /** The opt-in path (`onPermission: 'wait'`, `expectedBinding`), pinned to `ptyId`. */
   protected abstract submitTerminalAgentPrompt(
     handle: string,
@@ -252,41 +253,22 @@ export abstract class OrcaRuntimeWithControllerKnowsPtyIsLive extends OrcaRuntim
     const gatedPrompt = applyYunxiaoRequirementPromptGate(prompt)
     const payloadFor = (ptyId: string): string => {
       const pty = this.ptysById.get(ptyId)
-      return buildAgentPromptPayloadBytes(
-        gatedPrompt,
-        options,
-        pty?.foregroundAgent ?? pty?.launchAgent
-      )
+      const agent =
+        pty?.foregroundAgent ??
+        pty?.launchAgent ??
+        (pty && !isShellInFront(pty) ? pty.launchCommandAgent : null)
+      return buildAgentPromptPayloadBytes(gatedPrompt, options, agent)
     }
     // A slept agent wakes first; with the switch, a saved pane main holds with no terminal starts first (once, shared).
-    const starting = this.startRestoredHandlePane(handle, {
-      signal: agentPromptObservationSignal(options)
-    })
+    const signal = agentPromptObservationSignal(options)
+    const starting = this.startRestoredHandlePane(handle, { signal })
     if (starting) {
       const target = await starting
       return { ...(await this.sendAgentPromptAfterPluginHooks(target, prompt, options)), handle }
     }
-    await this.waitForPtyEndpointReattach(this.handlePtyId(handle), {
-      signal: agentPromptObservationSignal(options)
-    })
-    const dispatchToPty = async (ptyId: string): Promise<RuntimeTerminalSend> => {
-      const payload = payloadFor(ptyId)
-      await assertTerminalInputWithinLimitWithYield(payload)
-      if (agentPromptWriteOptsIn(options)) {
-        return await this.submitTerminalAgentPrompt(handle, ptyId, prompt, payload, options)
-      }
-      const generation = this.getPtyLifecycleGeneration(ptyId)
-      const delivery = await this.serializeAgentPromptSubmission(ptyId, generation, async () => {
-        this.assertLiveTerminalHandleTargetsPty(handle, ptyId)
-        this.assertAgentPromptGeneration(ptyId, generation)
-        return await this.writeTerminalAgentPrompt(handle, ptyId, generation, payload, {
-          ...options,
-          promptForSchedule: prompt
-        })
-      })
-      return buildSubmittedAgentPromptResult(handle, payload, delivery)
-    }
+    await this.waitForPtyEndpointReattach(this.handlePtyId(handle), { signal })
     const pty = this.getLivePtyForHandle(handle)
+    let ptyId: string
     if (pty) {
       if (!pty.pty.connected) {
         throw new Error('terminal_not_writable')
@@ -297,17 +279,43 @@ export abstract class OrcaRuntimeWithControllerKnowsPtyIsLive extends OrcaRuntim
         prompt,
         getConnectionExecutionHostId(normalizeHostPart(pty.pty.connectionId))
       )
-      return await dispatchToPty(pty.pty.ptyId)
+      ptyId = pty.pty.ptyId
+    } else {
+      const { leaf } = this.getLiveLeafForHandle(handle)
+      if (!leaf.writable || !leaf.ptyId) {
+        throw new Error('terminal_not_writable')
+      }
+      markManualYunxiaoRequirementGateForWorktree(this.store, leaf.worktreeId, prompt)
+      ptyId = leaf.ptyId
     }
-
-    const { leaf } = this.getLiveLeafForHandle(handle)
-    if (!leaf.writable || !leaf.ptyId) {
+    const payload = payloadFor(ptyId)
+    await assertTerminalInputWithinLimitWithYield(payload)
+    // Use the same absence gate as sendTerminal; unknown liveness still permits the prompt.
+    if (!pty && (await this.isLeafPtyProvenAbsent(ptyId))) {
       throw new Error('terminal_not_writable')
     }
-    markManualYunxiaoRequirementGateForWorktree(this.store, leaf.worktreeId, prompt)
-    if (await this.isLeafPtyProvenAbsent(leaf.ptyId)) {
-      throw new Error('terminal_not_writable')
+    if (agentPromptWriteOptsIn(options)) {
+      return await this.submitTerminalAgentPrompt(handle, ptyId, prompt, payload, options)
     }
-    return await dispatchToPty(leaf.ptyId)
+    const generation = this.getPtyLifecycleGeneration(ptyId)
+    const delivery = await this.serializeAgentPromptSubmission(
+      ptyId,
+      generation,
+      signal,
+      async () => {
+        this.assertLiveTerminalHandleTargetsPty(handle, ptyId)
+        this.assertAgentPromptGeneration(ptyId, generation)
+        return await this.writeTerminalAgentPrompt(handle, ptyId, generation, payload, {
+          ...options,
+          promptForSchedule: prompt
+        })
+      }
+    )
+    return {
+      handle,
+      accepted: true,
+      bytesWritten: delivery.bytesWritten,
+      ...(delivery.prompt ? { prompt: delivery.prompt } : {})
+    }
   }
 }

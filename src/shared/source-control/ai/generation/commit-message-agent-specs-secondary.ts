@@ -1,4 +1,5 @@
 import type { TuiAgent } from '../../../agent-launch/catalog/tui-agent'
+import { ANTIGRAVITY_EFFORT_FLAGS, ANTIGRAVITY_MODEL_FLAGS } from './antigravity-recipe-options'
 import type {
   CommitMessageModel,
   CommitMessageAgentSpec,
@@ -246,8 +247,8 @@ export function buildSecondaryCommitMessageAgentSpecs({
     },
     antigravity: {
       id: 'antigravity',
-      modelFlag: [{ aliases: ['--model'] }],
-      effortFlag: [{ aliases: ['--effort'] }],
+      modelFlag: [{ aliases: ANTIGRAVITY_MODEL_FLAGS }],
+      effortFlag: [{ aliases: ANTIGRAVITY_EFFORT_FLAGS }],
       label: 'Antigravity',
       binary: 'agy',
       // Empty --print selects stream input without consuming the next flag (agy >= 1.1.15).
@@ -260,7 +261,7 @@ export function buildSecondaryCommitMessageAgentSpecs({
         ...(model && model !== 'default' ? ['--model', model] : []),
         ...(thinkingLevel ? ['--effort', thinkingLevel] : [])
       ],
-      singletonOptions: [['--model'], ['--effort']],
+      singletonOptions: [ANTIGRAVITY_MODEL_FLAGS, ANTIGRAVITY_EFFORT_FLAGS],
       modelSource: 'dynamic',
       modelDiscovery: { binary: 'agy', args: ['models'], parse: parseAntigravityModels },
       models: [{ id: 'default', label: 'Config default' }],

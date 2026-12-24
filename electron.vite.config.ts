@@ -2,7 +2,7 @@ import { markdownParserAliases } from './config/build-plugins/markdown-parser-ex
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { defineConfig, type UserConfig } from 'electron-vite'
-import type { Plugin } from 'vite'
+import { Features } from 'lightningcss'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { createInheritedOrcaIdentityFirstGuardPlugin } from './config/build-plugins/inherited-orca-identity-banner'
@@ -10,15 +10,21 @@ import { createMainCjsEntryShimPlugin } from './config/build-plugins/main-cjs-en
 import { createMainChunkBudgetGuardPlugin } from './config/build-plugins/main-chunk-budget-guard'
 import { createMainChunkGrouping } from './config/build-plugins/main-chunk-groups'
 import { createMainEntryPostBanner } from './config/build-plugins/main-entry-post-banner'
+import { createDarkBuildMarkerPlugin } from './config/build-plugins/dark-build-marker'
 import {
   createSandboxedScriptBundlesPlugin,
   ONE_BYTE_UNMINIFIED_OUTPUT
 } from './config/build-plugins/sandboxed-script-bundles'
 import { createMainLocaleSubsetPlugin } from './config/build-plugins/main-locale-subset'
+import { createMainEnglishSourceGuardPlugin } from './config/build-plugins/main-english-source-guard'
 import { createSucraseUnusedTransformersPlugin } from './config/build-plugins/sucrase-unused-transformers'
 import { createKatexWoff2OnlyPlugin } from './config/build-plugins/katex-woff2-only'
+import { createRendererCssSupportedFallbacksPlugin } from './config/build-plugins/renderer-css-supported-fallbacks'
 import { createMinifyLocaleJsonPlugin } from './config/build-plugins/minify-locale-json'
 import { createPdfjsViewerAssetsPlugin } from './config/build-plugins/pdfjs-viewer-assets'
+import { createInlinedWasmAssetsPlugin } from './config/build-plugins/inlined-wasm-assets'
+import { createPierreHighlightsCoreAliasPlugin } from './config/build-plugins/pierre-highlights-core-alias'
+import { createPierreDiffsShikiStubPlugin } from './config/build-plugins/pierre-diffs-shiki-stub'
 import { createProcessHostDevRebuildPlugin } from './config/build-plugins/process-host-dev-rebuild'
 import { createViteCacheRetentionPlugin } from './config/build-plugins/vite-cache-retention'
 import { MAIN_BUILD_ENTRY_POINTS } from './config/build-plugins/main-build-entry-points'
@@ -34,39 +40,22 @@ import { resolveBuildSourceCommit } from './config/scripts/build-identity/build-
 
 // Official CI alone injects ORCA_BUILD_IDENTITY (stable|rc) and ORCA_POSTHOG_WRITE_KEY secrets; other builds substitute literal null.
 // Compile-time substitution gates telemetry at module load without runtime env fallback; declarations live in src/types/build-constants.d.ts.
+const stringLiteralOrNull = (value: string | undefined): string =>
+  typeof value === 'string' && value.length > 0 ? JSON.stringify(value) : 'null'
 const orcaBuildIdentity = process.env.ORCA_BUILD_IDENTITY
 const ORCA_BUILD_IDENTITY_LITERAL =
   orcaBuildIdentity === 'stable' || orcaBuildIdentity === 'rc'
     ? JSON.stringify(orcaBuildIdentity)
     : 'null'
-const orcaPostHogWriteKey = process.env.ORCA_POSTHOG_WRITE_KEY
-const ORCA_POSTHOG_WRITE_KEY_LITERAL =
-  typeof orcaPostHogWriteKey === 'string' && orcaPostHogWriteKey.length > 0
-    ? JSON.stringify(orcaPostHogWriteKey)
-    : 'null'
-const orcaDiagnosticsTokenUrl = process.env.ORCA_DIAGNOSTICS_TOKEN_URL
-const ORCA_DIAGNOSTICS_TOKEN_URL_LITERAL =
-  typeof orcaDiagnosticsTokenUrl === 'string' && orcaDiagnosticsTokenUrl.length > 0
-    ? JSON.stringify(orcaDiagnosticsTokenUrl)
-    : 'null'
+const ORCA_POSTHOG_WRITE_KEY_LITERAL = stringLiteralOrNull(process.env.ORCA_POSTHOG_WRITE_KEY)
+const ORCA_DIAGNOSTICS_TOKEN_URL_LITERAL = stringLiteralOrNull(
+  process.env.ORCA_DIAGNOSTICS_TOKEN_URL
+)
 
-const darkBuildSwitches: {
-  darkBuildDefines: () => Record<string, string>
-  darkBuildMarkers: () => { fileName: string; text: string }[]
-} = createRequire(import.meta.url)('./config/dark-build-switches.cjs')
-const DARK_BUILD_DEFINES = darkBuildSwitches.darkBuildDefines()
-
-/** Marks a dark switched-on main build so packaging refuses it. */
-function createDarkBuildMarkerPlugin(): Plugin {
-  return {
-    name: 'orca-dark-build-marker',
-    generateBundle() {
-      for (const marker of darkBuildSwitches.darkBuildMarkers()) {
-        this.emitFile({ type: 'asset', fileName: marker.fileName, source: marker.text })
-      }
-    }
-  }
-}
+const { darkBuildDefines }: { darkBuildDefines: () => Record<string, string> } = createRequire(
+  import.meta.url
+)('./config/dark-build-switches.cjs')
+const DARK_BUILD_DEFINES = darkBuildDefines()
 
 // Pin official skill installs to the bundled commit on every channel; main installs, renderer prints the command.
 const ORCA_BUILD_COMMIT_LITERAL = JSON.stringify(resolveBuildSourceCommit())
@@ -76,27 +65,16 @@ function createStartupDiagnosticsBanner(chunkName: string): string {
 ;(() => {
   const env = typeof process !== 'undefined' ? process.env : undefined
   const mode = env?.ORCA_STARTUP_DIAGNOSTICS
-  if (mode !== '1' && mode !== 'trace') {
-    return
-  }
+  if (mode !== '1' && mode !== 'trace') return
   const safeJson = (value) => {
-    try {
-      return JSON.stringify(value)
-    } catch {
-      return '"<unserializable>"'
-    }
+    try { return JSON.stringify(value) } catch { return '"<unserializable>"' }
   }
-  let diagnosticFileDescriptor
-  let closeSync, openSync, writeSync
+  const formatErr = (e) => String(e && typeof e === 'object' && 'stack' in e ? e.stack : e)
+  let diagnosticFileDescriptor, closeSync, openSync, writeSync
   try {
-    const fs = require('node:fs')
-    closeSync = fs.closeSync
-    openSync = fs.openSync
-    writeSync = fs.writeSync
+    ;({ closeSync, openSync, writeSync } = require('node:fs'))
   } catch {
-    closeSync = undefined
-    openSync = undefined
-    writeSync = undefined
+    closeSync = openSync = writeSync = undefined
   }
   const diagnosticFile = env?.ORCA_STARTUP_DIAGNOSTICS_FILE
   if (typeof diagnosticFile === 'string' && diagnosticFile.length > 0 && typeof openSync === 'function') {
@@ -134,12 +112,10 @@ function createStartupDiagnosticsBanner(chunkName: string): string {
       }
     })
     process.on('uncaughtExceptionMonitor', (error, origin) => {
-      const message = error && typeof error === 'object' && 'stack' in error ? error.stack : error
-      writeLine('[bootstrap] uncaught-exception origin=' + safeJson(origin) + ' error=' + safeJson(String(message)))
+      writeLine('[bootstrap] uncaught-exception origin=' + safeJson(origin) + ' error=' + safeJson(formatErr(error)))
     })
     process.on('unhandledRejection', (reason) => {
-      const message = reason && typeof reason === 'object' && 'stack' in reason ? reason.stack : reason
-      writeLine('[bootstrap] unhandled-rejection error=' + safeJson(String(message)))
+      writeLine('[bootstrap] unhandled-rejection error=' + safeJson(formatErr(reason)))
     })
   }
   if (mode === 'trace' && !globalThis.__ORCA_BOOTSTRAP_REQUIRE_TRACE_INSTALLED__) {
@@ -170,8 +146,7 @@ function createStartupDiagnosticsBanner(chunkName: string): string {
           writeTraceLine('[bootstrap] require-ok request=' + safeJson(request))
           return result
         } catch (error) {
-          const message = error && typeof error === 'object' && 'stack' in error ? error.stack : error
-          writeTraceLine('[bootstrap] require-error request=' + safeJson(request) + ' error=' + safeJson(String(message)))
+          writeTraceLine('[bootstrap] require-error request=' + safeJson(request) + ' error=' + safeJson(formatErr(error)))
           throw error
         }
       }
@@ -195,13 +170,11 @@ export const electronViteConfig: UserConfig = {
       // Use Rolldown’s in-process oxc minifier; esbuild mode depends on an undeclared hoisted package.
       minify: MAIN_MINIFY,
       // Hidden maps omit sourceMappingURL because packaging strips them; release CI uploads maps for crash decoding.
-      sourcemap: 'hidden',
-      // PR fixtures discard maps; official releases must always retain them.
-      ...(process.env.ORCA_CI_MAIN_SOURCEMAPS === '0' &&
-      orcaBuildIdentity !== 'stable' &&
-      orcaBuildIdentity !== 'rc'
-        ? { sourcemap: false }
-        : {}),
+      // Local builds and PR fixtures skip hidden maps unless opted in; official releases always retain them.
+      sourcemap:
+        ORCA_BUILD_IDENTITY_LITERAL !== 'null' || process.env.ORCA_MAIN_SOURCEMAPS === '1'
+          ? 'hidden'
+          : false,
       // Forked daemon-entry.js must be unpacked; its Node resolver cannot reach app.asar, and startup-critical JS must survive partial Windows resource copies.
       externalizeDeps: {
         exclude: [...BUNDLED_MAIN_DEPENDENCIES]
@@ -230,7 +203,8 @@ export const electronViteConfig: UserConfig = {
           createProcessHostDevRebuildPlugin(),
           createDarkBuildMarkerPlugin(),
           createSandboxedScriptBundlesPlugin(),
-          createMainLocaleSubsetPlugin()
+          createMainLocaleSubsetPlugin(),
+          createMainEnglishSourceGuardPlugin()
         ]
       }
     },
@@ -241,8 +215,10 @@ export const electronViteConfig: UserConfig = {
       ORCA_BUILD_COMMIT: ORCA_BUILD_COMMIT_LITERAL,
       ...DARK_BUILD_DEFINES
     },
-    // @xterm/headless declares exports:null; point Vite directly at its published CJS main to permit inlining.
     resolve: {
+      // Cloud contracts can resolve Zod from a separate install; bundle only the root copy.
+      dedupe: ['zod'],
+      // @xterm/headless declares exports:null; point Vite directly at its published CJS main to permit inlining.
       alias: {
         '@xterm/headless': resolve('node_modules/@xterm/headless/lib-headless/xterm-headless.js'),
         '@xterm/addon-serialize': resolve(
@@ -252,12 +228,16 @@ export const electronViteConfig: UserConfig = {
     }
   },
   preload: {
+    define: DARK_BUILD_DEFINES,
     build: {
+      minify: MAIN_MINIFY,
       externalizeDeps: false,
       rollupOptions: { output: ONE_BYTE_UNMINIFIED_OUTPUT }
     }
   },
   renderer: {
+    // Lowering :dir() to :lang() breaks direction set by markup in Markdown previews.
+    css: { lightningcss: { exclude: Features.DirSelector } },
     // Shared node_modules installs must not share dependency optimization state across worktrees.
     cacheDir: resolve('.cache/vite/renderer'),
     define: {
@@ -282,13 +262,19 @@ export const electronViteConfig: UserConfig = {
     plugins: [
       react(reactPluginOptions()),
       tailwindcss(),
+      createRendererCssSupportedFallbacksPlugin(),
       createKatexWoff2OnlyPlugin(),
       createMinifyLocaleJsonPlugin(),
       createPdfjsViewerAssetsPlugin(),
+      // The 6.5 KB emitter stays inlined: a .wasm loader needs a top-level await, which splits every renderer chunk.
+      createInlinedWasmAssetsPlugin({ keepInlined: ['pierre-highlights-emitter'] }),
+      createPierreHighlightsCoreAliasPlugin(),
+      createPierreDiffsShikiStubPlugin(),
       createViteCacheRetentionPlugin()
     ],
     worker: {
       format: 'es',
+      plugins: () => [createInlinedWasmAssetsPlugin(), createPierreDiffsShikiStubPlugin()],
       rollupOptions: {
         output: { charset: 'ascii' }
       }
@@ -299,7 +285,9 @@ export const electronViteConfig: UserConfig = {
       chunkSizeWarningLimit: RENDERER_CHUNK_SIZE_WARNING_LIMIT_KB,
       modulePreload: { polyfill: true },
       minify: 'oxc',
-      target: 'es2020',
+      target: 'es2022',
+      // Match Tailwind CSS v4's browser floor so Lightning CSS minify does not re-emit lab() fallbacks.
+      cssTarget: ['chrome111', 'safari16.4', 'firefox128'],
       // Give pop-out dashboard its own HTML/React root with shared preload API; retain index or overriding input drops electron-vite’s default entry.
       rollupOptions: {
         // Shared chunks must not import HTML entries that mount another React root.
@@ -308,6 +296,7 @@ export const electronViteConfig: UserConfig = {
         output: { charset: 'ascii' },
         input: {
           index: resolve('src/renderer/index.html'),
+          'pet-window': resolve('src/renderer/pet-window.html'),
           popout: resolve('src/renderer/popout.html'),
           space: resolve('src/renderer/space.html'),
           web: resolve('src/renderer/web-index.html')

@@ -16,6 +16,10 @@ export function planWindowsCmdStartupCommand(
       'cmd.exe cannot run this startup command intact. Select PowerShell for long or multiline agent prompts.'
     )
   }
+  // C-runtime escaping mutates trailing backslashes in cmd /K; interactive stdin preserves them.
+  if (command.endsWith('\\')) {
+    return {}
+  }
   return { command }
 }
 

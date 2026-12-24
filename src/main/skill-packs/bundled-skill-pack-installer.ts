@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { getAppEnvironment } from '../../shared/app-environment'
+import { getAppEnvironment, hasAppEnvironment } from '../../shared/app-environment'
 import type { DfHisEnvironmentPrerequisiteResult } from '../../shared/dfhis-environment-types'
 import {
   assertBundledSkillPackExists,
@@ -34,7 +34,7 @@ export type {
 } from './bundled-skill-pack-types'
 
 function getAppVersion(): string {
-  return getAppEnvironment().getVersion()
+  return hasAppEnvironment() ? getAppEnvironment().getVersion() : '0.0.0'
 }
 
 function sameSkillHashes(

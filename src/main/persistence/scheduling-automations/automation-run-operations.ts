@@ -1,8 +1,4 @@
-import type {
-  YunxiaoRequirementGateOutcome,
-  YunxiaoTodoPoolItem,
-  YunxiaoTodoPoolStatus
-} from '../../../shared/yunxiao-types'
+import type * as YunxiaoTypes from '../../../shared/yunxiao-types'
 import {
   reconcileAutomationRunTodoPool,
   resolveUpdatedRunYunxiaoFields,
@@ -11,19 +7,22 @@ import {
 export { setAutomationRunYunxiaoTodoPoolClaim }
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import { onceRunAllowsRetryRow } from '../../../shared/automation-once'
 import {
   AUTOMATION_RUN_CANCELLED_ERROR,
   isFinalAutomationRunStatus,
+  runStartFailureFlags,
   type AutomationDispatchResult,
   type AutomationRun,
   type AutomationRunStatus,
+  type AutomationRunStarter,
   type AutomationRunTrigger,
   type ReadonlyAutomationRun
 } from '../../../shared/automations/history/automation-run'
 import { markAutomationRunResultIgnored } from './automation-run-ignored-results'
 import { guardAutomationRunUpdate, resultErrorCodeFields } from './automation-run-update-guard'
 import { normalizeSetupSkippedContent } from './automation-setup-skipped-content'
-import { invalidateLocalWorktreeMetadataPruneInputs } from '../../workspaces/catalog/local-worktree-metadata-prune-gate'
+import { invalidateLocalWorktreeMetadataPruneInputsForOwners } from '../../workspaces/catalog/local-worktree-metadata-prune-gate'
 import type { Automation } from '../../../shared/automations/automation-definition'
 import type { PersistedState } from '../../../shared/orca-profiles/persisted-state-types'
 import { runHasEvent, type AutomationRunEvent } from '../../../shared/automation-event-triggers'
@@ -36,26 +35,15 @@ import {
   paginateAutomationRuns
 } from '../../../shared/automations/history/automation-run-cursor'
 import { foldOccurrence, touchAutomation } from './automation-run-occurrence-folding'
-import {
-  normalizeAutomationPrecheckResult,
-  normalizeAutomationRunOutputSnapshot,
-  normalizeAutomationRunTerminalPaneKey,
-  normalizeAutomationRunTerminalPtyId,
-  normalizeAutomationRunWorkspaceDisplayName
-} from './automation-context-migration'
-export { snapshotAutomationRunWorkspaceDisplayName } from './automation-run-workspace-display-name'
-
-import {
-  computeCreatedAutomationRunDelta,
-  replaceAutomationRunById,
-  type AutomationRunsDelta
-} from '../loading-store/automation-state/automation-runs-change-tracker'
+import * as cm from './automation-context-migration'
+import * as runTracker from '../loading-store/automation-state/automation-runs-change-tracker'
+export { snapshotAutomationRunWorkspaceDisplayName } from './automation-run-workspace-name-snapshot'
 
 export type AutomationRunOperations = {
   state: PersistedState
-  flush: () => void
+  flush: (options?: { touchedAutomations?: boolean }) => void
   recordAutomationRunsDelta?: (
-    delta: AutomationRunsDelta | null,
+    delta: runTracker.AutomationRunsDelta | null,
     prev: readonly AutomationRun[] | undefined,
     next: readonly AutomationRun[]
   ) => void
@@ -64,34 +52,33 @@ export type AutomationRunOperations = {
   applyYunxiaoRequirementGateOutcome?: (args: {
     runId: string
     itemIds?: readonly string[]
-    outcome: YunxiaoRequirementGateOutcome
-  }) => YunxiaoTodoPoolItem[]
+    outcome: YunxiaoTypes.YunxiaoRequirementGateOutcome
+  }) => YunxiaoTypes.YunxiaoTodoPoolItem[]
   updateYunxiaoTodoPoolClaimStatus?: (args: {
     runId: string
     itemIds?: readonly string[]
     excludeItemIds?: readonly string[]
     poolStatus: Extract<
-      YunxiaoTodoPoolStatus,
+      YunxiaoTypes.YunxiaoTodoPoolStatus,
       'dispatched' | 'done' | 'failed' | 'needs-clarification'
     >
     automationRunStatus?: AutomationRunStatus
     error?: string | null
-  }) => YunxiaoTodoPoolItem[]
+  }) => YunxiaoTypes.YunxiaoTodoPoolItem[]
+}
+
+function normalizeRun(run: ReadonlyAutomationRun): ReadonlyAutomationRun {
+  return { ...run, precheckResult: cm.normalizeAutomationPrecheckResult(run.precheckResult) }
 }
 
 function normalizedNewestFirst(runs: readonly AutomationRun[]): readonly ReadonlyAutomationRun[] {
-  return runs
-    .map((run) => ({
-      ...run,
-      precheckResult: normalizeAutomationPrecheckResult(run.precheckResult)
-    }))
-    .sort(compareAutomationRunsNewestFirst)
+  return runs.map(normalizeRun).sort(compareAutomationRunsNewestFirst)
 }
 
 export function listAutomationRuns(state: PersistedState, automationId?: string) {
   const runs = state.automationRuns ?? []
   return normalizedNewestFirst(
-    automationId ? runs.filter((run) => run.automationId === automationId) : runs
+    automationId ? runs.filter((r) => r.automationId === automationId) : runs
   )
 }
 
@@ -117,7 +104,15 @@ export function listAutomationRunsPage(
   limit = 100,
   cursor?: string
 ) {
-  return paginateAutomationRuns(listAutomationRuns(state, automationId), limit, cursor)
+  // Paging uses only createdAt and id. Normalize only the rows the caller receives.
+  const runs = state.automationRuns ?? []
+  const selected = automationId ? runs.filter((r) => r.automationId === automationId) : runs.slice()
+  const page = paginateAutomationRuns(
+    selected.sort(compareAutomationRunsNewestFirst),
+    limit,
+    cursor
+  )
+  return { ...page, runs: page.runs.map(normalizeRun) }
 }
 
 export function createAutomationRun(
@@ -127,15 +122,17 @@ export function createAutomationRun(
   trigger: AutomationRunTrigger = 'scheduled',
   event?: AutomationRunEvent,
   // Chosen ahead when something must name the run before it exists.
-  id: string = randomUUID()
+  id: string = randomUUID(),
+  startedBy?: AutomationRunStarter
 ): AutomationRun {
-  // An event run is keyed by its source event; others by their occurrence.
   const existing = (operations.state.automationRuns ?? []).find(
     (run) =>
       run.automationId === automation.id &&
+      run.trigger === trigger &&
+      !(automation.once && onceRunAllowsRetryRow(run)) &&
       (trigger === 'event'
-        ? run.trigger === 'event' && event !== undefined && runHasEvent(run, event.key)
-        : run.trigger !== 'event' && run.scheduledFor === scheduledFor)
+        ? event !== undefined && runHasEvent(run, event.key)
+        : run.scheduledFor === scheduledFor)
   )
   if (existing) {
     return existing
@@ -179,25 +176,26 @@ export function createAutomationRun(
           triggeredBy: {
             source: event.source,
             event: event.event,
-            ...(event.actor ? { actor: event.actor } : {}),
-            ...(event.actorId ? { actorId: event.actorId } : {}),
-            ...(event.place ? { place: event.place } : {})
+            ...(event.actor && { actor: event.actor }),
+            ...(event.actorId && { actorId: event.actorId }),
+            ...(event.place && { place: event.place })
           }
         }
-      : {})
+      : {}),
+    ...(startedBy ? { startedBy } : {})
   }
   const prev = operations.state.automationRuns
   const next = pruneAutomationRuns([...(prev ?? []), run])
   operations.state.automationRuns = next
   operations.recordAutomationRunsDelta?.(
-    computeCreatedAutomationRunDelta(prev, next, run),
+    runTracker.computeCreatedAutomationRunDelta(prev, next, run),
     prev,
     next
   )
   if (trigger === 'manual') {
     operations.recordManualRun()
   }
-  operations.flush()
+  operations.flush({ touchedAutomations: false })
   return run
 }
 
@@ -209,12 +207,12 @@ export function recordRepeatedAutomationSkip(
   scheduledFor: number,
   event?: AutomationRunEvent
 ): AutomationRun | null {
-  const latest = (operations.state.automationRuns ?? [])
-    .filter((run) => run.automationId === automationId)
-    .reduce<AutomationRun | null>(
-      (newest, run) => (!newest || run.createdAt > newest.createdAt ? run : newest),
-      null
-    )
+  let latest: AutomationRun | null = null
+  for (const run of operations.state.automationRuns ?? []) {
+    if (run.automationId === automationId && (!latest || run.createdAt > latest.createdAt)) {
+      latest = run
+    }
+  }
   if (
     !latest ||
     (latest.status !== 'skipped_unavailable' && latest.status !== 'skipped_missed') ||
@@ -237,16 +235,15 @@ export function updateAutomationRun(
   if ('ignored' in guarded) {
     return guarded.ignored
   }
-  const { previous } = guarded
+  const { errorCode: _c, errorParams: _p, providerDetail: _d, ...current } = guarded.previous
   const now = Date.now()
-  const { errorCode: _code, errorParams: _params, ...current } = previous
   const workspaceId = result.workspaceId ?? current.workspaceId
   const workspaceDisplayName = Object.hasOwn(result, 'workspaceDisplayName')
-    ? normalizeAutomationRunWorkspaceDisplayName(result.workspaceDisplayName ?? null)
+    ? cm.normalizeAutomationRunWorkspaceDisplayName(result.workspaceDisplayName ?? null)
     : null
-  const outputSnapshot = Object.hasOwn(result, 'outputSnapshot')
-    ? normalizeAutomationRunOutputSnapshot(result.outputSnapshot)
-    : normalizeAutomationRunOutputSnapshot(current.outputSnapshot)
+  const outputSnapshot = cm.normalizeAutomationRunOutputSnapshot(
+    Object.hasOwn(result, 'outputSnapshot') ? result.outputSnapshot : current.outputSnapshot
+  )
   const updated: AutomationRun = {
     ...current,
     status: result.status,
@@ -257,31 +254,34 @@ export function updateAutomationRun(
     workspaceId,
     workspaceDisplayName:
       workspaceDisplayName ??
-      normalizeAutomationRunWorkspaceDisplayName(current.workspaceDisplayName ?? null) ??
+      cm.normalizeAutomationRunWorkspaceDisplayName(current.workspaceDisplayName ?? null) ??
       operations.getWorkspaceDisplayName(workspaceId),
     terminalSessionId: Object.hasOwn(result, 'terminalSessionId')
       ? (result.terminalSessionId ?? null)
       : current.terminalSessionId,
-    terminalPaneKey: Object.hasOwn(result, 'terminalPaneKey')
-      ? normalizeAutomationRunTerminalPaneKey(result.terminalPaneKey)
-      : normalizeAutomationRunTerminalPaneKey(current.terminalPaneKey),
-    terminalPtyId: Object.hasOwn(result, 'terminalPtyId')
-      ? normalizeAutomationRunTerminalPtyId(result.terminalPtyId)
-      : normalizeAutomationRunTerminalPtyId(current.terminalPtyId),
+    terminalPaneKey: cm.normalizeAutomationRunTerminalPaneKey(
+      Object.hasOwn(result, 'terminalPaneKey') ? result.terminalPaneKey : current.terminalPaneKey
+    ),
+    terminalPtyId: cm.normalizeAutomationRunTerminalPtyId(
+      Object.hasOwn(result, 'terminalPtyId') ? result.terminalPtyId : current.terminalPtyId
+    ),
     outputSnapshot,
-    precheckResult: Object.hasOwn(result, 'precheckResult')
-      ? normalizeAutomationPrecheckResult(result.precheckResult)
-      : normalizeAutomationPrecheckResult(current.precheckResult),
+    precheckResult: cm.normalizeAutomationPrecheckResult(
+      Object.hasOwn(result, 'precheckResult') ? result.precheckResult : current.precheckResult
+    ),
     ...resolveUpdatedRunYunxiaoFields(current, result, outputSnapshot),
     usage: Object.hasOwn(result, 'usage') ? (result.usage ?? null) : (current.usage ?? null),
     // Its other fields (terminal references, usage) still update; its outcome is the cancel.
     error:
-      previous.error === AUTOMATION_RUN_CANCELLED_ERROR ? previous.error : (result.error ?? null),
-    ...resultErrorCodeFields(result, previous),
+      guarded.previous.error === AUTOMATION_RUN_CANCELLED_ERROR
+        ? guarded.previous.error
+        : (result.error ?? null),
+    ...resultErrorCodeFields(result, guarded.previous),
     startedAt: current.startedAt ?? now,
     dispatchedAt:
       result.status === 'dispatched' ? (result.dispatchedAt ?? now) : current.dispatchedAt,
     ...(result.handledInTurn ? { handledInTurn: true as const } : {}),
+    ...runStartFailureFlags(result, current),
     // Launch evidence is durable: the first recorded dispatch-start time survives later rewrites.
     ...((current.launchedAt ?? result.launchedAt) !== undefined
       ? { launchedAt: current.launchedAt ?? result.launchedAt }
@@ -296,19 +296,25 @@ export function updateAutomationRun(
   }
   // A late same-status result (e.g. dispatch_failed after cancel) that changes no effective field must
   // not replace history, touch the automation, flush, or re-announce.
-  if (isFinalAutomationRunStatus(previous.status) && isDeepStrictEqual(previous, updated)) {
-    return markAutomationRunResultIgnored(previous)
+  if (
+    isFinalAutomationRunStatus(guarded.previous.status) &&
+    isDeepStrictEqual(guarded.previous, updated)
+  ) {
+    return markAutomationRunResultIgnored(guarded.previous)
   }
   const prev = operations.state.automationRuns
-  const { nextRuns, delta } = replaceAutomationRunById(prev, result.runId, updated)
+  const { nextRuns, delta } = runTracker.replaceAutomationRunById(prev, result.runId, updated)
   operations.state.automationRuns = nextRuns
   reconcileAutomationRunTodoPool(operations, updated)
   operations.recordAutomationRunsDelta?.(delta, prev, nextRuns)
   if (!isFinalAutomationRunStatus(current.status) && isFinalAutomationRunStatus(updated.status)) {
-    // Final runs stop pinning workspace metadata (#17775).
-    invalidateLocalWorktreeMetadataPruneInputs()
+    // Final runs stop pinning their own workspace's metadata (#17775).
+    invalidateLocalWorktreeMetadataPruneInputsForOwners(
+      [current.workspaceId],
+      'automation-run-finished'
+    )
   }
-  touchAutomation(operations.state, updated.automationId, now)
-  operations.flush()
+  const touchedAutomations = touchAutomation(operations.state, updated.automationId, now)
+  operations.flush({ touchedAutomations })
   return updated
 }

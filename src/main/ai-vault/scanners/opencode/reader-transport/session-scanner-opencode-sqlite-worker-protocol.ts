@@ -94,6 +94,26 @@ export type YunxiaoSqliteSearchRequest = {
 export type AntigravitySummariesValue = [string, AntigravityConversationSummaryRow][]
 export type { YunxiaoSqliteSearchResult }
 
+export type AntigravitySummaryWorkspacesRequest = {
+  id: number
+  kind: 'antigravity-summary-workspaces'
+  dbPath: string
+  conversationIds: readonly string[]
+}
+
+export type AntigravitySummaryWorkspacesCloseRequest = {
+  id: number
+  kind: 'antigravity-summary-workspaces-close'
+  dbPath: string
+}
+
+export type AntigravitySummaryTitlesRequest = {
+  id: number
+  kind: 'antigravity-summary-titles'
+  dbPath: string
+  conversationIds: readonly string[]
+}
+
 export type OpenCodeNativeChatReadValue =
   | OpenCodeTranscriptPage
   | OpenCodeTranscriptSignal
@@ -110,6 +130,9 @@ export type OpenCodeSqliteWorkerRequest = (
   | OpenCodeStoredSessionIdsRequest
   | AntigravitySummariesRequest
   | YunxiaoSqliteSearchRequest
+  | AntigravitySummaryWorkspacesRequest
+  | AntigravitySummaryWorkspacesCloseRequest
+  | AntigravitySummaryTitlesRequest
 ) & { timeoutMs?: number }
 
 export type OpenCodeSqliteListValue = {

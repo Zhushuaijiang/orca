@@ -1,7 +1,7 @@
 import type { Store } from '../persistence'
 import type { AutomationBotLauncher, AutomationLauncher } from './launch/automation-launch'
 import type { AutomationRunTargetResult } from './ownership/run-target-resolution'
-import type { AutomationRunWriter } from './run-history/run-writer'
+import type { AutomationRunWriter, CancellableRunWriter } from './run-history/run-writer'
 import type {
   Automation,
   AutomationDispatchResult,
@@ -88,7 +88,7 @@ export async function prepareYunxiaoTodoPoolRun(args: {
 
 export async function dispatchAutomationRunWithTodoPool(args: {
   store: Store
-  runs: AutomationRunWriter
+  runs: CancellableRunWriter
   automation: Automation
   run: AutomationRun
   target: AutomationRunTargetResult
@@ -99,7 +99,11 @@ export async function dispatchAutomationRunWithTodoPool(args: {
   resolveTarget: (current: Automation) => AutomationRunTargetResult
   onRunRefused?: (automation: Automation, error: string) => void
   onLaunchTimedOut: () => void
-  runPrecheck: (automationId: string, runId: string) => Promise<AutomationPrecheckResult | null>
+  runPrecheck: (
+    automationId: string,
+    runId: string,
+    signal: AbortSignal
+  ) => Promise<AutomationPrecheckResult | null>
   markDispatchResult: (result: AutomationDispatchResult) => Promise<AutomationRun>
   watchRun: (dispatched: AutomationRun) => void
 }): Promise<AutomationRun> {
@@ -124,7 +128,7 @@ export async function dispatchAutomationRunWithTodoPool(args: {
       resolveTarget: args.resolveTarget,
       ...(args.onRunRefused ? { onRunRefused: args.onRunRefused } : {}),
       onLaunchTimedOut: args.onLaunchTimedOut,
-      runPrecheck: () => args.runPrecheck(prepared.automation.id, prepared.run.id),
+      runPrecheck: (signal) => args.runPrecheck(prepared.automation.id, prepared.run.id, signal),
       markDispatchResult: args.markDispatchResult,
       watchRun: args.watchRun
     },

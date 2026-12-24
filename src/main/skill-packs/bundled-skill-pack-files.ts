@@ -3,7 +3,7 @@ import { constants } from 'node:fs'
 import { access, lstat, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { copyPath } from '../../shared/copy-path'
 import path from 'node:path'
-import { getAppEnvironment } from '../../shared/app-environment'
+import { getAppEnvironment, hasAppEnvironment } from '../../shared/app-environment'
 import { writePluginFileAtomically } from '../plugins/installation/plugin-atomic-file-write'
 import { getErrnoCode, resolveCanonicalSkillDirectory } from './skill-pack-path-serialization'
 import type {
@@ -22,7 +22,7 @@ export async function pathExists(filePath: string): Promise<boolean> {
 }
 
 export function getBundledSkillPackPath(definition: BundledSkillPackDefinition): string {
-  return getAppEnvironment().isPackaged()
+  return hasAppEnvironment() && getAppEnvironment().isPackaged()
     ? path.join(process.resourcesPath, definition.bundledResourcePath)
     : path.join(process.cwd(), 'resources', definition.bundledResourcePath)
 }

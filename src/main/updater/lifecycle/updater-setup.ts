@@ -6,62 +6,37 @@ import {
 import { app } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type { ReleaseBuild, ReleaseChannel } from '../../../shared/updater/release-channel'
-import type { AutomaticUpdateMode } from '../../../shared/updater/automatic-update-mode'
 import type { ReleaseBuildListOptions } from '../releases/updater-release-build-cache'
-import {
-  managesUpdates,
-  requiredMinimumVersion,
-  sameTeamUpdatePolicy,
-  type TeamUpdatePolicy
-} from '../releases/updater-release-policy'
+import { requiredMinimumVersion } from '../releases/updater-release-policy'
 import type {
   LinuxPackageInstallInstructions,
+  QuitAndInstallAdmission,
   UpdateCheckOptions,
   UpdateStatus
 } from '../../../shared/updater/update-status-types'
 import type {
+  RemoteServerUpdateInstallOptions,
   RemoteServerUpdateInstallResult,
   RemoteServerUpdaterSnapshot,
   RemoteServerUpdateSupport
 } from '../../../shared/remote-runtime/host-catalog/remote-server-update'
-import { getLinuxPackageType } from '../linux-package/linux-update-package-type'
-import { createUpdaterDiagnosticLogger } from '../linux-package/linux-package-install-diagnostic'
 import { registerAutoUpdaterHandlers } from '../updater-events'
-import { getServeUpdateHandoffFailure } from '../serve-update-handoff'
-import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
 import { UpdaterDownloadInstall } from './updater-download-install'
-import type { TeamRestartOptions } from './updater-required-restart'
-import { sameTeamUpdateRestartScope } from './team-update-restart-record'
-import { configureMacShipItScheduling } from '../mac-install/macos-shipit-scheduling'
 import { handleElectronUpdaterProxyLogin } from './electron-updater-proxy-session'
-import { resolveWindowsUpdateInstallDirectory } from './windows-update-install-directory'
 import {
   AUTO_UPDATE_CHECK_INTERVAL_MS,
-  type PreQuitCleanupFailureMode,
   type UpdateInstallMode,
   type UpdateInstallTrigger
 } from './updater-state'
 import { getGenericUpdateFeedOptions } from '../updater-generic-feed-options'
+import {
+  configureNativeAutoUpdater,
+  reportServeUpdateHandoffFailure,
+  subscribeTeamPolicyUpdateChanges,
+  type UpdaterSetupOptions
+} from './updater-setup-configuration'
 
-export type UpdaterSetupOptions = {
-  getMainWindow?: () => BrowserWindow | null
-  getLastUpdateCheckAt?: () => number | null
-  onBeforeQuit?: () => void | Promise<void>
-  setLastUpdateCheckAt?: (timestamp: number) => void
-  getPendingUpdateNudgeId?: () => string | null
-  getDismissedUpdateNudgeId?: () => string | null
-  setPendingUpdateNudgeId?: (id: string | null) => void
-  setDismissedUpdateNudgeId?: (id: string | null) => void
-  getReleaseChannelOverride?: () => ReleaseChannel | null
-  getTeamUpdatePolicy?: () => TeamUpdatePolicy | undefined
-  onTeamUpdatePolicyChanged?: (listener: () => void) => void
-  teamRestart?: TeamRestartOptions
-  getUpdateDelayDays?: () => number
-  getAutomaticUpdateMode?: () => AutomaticUpdateMode
-  getAutomaticUpdates?: () => boolean
-  installMode?: UpdateInstallMode
-  onBeforeQuitFailure?: PreQuitCleanupFailureMode
-}
+export type { UpdaterSetupOptions }
 
 export class UpdaterSetup extends UpdaterDownloadInstall {
   checkForUpdates(): void {
@@ -79,6 +54,7 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
   applyAutomaticUpdatesSetting(): void {
     if (!this.areBackgroundUpdateChecksEnabled()) {
       this.clearAutomaticUpdateTimers()
+      this.cancelInFlightBackgroundUpdateCheck()
       return
     }
     if (this.autoUpdaterInitialized) {
@@ -97,8 +73,8 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
   override quitAndInstall(
     trigger: UpdateInstallTrigger,
     isCurrentTeamRestart?: () => boolean
-  ): void {
-    super.quitAndInstall(trigger, isCurrentTeamRestart)
+  ): QuitAndInstallAdmission {
+    return super.quitAndInstall(trigger, isCurrentTeamRestart)
   }
 
   isQuittingForUpdate(): boolean {
@@ -128,8 +104,11 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
     return super.downloadRemoteServerUpdate(runtimeId)
   }
 
-  installRemoteServerUpdate(runtimeId: string): RemoteServerUpdateInstallResult {
-    return super.installRemoteServerUpdate(runtimeId)
+  installRemoteServerUpdate(
+    runtimeId: string,
+    options?: RemoteServerUpdateInstallOptions
+  ): RemoteServerUpdateInstallResult {
+    return super.installRemoteServerUpdate(runtimeId, options)
   }
 
   resolveUpdateInstallMode(isServeMode: boolean): UpdateInstallMode {
@@ -187,72 +166,35 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
     this.updateInstallMode = opts?.installMode ?? 'interactive'
     this.lastInstallDeferralVersion = { download: null, install: null }
 
-    const serveHandoffFailure = getServeUpdateHandoffFailure()
-    if (serveHandoffFailure) {
-      recordUpdaterLifecycle(
-        'headless_serve_handoff_failed',
-        { reason: serveHandoffFailure },
-        { level: 'warn', message: 'Supervised serve update did not complete' }
-      )
-      this.sendErrorStatus(`The server update did not complete: ${serveHandoffFailure}`, true)
-    }
+    reportServeUpdateHandoffFailure((status) => this.sendStatus(status))
 
     if (!app.isPackaged) {
       return
     }
 
     const autoUpdater = this.getAutoUpdater()
-    configureMacShipItScheduling()
-    // Start automatic downloads after Orca publishes the offer and finishes release checks.
-    autoUpdater.autoDownload = false
-    if (this.activeUpdateSource === 'release') {
-      autoUpdater.allowDowngrade = false
-      autoUpdater.disableDifferentialDownload = false
-    }
-    // Implicit quit install requires interactive mode and an explicit non-root/AppImage marker; serve requires handoff.
-    this.implicitInstallOnQuit =
-      this.updateInstallMode === 'interactive' && getLinuxPackageType() === 'non-root'
-    autoUpdater.autoInstallOnAppQuit = false
-    this.applyTeamPolicyBeforeQuit()
-    // MacUpdater ignores quitAndInstall arguments; only the surviving CLI supervisor may relaunch serve.
-    autoUpdater.autoRunAppAfterInstall = this.updateInstallMode === 'interactive'
-    // Keep native updater diagnostics visible through local logging.
-    autoUpdater.logger = createUpdaterDiagnosticLogger() as never
-    const installDirectory = resolveWindowsUpdateInstallDirectory(
-      process.platform,
-      process.execPath
-    )
-    if (installDirectory) {
-      // NsisUpdater reads installDirectory, which the cross-platform AppUpdater type omits.
-      Object.assign(autoUpdater, { installDirectory })
-    }
-
-    // Security: never re-add a verifyUpdateCodeSignature override — a no-op disables electron-updater's built-in Authenticode check and accepts any installer.
-    const { releaseFeedConfig } = this
-    if (this.activeUpdateSource === 'release' && releaseFeedConfig.mode === 'github') {
-      autoUpdater.setFeedURL(getGenericUpdateFeedOptions(releaseFeedConfig.latestDownloadUrl))
-    }
+    configureNativeAutoUpdater({
+      autoUpdater,
+      activeUpdateSource: this.activeUpdateSource,
+      updateInstallMode: this.updateInstallMode,
+      releaseFeedConfig: this.releaseFeedConfig,
+      onImplicitInstallOnQuitResolved: (implicitInstallOnQuit) => {
+        this.implicitInstallOnQuit = implicitInstallOnQuit
+      },
+      applyTeamPolicyBeforeQuit: () => this.applyTeamPolicyBeforeQuit()
+    })
     if (this.autoUpdaterInitialized) {
       return
     }
     this.autoUpdaterInitialized = true
     autoUpdater.on('login', handleElectronUpdaterProxyLogin)
 
-    let previousPolicy = this.getTeamUpdatePolicy?.()
-    let previousScope = this.teamRestartOptions?.scope()
-    opts?.onTeamUpdatePolicyChanged?.(() => {
-      const next = this.getTeamUpdatePolicy?.()
-      const nextScope = this.teamRestartOptions?.scope()
-      const checkNeeded =
-        (managesUpdates(previousPolicy) || managesUpdates(next)) &&
-        (!sameTeamUpdatePolicy(previousPolicy, next) ||
-          !sameTeamUpdateRestartScope(previousScope, nextScope))
-      previousPolicy = next
-      previousScope = nextScope
-      if (!checkNeeded || this.invalidateTeamRestart()) {
-        return
-      }
-      this.applyTeamPolicyUpdateChange(next)
+    const getLatestTeamPolicy = subscribeTeamPolicyUpdateChanges({
+      onTeamUpdatePolicyChanged: opts?.onTeamUpdatePolicyChanged,
+      getTeamUpdatePolicy: () => this.getTeamUpdatePolicy?.(),
+      getTeamRestartScope: () => this.teamRestartOptions?.scope(),
+      invalidateTeamRestart: () => this.invalidateTeamRestart(),
+      applyTeamPolicyUpdateChange: (next) => this.applyTeamPolicyUpdateChange(next)
     })
 
     registerAutoUpdaterHandlers({
@@ -327,10 +269,11 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
       return
     }
 
+    const latestPolicy = getLatestTeamPolicy()
     this.startAutomaticUpdateMonitors({
       lastUpdateCheckAt: opts?.getLastUpdateCheckAt?.() ?? null,
       forceImmediate: Boolean(
-        previousPolicy?.forceUpdates || requiredMinimumVersion(previousPolicy, app.getVersion())
+        latestPolicy?.forceUpdates || requiredMinimumVersion(latestPolicy, app.getVersion())
       )
     })
   }

@@ -1,10 +1,6 @@
 import { homedir } from 'node:os'
-import { basename, join, type posix } from 'node:path'
-import type {
-  SkillDiscoverySource,
-  SkillProvider,
-  SkillSourceKind
-} from '../../../shared/skills/discovery/skills'
+import { basename, join } from 'node:path'
+import type { SkillProvider } from '../../../shared/skills/discovery/skills'
 import type { AgentType } from '../../../shared/agent-status/contracts/agent-status-types'
 import type { Repo } from '../../../shared/repository/repo-types'
 import {
@@ -12,109 +8,53 @@ import {
   LOCAL_EXECUTION_HOST_ID
 } from '../../../shared/execution-host/execution-host'
 import { UNIVERSAL_AGENT_SKILL_HOME_DIRECTORY } from '../../shared/agent-skill-home-directories'
-import {
-  SKILL_INSTALL_PROVIDERS,
-  type SkillInstallProviderId
-} from '../../../shared/skills/installation/skill-install-providers'
 import { extraAgentHomeSkillSources } from './agent-home-skill-sources'
 import type { SkillProviderRootOverrides } from '../providers/skill-provider-destinations'
-import { isSkillFolderOwnerOthersRead } from '../../../shared/native-chat/input/commands/native-chat-agent-profiles'
 import { stablePathId } from './skill-discovery-classification'
+import { resolveOpenCodeConfigDirectory } from '../../../shared/agent-launch/plugins/opencode/opencode-config-directory'
+import { resolveXdgAppConfigDirectory } from '../../../shared/agent-launch/environment/xdg-app-config-directory'
 import {
   resolveDefaultHermesSkillsRoot,
-  resolveEnvironmentHermesSkillsRoot,
-  resolveEnvironmentSkillProviderRoots
+  resolveEnvironmentHomeSkillsRoot,
+  resolveEnvironmentSkillProviderRoots,
+  resolveHomeSkillFolderRoot,
+  resolveQwenCodeSkillsRoot
 } from '../providers/skill-provider-runtime-roots'
+import {
+  createSkillScanRoot as source,
+  linkedSkillsFolderSources,
+  providerHomeSources,
+  providerRepoSources,
+  type SkillDiscoveryPathApi,
+  type SkillScanRoot
+} from './skill-discovery-provider-sources'
 
-export type SkillScanRoot = Omit<SkillDiscoverySource, 'exists' | 'skippedReason'>
-type SkillDiscoveryPathApi = Pick<typeof posix, 'basename' | 'join'>
+export type { SkillScanRoot }
 
-function source(
-  id: string,
-  label: string,
-  path: string,
-  sourceKind: SkillSourceKind,
-  providers: SkillProvider[],
-  owner: AgentType | null
-): SkillScanRoot {
-  return { id, label, path, sourceKind, providers, owner }
-}
-
-// Why: Claude has its own SkillProvider tag; every other agent shares agent-skills.
-function skillProvidersFor(id: SkillInstallProviderId): SkillProvider[] {
-  return id === 'claude' ? ['claude'] : ['agent-skills']
-}
-
-function providerHomeSources(
-  home: string,
-  pathApi: SkillDiscoveryPathApi,
-  overrides: SkillProviderRootOverrides,
-  keepsDefaultHomes: boolean
-): SkillScanRoot[] {
-  return SKILL_INSTALL_PROVIDERS.flatMap((provider) => {
-    if (!provider.globalSegments) {
-      return []
-    }
-    const id = `home-${provider.id}`
-    const label = `${provider.displayName} home`
-    const providers = skillProvidersFor(provider.id)
-    const defaultPath = pathApi.join(home, ...provider.globalSegments)
-    const relocated = overrides[provider.id]
-    if (!relocated || relocated === defaultPath) {
-      return [source(id, label, defaultPath, 'home', providers, provider.id)]
-    }
-    if (!keepsDefaultHomes || !isSkillFolderOwnerOthersRead(provider.id)) {
-      return [source(id, label, relocated, 'home', providers, provider.id)]
-    }
-    // Agents that read this owner's folders join them to the user's home, whatever its override says.
-    return [
-      { ...source(id, label, relocated, 'home', providers, provider.id), readers: 'owner' },
-      {
-        ...source(
-          `${id}-default`,
-          `${label} (default)`,
-          defaultPath,
-          'home',
-          providers,
-          provider.id
-        ),
-        readers: 'borrowers'
-      }
-    ]
-  })
-}
-
-function providerRepoSources(
-  repoPath: string,
-  repoLabel: string,
-  pathApi: SkillDiscoveryPathApi
-): SkillScanRoot[] {
-  return SKILL_INSTALL_PROVIDERS.flatMap((provider) => {
-    const segments = provider.workspaceSegments
-    if (!segments) {
-      return []
-    }
-    return [
-      source(
-        `repo-${provider.id}-${stablePathId(repoPath)}`,
-        `${repoLabel} ${segments[0]}`,
-        pathApi.join(repoPath, ...segments),
-        'repo',
-        skillProvidersFor(provider.id),
-        provider.id
-      )
-    ]
-  })
-}
+// Home folders these agents also read; they install into the canonical `~/.agents/skills` root.
+const HOME_SKILL_FOLDERS: readonly (readonly [AgentType, string, readonly string[]])[] = [
+  ['gemini', 'Gemini CLI home', ['.gemini', 'skills']],
+  ['droid', 'Droid home', ['.factory', 'skills']],
+  ['pi', 'Pi home', ['.pi', 'agent', 'skills']],
+  ['omp', 'OMP home', ['.omp', 'agent', 'skills']],
+  ['qoder', 'Qoder home', ['.qoder', 'skills']],
+  ['prime-agent', 'Prime Agent home', ['.prime', 'agent', 'skills']],
+  ['copilot', 'Copilot home', ['.copilot', 'skills']],
+  ['dsh', 'DSH home', ['.dsh', 'skills']]
+]
 
 // Project folders these agents also read; they install into the canonical `.agents/skills` root.
 const PROJECT_SKILL_FOLDERS: readonly (readonly [AgentType, string, SkillProvider[]])[] = [
   ['codex', '.codex', ['codex']],
   ['cursor', '.cursor', ['agent-skills']],
+  ['droid', '.factory', ['agent-skills']],
   ['copilot', '.github', ['agent-skills']],
   ['qoder', '.qoder', ['agent-skills']],
   ['opencode', '.opencode', ['agent-skills']],
-  ['prime-agent', '.prime/agent', ['agent-skills']]
+  ['prime-agent', '.prime/agent', ['agent-skills']],
+  ['omp', '.omp', ['agent-skills']],
+  ['dsh', '.dsh', ['agent-skills']],
+  ['qwen-code', '.qwen', ['agent-skills']]
 ]
 
 export function buildSkillDiscoverySources(
@@ -134,10 +74,30 @@ export function buildSkillDiscoverySources(
   const cwd = args.cwd ?? process.cwd()
   const providerRootOverrides =
     args.providerRootOverrides ?? (args.pathApi ? {} : resolveEnvironmentSkillProviderRoots())
-  // Read HERMES_HOME only on this process's host; a custom path adapter describes another host with POSIX Hermes defaults.
+  // Read host env overrides only on this process's host; a custom path adapter describes another host with POSIX defaults.
   const hermesSkillsRoot = args.pathApi
     ? pathApi.join(home, '.hermes', 'skills')
-    : (resolveEnvironmentHermesSkillsRoot() ?? resolveDefaultHermesSkillsRoot({ homeDir: home }))
+    : (resolveEnvironmentHomeSkillsRoot('HERMES_HOME') ??
+      resolveDefaultHermesSkillsRoot({ homeDir: home }))
+  const qwenCodeSkillsRoot = args.pathApi
+    ? pathApi.join(home, '.qwen', 'skills')
+    : resolveQwenCodeSkillsRoot(home)
+  const openCodeSkillsRoot = args.pathApi
+    ? pathApi.join(home, '.config', 'opencode', 'skills')
+    : join(
+        resolveOpenCodeConfigDirectory({ XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME }, home),
+        'skills'
+      )
+  const museSkillsRoot = args.pathApi
+    ? pathApi.join(home, '.config', 'muse', 'skills')
+    : join(
+        resolveXdgAppConfigDirectory(
+          { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME },
+          home,
+          'muse'
+        ),
+        'skills'
+      )
   const roots: SkillScanRoot[] = [
     // Why: Codex reads `.agents/skills` today; this legacy home still holds older installs.
     source(
@@ -168,17 +128,62 @@ export function buildSkillDiscoverySources(
     // WSL walks each root in the guest, where a relocated home linked to the default one cannot be
     // folded into one scan, so it keeps the relocated root alone.
     ...providerHomeSources(home, pathApi, providerRootOverrides, !args.pathApi),
-    // Why: discovery-only agent folders; installs for these agents go to the canonical root.
+    ...HOME_SKILL_FOLDERS.map(([owner, label, segments]) =>
+      source(
+        `home-${owner}`,
+        label,
+        args.pathApi
+          ? pathApi.join(home, ...segments)
+          : resolveHomeSkillFolderRoot(owner, home, segments),
+        'home',
+        ['agent-skills'],
+        owner
+      )
+    ),
+    source(
+      'home-qwen-code',
+      'Qwen Code home',
+      qwenCodeSkillsRoot,
+      'home',
+      ['agent-skills'],
+      'qwen-code'
+    ),
+    source('home-muse', 'Muse home', museSkillsRoot, 'home', ['agent-skills'], 'muse'),
     source(
       'home-opencode',
       'OpenCode home',
-      pathApi.join(home, '.config', 'opencode', 'skills'),
+      openCodeSkillsRoot,
       'home',
       ['agent-skills'],
       'opencode'
     ),
-    ...extraAgentHomeSkillSources(home, pathApi, hermesSkillsRoot)
+    source('home-hermes', 'Hermes home', hermesSkillsRoot, 'home', ['agent-skills'], 'hermes'),
+    // Cursor writes its own built-in skills here; they cannot be deleted like a user's.
+    source(
+      'home-cursor-builtin',
+      'Cursor',
+      pathApi.join(home, '.cursor', 'skills-cursor'),
+      'bundled',
+      ['agent-skills'],
+      'cursor'
+    ),
+    // Why: Antigravity also reads its CLI's skill folder beside the `config/skills` install root.
+    source(
+      'home-antigravity-cli',
+      'Antigravity CLI home',
+      pathApi.join(home, '.gemini', 'antigravity-cli', 'skills'),
+      'home',
+      ['agent-skills'],
+      'antigravity'
+    )
   ]
+  const seenRootIds = new Set(roots.map((root) => root.id))
+  for (const extraRoot of extraAgentHomeSkillSources(home, pathApi, hermesSkillsRoot)) {
+    if (!seenRootIds.has(extraRoot.id)) {
+      seenRootIds.add(extraRoot.id)
+      roots.push(extraRoot)
+    }
+  }
 
   const projectPaths = new Set<string>()
   for (const repo of args.repos ?? []) {
@@ -222,30 +227,4 @@ export function buildSkillDiscoverySources(
   }
 
   return roots
-}
-
-// Same links in both: Claude loads .claude/skills as an added directory, every other agent skills/.
-function linkedSkillsFolderSources(
-  folder: string,
-  pathApi: SkillDiscoveryPathApi
-): SkillScanRoot[] {
-  const id = stablePathId(folder)
-  return [
-    source(
-      `linked-claude-${id}`,
-      'Linked projects',
-      pathApi.join(folder, '.claude', 'skills'),
-      'repo',
-      ['claude'],
-      'claude'
-    ),
-    source(
-      `linked-agents-${id}`,
-      'Linked projects',
-      pathApi.join(folder, 'skills'),
-      'repo',
-      ['codex', 'agent-skills'],
-      null
-    )
-  ]
 }

@@ -1,42 +1,38 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
-import { useShallow } from 'zustand/react/shallow'
-import { shallow } from 'zustand/shallow'
 import { useAppStore } from '@/store/index'
-import { useAppStoreWithHostStatuses } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { useNow } from '@/lib/window-activity/use-now'
-import { deriveRunningAgentSendTargets } from '@/lib/agent-session/messaging/running-agent-targets'
-import {
-  selectSendTargetControlInputs,
-  selectSendTargetInputs
-} from './worktree-card-send-target-inputs'
 import { useAgentPresentation } from './useWorktreeAgentRows'
 import { useHostRootKeys } from './use-worktree-agent-host-roots'
 import { KeyedSummary } from './worktree-card-agent-keyed-summary'
 import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { useWorktreeAgentDisplay } from './use-worktree-agent-display'
 import { cn } from '@/lib/class-names'
-import { recomputeOn } from '@/lib/recompute-on'
 import { useFocusedAgentPaneKey } from './focused-agent-row-highlight'
 import { CompactAgentExpansion } from './worktree-card-compact-agents'
 import { revealCompactAgentCard } from '../../worktree-list/navigation/worktree-sidebar-reveal'
 import { useWorktreeAgentExpansionState } from './worktree-card-agents-expansion-state'
 import { useTranslate } from '@/i18n/use-translate'
-import { agentSendDisabledReasonLabel } from '@/lib/agent-session/messaging/agent-send-disabled-reason-label'
-import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
 import { useWorktreeAgentActivation } from './use-worktree-agent-activation'
 import { AgentBranches } from './WorktreeCardAgentBranches'
+import {
+  useIsWorktreePickingSendTarget,
+  useWorktreeAgentSendTargets
+} from './use-worktree-agent-send-targets'
 
 const stopBubble = (event: React.SyntheticEvent) => event.stopPropagation()
 type Props = {
   worktreeId: string
   /** The card's host; local and remote copies can share a workspace ID, so activation must name it. */
   executionHostId?: ExecutionHostId
+  /** Fold compact agents behind the mark stack in the details row. */
+  newCardStyle?: boolean
   className?: string
 }
 
 export default React.memo(function WorktreeCardAgents({
   worktreeId,
   executionHostId,
+  newCardStyle = false,
   className
 }: Props) {
   const allRoots = useAgentPresentation(
@@ -45,9 +41,10 @@ export default React.memo(function WorktreeCardAgents({
   )
   const roots = useHostRootKeys(worktreeId, executionHostId, allRoots)
   return roots.length ? (
-    <WorktreeCardAgentsBody
+    <WorktreeCardAgentsGate
       worktreeId={worktreeId}
       executionHostId={executionHostId}
+      newCardStyle={newCardStyle}
       roots={roots}
       hostFiltered={roots !== allRoots}
       className={className}
@@ -57,54 +54,72 @@ export default React.memo(function WorktreeCardAgents({
 
 const getAppStoreState = (): ReturnType<typeof useAppStore.getState> => useAppStore.getState()
 
-function WorktreeCardAgentsBody({
+function WorktreeCardAgentsGate({
   worktreeId,
   executionHostId,
+  newCardStyle = false,
   roots,
   hostFiltered,
   className
 }: Props & { roots: readonly string[]; hostFiltered: boolean }) {
-  const t = useTranslate(),
-    languageRevision = useUiLanguageRevision()
   const display = useWorktreeAgentDisplay()
+  const compact = display.agentActivityDisplayMode === 'compact'
   const expansion = useWorktreeAgentExpansionState(worktreeId, executionHostId)
+  const pickingSendTarget = useIsWorktreePickingSendTarget(worktreeId, newCardStyle && compact)
+  const foldedInNewStyle =
+    newCardStyle && compact && !pickingSendTarget && !expansion.compactRootListExpanded
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const previousExpanded = useRef(expansion.compactRootListExpanded)
+  useLayoutEffect(() => {
+    const wasExpanded = previousExpanded.current
+    previousExpanded.current = expansion.compactRootListExpanded
+    if (!wasExpanded && expansion.compactRootListExpanded && compact) {
+      // Defer reveal one frame to avoid synchronous sidebar layout during the opening animation.
+      const handle = requestAnimationFrame(() => revealCompactAgentCard(rootRef.current))
+      return () => cancelAnimationFrame(handle)
+    }
+    return undefined
+  }, [compact, expansion.compactRootListExpanded])
+  if (foldedInNewStyle) {
+    return null
+  }
+  return (
+    <WorktreeCardAgentsBody
+      worktreeId={worktreeId}
+      executionHostId={executionHostId}
+      newCardStyle={newCardStyle}
+      display={display}
+      expansion={expansion}
+      rootRef={rootRef}
+      roots={roots}
+      hostFiltered={hostFiltered}
+      className={className}
+    />
+  )
+}
+
+function WorktreeCardAgentsBody({
+  worktreeId,
+  executionHostId,
+  newCardStyle = false,
+  display,
+  expansion,
+  rootRef,
+  roots,
+  hostFiltered,
+  className
+}: Props & {
+  display: ReturnType<typeof useWorktreeAgentDisplay>
+  expansion: ReturnType<typeof useWorktreeAgentExpansionState>
+  rootRef: React.RefObject<HTMLDivElement | null>
+  roots: readonly string[]
+  hostFiltered: boolean
+}) {
+  const t = useTranslate()
   const focusedPaneKey = useFocusedAgentPaneKey(worktreeId)
   const onActivate = useWorktreeAgentActivation(worktreeId, executionHostId)
   const { dropAgentStatus: onDismiss, sendPromptToSidebarAgentTarget: send } = getAppStoreState()
-  const control = useAppStore(useShallow((s) => selectSendTargetControlInputs(s, worktreeId)))
-  const inputs = useAppStoreWithHostStatuses(
-    (s, statuses) => selectSendTargetInputs(s, statuses, worktreeId),
-    shallow
-  )
-  const targets = useMemo(
-    () =>
-      recomputeOn([languageRevision], () => {
-        if (!control.targetMode) {
-          return null
-        }
-        return new Map(
-          deriveRunningAgentSendTargets(inputs, worktreeId).map((target) => [
-            target.paneKey,
-            control.targetMode?.status === 'sending' &&
-            control.targetMode.sendingPaneKey === target.paneKey
-              ? {
-                  status: 'sending' as const,
-                  disabledReason: t(
-                    'auto.components.sidebar.WorktreeCardAgents.sendingTarget',
-                    'Sending...'
-                  )
-                }
-              : {
-                  status: target.status,
-                  ...(target.disabledReason
-                    ? { disabledReason: agentSendDisabledReasonLabel(target.disabledReason) }
-                    : {})
-                }
-          ])
-        )
-      }),
-    [control, inputs, worktreeId, t, languageRevision]
-  )
+  const targets = useWorktreeAgentSendTargets(worktreeId)
   const onSend = useCallback(
     (key: string) => {
       void send(key)
@@ -112,7 +127,8 @@ function WorktreeCardAgentsBody({
     [send]
   )
   const { toggleLineageParent: toggleLineage, toggleIdleChildGroup: toggleIdle } = expansion
-  const now = useNow(30_000)
+  const compact = display.agentActivityDisplayMode === 'compact'
+  const now = useNow(30_000, !compact)
   const context = useMemo(
     () => ({
       worktreeId,
@@ -143,20 +159,7 @@ function WorktreeCardAgentsBody({
       now
     ]
   )
-  const compact = display.agentActivityDisplayMode === 'compact',
-    summary = compact && roots.length > 1 && !targets
-  const rootRef = useRef<HTMLDivElement | null>(null),
-    previousExpanded = useRef(expansion.compactRootListExpanded)
-  useLayoutEffect(() => {
-    const wasExpanded = previousExpanded.current
-    previousExpanded.current = expansion.compactRootListExpanded
-    if (!wasExpanded && expansion.compactRootListExpanded && compact) {
-      // Defer reveal one frame to avoid synchronous sidebar layout during the opening animation.
-      const handle = requestAnimationFrame(() => revealCompactAgentCard(rootRef.current))
-      return () => cancelAnimationFrame(handle)
-    }
-    return undefined
-  }, [compact, expansion.compactRootListExpanded])
+  const summary = !newCardStyle && compact && roots.length > 1 && !targets
   return (
     <div
       ref={rootRef}

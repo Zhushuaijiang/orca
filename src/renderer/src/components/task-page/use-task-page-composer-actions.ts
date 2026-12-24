@@ -228,7 +228,8 @@ export function useTaskPageComposerActions(model: TaskPageJiraListEffectsModel) 
     // Why: same draft-recovery seeding as the GitHub plus button, but the dialog opens pre-switched to the GitLab provider.
     const seed = resolveNewIssueOpenSeed({
       draft: useAppStore.getState().newIssueDraft,
-      selectedRepoIds: selectedRepos.map((r) => r.id)
+      selectedRepoIds: selectedRepos.map((r) => r.id),
+      issueSourceForRepo: () => 'origin'
     })
     setNewIssueTitle(seed.title)
     setNewIssueBody(seed.body)

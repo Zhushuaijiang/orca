@@ -1,22 +1,19 @@
-import {
-  isTerminalInputPaused,
-  TerminalInputPausedError
-} from '../../../terminal/input/terminal-input-admission'
+import { isTerminalInputPaused } from '../../../terminal/input/terminal-input-admission'
 import { assertLegacyAiVaultResumeCommandAllowed } from '../../../../ai-vault/structured-sessions/structured-session-ownership'
 import { defineMethod } from '../../core'
-import { assertValidTerminalQueryReply } from './terminal-send-query-reply-guard'
 import { isUntypedTerminalInput } from '../../../../../shared/terminal/input/terminal-untyped-input'
 import { applyYunxiaoRequirementPromptGate } from '../../../../../shared/yunxiao-requirement-prompt-gate'
 import { assertTerminalAgentSendable } from '../../terminal/terminal-agent-send-guard'
 import { TerminalSend } from '../../../../../shared/rpc-contract/terminal/terminal-unary-params'
-import type { RuntimeTerminalSend } from '../../../../../shared/terminal/runtime/runtime-terminal-send-contract'
 import {
   assertTerminalSendExactPtyBinding,
-  commitMobileInputFloorClaim,
+  canonicalMobileViewportClient,
   getTerminalSendGuardRefusedReason,
   terminalInputSourceForClient,
   isTerminalSendGuardNotWritable,
+  terminalSendAfterWrite,
   resolveMobileFloorClientId,
+  validateMobileQueryReplyClientId,
   type MobileInputFloorClaimHolder
 } from './terminal-input-delivery'
 import { updateViewportForClient } from './terminal-viewport-update'
@@ -33,21 +30,13 @@ import {
   TERMINAL_INPUT_SESSION_METHOD,
   withTerminalInputSequence
 } from './terminal-send-input-sequence'
-
-// Every refused send reports the same zero-byte result, with the guard's reason when it has one.
-function refusedSend(
-  handle: string,
-  refusedReason?: NonNullable<ReturnType<typeof getTerminalSendGuardRefusedReason>>
-) {
-  return {
-    send: { handle, accepted: false, bytesWritten: 0, ...(refusedReason ? { refusedReason } : {}) }
-  }
-}
+import { dispatchTerminalSendWrite, refusedTerminalSend } from './terminal-send-dispatch'
 
 export const TERMINAL_SEND_METHODS = [
   defineMethod({
     name: 'terminal.send',
     permission: 'workspace',
+    share: 'not-shared',
     params: TerminalSend,
     handler: withTerminalInputSequence(
       async (
@@ -56,6 +45,7 @@ export const TERMINAL_SEND_METHODS = [
           runtime,
           caller,
           clientId,
+          pairedDeviceId,
           signal,
           orchestrationMutation,
           recordMutationReceipt,
@@ -66,18 +56,21 @@ export const TERMINAL_SEND_METHODS = [
       ) => {
         const inputSource = terminalInputSourceForClient(params.client, caller)
         await assertTerminalSendTextsWithinLimit(params)
-        if (params.text) {
-          await assertLegacyAiVaultResumeCommandAllowed(params.text, () =>
-            runtime.ensureStructuredAgentSessionHost()
-          )
+        for (const text of [params.text, params.resolvedLaunchDraft?.text]) {
+          if (text) {
+            await assertLegacyAiVaultResumeCommandAllowed(
+              text,
+              () => runtime.ensureStructuredAgentSessionHost(),
+              () => runtime.resolveTerminalResumeScopeForHandle?.(params.terminal)
+            )
+          }
         }
-        if (params.resolvedLaunchDraft?.text) {
-          await assertLegacyAiVaultResumeCommandAllowed(params.resolvedLaunchDraft.text, () =>
-            runtime.ensureStructuredAgentSessionHost()
-          )
-        }
-        const queryReplyClientId = clientId ?? params.client?.id
-        assertValidTerminalQueryReply(params, clientId, queryReplyClientId)
+        const canonicalClient = canonicalMobileViewportClient(params.client, pairedDeviceId)
+        const queryReplyClientId = validateMobileQueryReplyClientId(
+          params,
+          clientId,
+          canonicalClient
+        )
         const replayObservation = await observeReplayedTerminalPrompt(
           runtime,
           params.terminal,
@@ -89,7 +82,7 @@ export const TERMINAL_SEND_METHODS = [
           return replayObservation
         }
         if (isGuardedCombinedTerminalSend(params)) {
-          return refusedSend(params.terminal)
+          return refusedTerminalSend(params.terminal)
         }
         // A slept agent resumes in place first, so every check below reads its woken process.
         if (params.inputKind !== 'query-reply' && (params.text || params.enter)) {
@@ -99,15 +92,15 @@ export const TERMINAL_SEND_METHODS = [
         const leaf = runtime.resolveLiveLeafForHandle(params.terminal)
         const driver = leaf?.ptyId ? runtime.getDriver(leaf.ptyId) : null
         if (
-          params.inputKind === 'query-reply' &&
+          queryReplyClientId &&
           leaf?.ptyId &&
-          (!runtime.isMobileTerminalQueryReplyAuthority(leaf.ptyId, queryReplyClientId!) ||
+          (!runtime.isMobileTerminalQueryReplyAuthority(leaf.ptyId, queryReplyClientId) ||
             !runtime.shouldForwardTerminalQueryReply(leaf.ptyId, params.text!))
         ) {
-          return refusedSend(params.terminal)
+          return refusedTerminalSend(params.terminal)
         }
         if (leaf?.ptyId && isTerminalInputPaused(runtime, leaf.ptyId, inputSource)) {
-          return refusedSend(params.terminal)
+          return refusedTerminalSend(params.terminal)
         }
         if (
           leaf?.ptyId &&
@@ -135,7 +128,7 @@ export const TERMINAL_SEND_METHODS = [
           )
           // Without a stream, sends cannot safely claim ownership; refuse stale geometry.
           if (!claim.updated || isTerminalInputPaused(runtime, leaf.ptyId, inputSource)) {
-            return refusedSend(params.terminal)
+            return refusedTerminalSend(params.terminal)
           }
         }
         // Recheck permission and agent presence immediately before PTY acceptance.
@@ -156,13 +149,13 @@ export const TERMINAL_SEND_METHODS = [
             await assertSendPreconditions?.(leaf?.ptyId ?? undefined)
           } catch (error) {
             if (isTerminalSendGuardNotWritable(error)) {
-              return refusedSend(params.terminal)
+              return refusedTerminalSend(params.terminal)
             }
             const refusedReason = getTerminalSendGuardRefusedReason(error)
             if (!refusedReason) {
               throw error
             }
-            return refusedSend(params.terminal, refusedReason)
+            return refusedTerminalSend(params.terminal, refusedReason)
           }
         }
         const { requireStartupDialog } = params
@@ -175,7 +168,7 @@ export const TERMINAL_SEND_METHODS = [
                 }
               }
             : undefined
-        const mobileFloorClientId = resolveMobileFloorClientId(driver, params.client)
+        const mobileFloorClientId = resolveMobileFloorClientId(driver, canonicalClient)
         const mobileFloorClaim: MobileInputFloorClaimHolder = { current: null }
         const beforeWrite =
           assertSequenceBinding ||
@@ -216,64 +209,30 @@ export const TERMINAL_SEND_METHODS = [
           params.requireAgentStatus === 'sendable' && params.text
             ? applyYunxiaoRequirementPromptGate(params.text)
             : params.text
-        let result
-        let acceptedPromptCheckpoint: { send: RuntimeTerminalSend } | undefined
-        try {
-          result = useSettledAgentPrompt
-            ? await runtime.sendTerminalAgentPrompt(params.terminal, text!, {
-                inputKind: 'driving',
-                inputSource,
-                beforeWrite,
-                observationSignal: signal,
-                ...(orchestrationMutation
-                  ? {
-                      acceptQueued: true,
-                      observationTimeoutMs: params.waitSubmitMs ?? 0,
-                      requestId: orchestrationMutation.requestId,
-                      onInputAccepted: (send) => {
-                        acceptedPromptCheckpoint = { send }
-                        recordMutationReceipt?.(acceptedPromptCheckpoint)
-                      }
-                    }
-                  : {})
-              })
-            : await runtime.sendTerminal(
-                params.terminal,
-                {
-                  text,
-                  enter: params.enter === true,
-                  interrupt: params.interrupt === true
-                },
-                {
-                  beforeWrite,
-                  inputSource,
-                  signal,
-                  // Why: a wire write carries no provenance beyond a client's own query reply.
-                  inputKind: params.inputKind === 'query-reply' ? 'query-reply' : 'driving',
-                  ...(params.requireWriteSettlement || params.inputSequence
-                    ? { requireWriteSettlement: true as const }
-                    : {}),
-                  ...(params.enter === true ? { waitForLaunchComposer: true as const } : {}),
-                  ...(reserveWrite ? { reserveWrite } : {}),
-                  ...(params.inputKind !== 'query-reply' && mobileFloorClientId
-                    ? { afterWrite: () => commitMobileInputFloorClaim(mobileFloorClaim) }
-                    : {})
-                }
-              )
-        } catch (error) {
-          mobileFloorClaim.current?.rollback()
-          if (acceptedPromptCheckpoint) {
-            return acceptedPromptCheckpoint
-          }
-          const refusedReason = getTerminalSendGuardRefusedReason(error)
-          if (refusedReason) {
-            return refusedSend(params.terminal, refusedReason)
-          }
-          if (error instanceof TerminalInputPausedError || isTerminalSendGuardNotWritable(error)) {
-            return refusedSend(params.terminal)
-          }
-          throw error
+        const afterWrite = terminalSendAfterWrite(
+          runtime,
+          params,
+          mobileFloorClientId,
+          mobileFloorClaim
+        )
+        const dispatched = await dispatchTerminalSendWrite({
+          runtime,
+          params,
+          text,
+          useSettledAgentPrompt,
+          inputSource,
+          signal,
+          beforeWrite,
+          reserveWrite,
+          afterWrite,
+          orchestrationMutation,
+          recordMutationReceipt,
+          mobileFloorClaim
+        })
+        if (dispatched.kind === 'response') {
+          return dispatched.response
         }
+        let result = dispatched.result
         if (result.accepted !== true) {
           mobileFloorClaim.current?.rollback()
         }

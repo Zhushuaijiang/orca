@@ -1,12 +1,21 @@
+import { slackRows } from './bot-slack-setup-teams'
+import type { IMessageCard } from '../connector-imessage-contract'
 // A bot's connectors as one list: each Slack workspace, Linear workspace and GitHub org it is in,
 // Google, Webhooks, the apps it signed in to through Composio, and the apps it has as tools. The
 // desktop and the phone both list these rows, each from what its own reads say of every service.
 import {
+  botDiscordServers,
+  botLarkApps,
+  botLarkServiceName,
   botLinearWorkspaces,
   botMembersFrom,
-  botSlackApps,
+  botTelegramBots,
+  botTelegramHandle,
   type Bot,
-  type BotLinear
+  type BotDiscordServer,
+  type BotLarkApp,
+  type BotLinear,
+  type BotTelegramLink
 } from '../bot-types'
 import type { BotOwnTool, BotToolProblem } from '../bot-tools'
 import { COMPOSIO_SESSION_MCP_URL, type ComposioConnection } from '../composio/composio-apps'
@@ -44,21 +53,14 @@ export type BotToolApp<Tool extends AppTool = BotOwnTool> = {
 export type ComposioProblem = 'key' | 'unread' | null
 
 type UntitledEntry<Connection, Tool extends AppTool> = { key: string; needsOwner: boolean } & (
-  | {
-      kind: 'slack'
-      /** None: its app was removed, but its Slack people remain. */ teamId?: string
-      /** Its app is installed but needs Slack's update, not a sign-in. */ updateNeeded?: true
-    }
-  | {
-      kind: 'dingtalk'
-      /** None: its app was removed, but its DingTalk people remain. */ clientId?: string
-      appName?: string
-    }
+  | { kind: 'slack'; teamId?: string; updateNeeded?: true }
+  | { kind: 'dingtalk'; clientId?: string; appName?: string }
   | { kind: 'linear'; linear: BotLinear }
-  | {
-      kind: 'github'
-      /** None: GitHub as a whole, until it is linked and installed. */ installation?: ConnectorGitHubInstallation
-    }
+  | { kind: 'discord'; discord: BotDiscordServer }
+  | { kind: 'imessage'; imessage: IMessageCard }
+  | { kind: 'telegram'; telegram: BotTelegramLink }
+  | { kind: 'lark'; lark: BotLarkApp }
+  | { kind: 'github'; installation?: ConnectorGitHubInstallation }
   | { kind: 'google' }
   | { kind: 'webhooks' }
   | { kind: 'composio'; connection: Connection; problem: ComposioProblem }
@@ -77,35 +79,29 @@ export type BotConnectorEntry<
 /** What each side's reads say of the bot's services, as the list needs it. */
 export type BotConnectorFacts<Connection extends ComposioSignIn, Tool extends AppTool> = {
   slack: (teamId: string) => {
-    /** Null until its installed workspace is read. */ workspace: string | null
+    workspace: string | null
     needsOwner: boolean
     updateNeeded: boolean
   }
   /** Optional for clients that do not inspect local DingTalk runtime status (e.g. mobile). */
-  dingtalk?: {
-    needsOwner: boolean
-    place?: string | null
-  } | null
+  dingtalk?: { needsOwner: boolean; place?: string | null } | null
   linearNeedsOwner: (workspace: BotLinear) => boolean
-  github: {
-    /** The orgs Orca is installed in where the host is linked; none until read. */
-    installations: readonly ConnectorGitHubInstallation[]
-    /** GitHub as a whole needs the owner (shown while no org is). */ needsOwner: boolean
-  }
+  discordNeedsOwner?: (server: BotDiscordServer) => boolean
+  telegramNeedsOwner?: (tg: BotTelegramLink) => boolean
+  larkNeedsOwner?: (app: BotLarkApp) => boolean
+  /** iMessage's card when it answers for this bot; the bot's own record doesn't say. */
+  imessage?: IMessageCard | null
+  github: { installations: readonly ConnectorGitHubInstallation[]; needsOwner: boolean }
   /** Null until read. */
   google: { emails: readonly string[] } | null
   composio: {
-    /** The host's ComposioKeyState (the phone reads it as any string); undefined until read. */
     key: string | undefined
     added: boolean
-    /** The last read of the sign-ins failed. */ unread: boolean
-    /** Last known when a read fails. */ connections: readonly Connection[]
+    unread: boolean
+    connections: readonly Connection[]
   }
   /** Null until read. */
-  tools: {
-    own: readonly Tool[]
-    problems: Readonly<Record<string, BotToolProblem>>
-  } | null
+  tools: { own: readonly Tool[]; problems: Readonly<Record<string, BotToolProblem>> } | null
   words: { webhooks: string; viaComposio: string; composioApps: string; titleSeparator: string }
 }
 
@@ -113,8 +109,12 @@ type ConnectorBot = Pick<
   Bot,
   | 'slack'
   | 'slackApps'
+  | 'slackPending'
   | 'linear'
   | 'linearWorkspaces'
+  | 'discordServers'
+  | 'telegramBots'
+  | 'larkApps'
   | 'members'
   | 'github'
   | 'google'
@@ -124,6 +124,11 @@ type ConnectorBot = Pick<
 /** URL servers other than Composio's own, which is drawn as its apps. */
 export function isBotAppTool(tool: AppTool): boolean {
   return isBotUrlTool(tool) && !COMPOSIO_SESSION_MCP_URL.test(tool.detail)
+}
+
+/** A tool's connector entry key, which follows its name. */
+export function botToolAppEntryKey(name: string): string {
+  return `app:${name}`
 }
 
 /** Saved values go through Orca's relay, so neither Orca nor its agent's CLI signs in. */
@@ -148,13 +153,9 @@ export function botToolAppsOf<Tool extends AppTool>(
 
 /** Signing in again, entering a missing key, or fixing a server that won't start is the owner's to do. */
 function botToolAppNeedsOwner({ tool, problem }: BotToolApp<AppTool>): boolean {
-  if (tool.signIn) {
-    return tool.signIn.state !== 'signed-in'
-  }
-  if (tool.keyMissing) {
-    return true
-  }
-  return problem?.kind === 'sign-in' || problem?.kind === 'failed'
+  return tool.signIn
+    ? tool.signIn.state !== 'signed-in'
+    : Boolean(tool.keyMissing || problem?.kind === 'sign-in' || problem?.kind === 'failed')
 }
 
 /** The list itself, in the order both sides draw it. */
@@ -162,7 +163,7 @@ export function botConnectorEntries<Connection extends ComposioSignIn, Tool exte
   bot: ConnectorBot,
   facts: BotConnectorFacts<Connection, Tool>
 ): BotConnectorEntry<Connection, Tool>[] {
-  const { words } = facts
+  const { words, imessage, composio } = facts
   const entries: UntitledEntry<Connection, Tool>[] = []
   const parts: BotConnectorTitleParts[] = []
   const add = (
@@ -172,14 +173,14 @@ export function botConnectorEntries<Connection extends ComposioSignIn, Tool exte
     entries.push(entry)
     parts.push({ key: entry.key, ...title })
   }
-  const slackApps = botSlackApps(bot)
-  for (const app of slackApps) {
-    const face = facts.slack(app.teamId)
+  const slack = slackRows(bot)
+  for (const teamId of slack.teamIds) {
+    const face = facts.slack(teamId)
     add(
       {
         kind: 'slack',
-        key: `slack:${app.teamId}`,
-        teamId: app.teamId,
+        key: `slack:${teamId}`,
+        teamId,
         needsOwner: face.needsOwner,
         ...(face.updateNeeded ? { updateNeeded: true as const } : {})
       },
@@ -187,7 +188,7 @@ export function botConnectorEntries<Connection extends ComposioSignIn, Tool exte
     )
   }
   // People added in Slack stay listed even after the app is removed, so they can be removed too.
-  if (slackApps.length === 0 && botMembersFrom(bot.members, 'slack').length > 0) {
+  if (slack.peopleOnly) {
     add({ kind: 'slack', key: 'slack', needsOwner: false }, { service: 'Slack' })
   }
   if (bot.dingtalk) {
@@ -215,11 +216,46 @@ export function botConnectorEntries<Connection extends ComposioSignIn, Tool exte
       { service: 'Linear', place: workspace.workspaceName }
     )
   }
+  for (const server of botDiscordServers(bot)) {
+    add(
+      {
+        kind: 'discord',
+        key: `discord:${server.guildId}`,
+        discord: server,
+        needsOwner: facts.discordNeedsOwner?.(server) ?? false
+      },
+      { service: 'Discord', place: server.guildName }
+    )
+  }
+  for (const tg of botTelegramBots(bot)) {
+    add(
+      {
+        kind: 'telegram',
+        key: `telegram:${tg.telegramBotId}`,
+        telegram: tg,
+        needsOwner: facts.telegramNeedsOwner?.(tg) ?? false
+      },
+      { service: 'Telegram', place: botTelegramHandle(tg) }
+    )
+  }
+  for (const app of botLarkApps(bot)) {
+    add(
+      {
+        kind: 'lark',
+        key: `lark:${app.appId}`,
+        lark: app,
+        needsOwner: facts.larkNeedsOwner?.(app) ?? false
+      },
+      {
+        service: botLarkServiceName(app),
+        place: app.tenantName ?? null,
+        hints: [app.botName, app.appId]
+      }
+    )
+  }
   if (bot.github) {
     const removed = bot.github.removedInstallationIds ?? []
-    const orgs = facts.github.installations.filter(
-      (entry) => !removed.includes(entry.installationId)
-    )
+    const orgs = facts.github.installations.filter((e) => !removed.includes(e.installationId))
     for (const installation of orgs) {
       add(
         {
@@ -239,16 +275,14 @@ export function botConnectorEntries<Connection extends ComposioSignIn, Tool exte
     }
   }
   if (bot.google === true && facts.google) {
-    const { emails } = facts.google
     // One row for every account, so it names none unless another row is also Google.
     add(
-      { kind: 'google', key: 'google', needsOwner: emails.length === 0 },
-      { service: 'Google', hints: [emails.join(', ')] }
+      { kind: 'google', key: 'google', needsOwner: facts.google.emails.length === 0 },
+      { service: 'Google', hints: [facts.google.emails.join(', ')] }
     )
   }
   // Shown once the bot has a hook; its row hides itself until then.
   add({ kind: 'webhooks', key: 'webhooks', needsOwner: false }, { service: words.webhooks })
-  const { composio } = facts
   const problem: ComposioProblem =
     composio.key === 'rejected' || composio.key === 'unreadable'
       ? 'key'
@@ -256,10 +290,7 @@ export function botConnectorEntries<Connection extends ComposioSignIn, Tool exte
         ? 'unread'
         : null
   // Last known when the key or a read fails, so the apps stay listed with what to fix.
-  const signIns = composio.connections.filter(
-    // A sign-in still under way finishes in the browser; Add a connector shows it waiting.
-    (connection) => connection.status !== 'pending'
-  )
+  const signIns = composio.connections.filter((connection) => connection.status !== 'pending')
   for (const connection of signIns) {
     add(
       {
@@ -284,12 +315,21 @@ export function botConnectorEntries<Connection extends ComposioSignIn, Tool exte
   }
   for (const app of facts.tools ? botToolAppsOf(facts.tools.own, facts.tools.problems) : []) {
     add(
-      { kind: 'app', key: `app:${app.tool.name}`, ...app, needsOwner: botToolAppNeedsOwner(app) },
+      {
+        kind: 'app',
+        key: botToolAppEntryKey(app.tool.name),
+        ...app,
+        needsOwner: botToolAppNeedsOwner(app)
+      },
       {
         service: app.app?.name ?? botToolTitle(app.tool.name),
         hints: [botToolSubtitle(app.tool)]
       }
     )
+  }
+  if (imessage) {
+    const needsOwner = imessage.status !== 'connected' && imessage.status !== 'paused'
+    add({ kind: 'imessage', key: 'imessage', imessage, needsOwner }, { service: 'iMessage' })
   }
   const titles = botConnectorTitles(parts, words.titleSeparator)
   return entries.map((entry) => ({ ...entry, title: titles.get(entry.key)! }))

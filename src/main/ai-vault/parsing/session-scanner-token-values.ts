@@ -92,7 +92,11 @@ export function tokenTotal(value: unknown): number {
     return explicitTotal
   }
 
+  // OpenCode nests its cache buckets as tokens.cache.{read,write}.
+  const nestedCache = asRecord(usage.cache)
   const fields: unknown[] = [
+    nestedCache?.read,
+    nestedCache?.write,
     usage.input,
     usage.inputTokens,
     usage.input_tokens,
@@ -154,6 +158,25 @@ export function claudeUsageBreakdown(value: unknown): AiVaultTokenUsage {
     output,
     reasoning: 0,
     total: input + cacheRead + cacheWrite + output
+  }
+}
+
+export function claudeUsageTupleDelta(
+  current: readonly [number, number, number, number] | undefined,
+  previous: readonly [number, number, number, number] | undefined,
+  total: number,
+  fallbackUsage: unknown
+): AiVaultTokenUsage {
+  if (!current) {
+    return claudeUsageBreakdown(fallbackUsage)
+  }
+  return {
+    input: current[0] - (previous?.[0] ?? 0),
+    output: current[1] - (previous?.[1] ?? 0),
+    cacheRead: current[2] - (previous?.[2] ?? 0),
+    cacheWrite: current[3] - (previous?.[3] ?? 0),
+    reasoning: 0,
+    total
   }
 }
 

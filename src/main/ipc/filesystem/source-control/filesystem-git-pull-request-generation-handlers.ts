@@ -156,7 +156,11 @@ export function registerFilesystemGitPullRequestGenerationHandlers(
         getLocalAgentRuntimeTarget(gitOptions)
       )
       if (!localEnv.ok) {
-        return { success: false, error: localEnv.error }
+        return {
+          success: false,
+          error: localEnv.error,
+          ...textGenerationFailureCodeFields(localEnv)
+        }
       }
       return generatePullRequestFieldsFromContext(
         context,

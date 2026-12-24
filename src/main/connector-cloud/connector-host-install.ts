@@ -1,23 +1,30 @@
 // The connector and what moves with it, on any host: the desktop app, Electron `orca serve` and orcad.
 import { BotAvatarSync } from './bot-avatar-sync'
+import { refreshLinearLoginsIfPresent } from './connector-linear-refresh'
 import { withBotsCloudClient } from './bots-cloud-client'
 import { createConnectorCloud } from './connector-cloud-install'
 import { ConnectorGitHubInstallations } from './connector-github-installations'
+import { ConnectorBotGoogle } from './connector-bot-google'
+import { getGoogleConnect, onGoogleAccountWritten } from '../google/google-connect-slot'
 import type { ConnectorRuntimeKind } from './connector-machine'
-import { connectorAccount } from './connector-token-mint'
+import { connectorAccount, connectorAccountCloudCall } from './connector-token-mint'
 import { botAccessHost } from '../bots/bot-access-host'
 import { botAccessSeenFile, createBotAccessRequestWatch } from '../bots/bot-access-request-watch'
 import { notifyBotCouldNotFinish, runtimeBotOwnerNotice } from '../bots/bot-could-not-finish'
 import { WebhookHostService } from '../webhooks/webhook-host-service'
 import { installComposioUpkeep } from '../runtime/rpc/methods/bots-composio-upkeep'
+import { getOrcaCloudAuthConfig } from '../orca-profiles/cloud-auth/profile-cloud-auth-config'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
-import { splitBotsByOlderBuildSupport, withGitHubMembersTagged } from '../../shared/bot-types'
+import { withGitHubMembersTagged } from '../../shared/bot-types'
+import { splitBotsByOlderBuildSupport } from '../../shared/bots/bot-older-build-support'
+import { createPhoneAccountAccess } from '../phone-account-access/phone-account-access-install'
 import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../shared/orca-profiles/orca-cloud-team-policy'
 import { onTeamFeatureBlockChanged } from '../orca-profiles/cloud-auth/active-team-capabilities'
-import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
-import { DingTalkHostService } from '../dingtalk/dingtalk-host-service'
-import { runtimeConversationHost } from '../external-conversations/external-conversation-runtime-host'
+import {
+  installDingTalkConnectorHost,
+  installLocalMessagingHosts
+} from './connector-local-hosts-install'
 
 const LINEAR_LOGIN_REFRESH_DELAY_MS = 30_000
 
@@ -42,6 +49,8 @@ export type ConnectorHost = {
   onDingTalkResume: () => void
   /** Fences local DingTalk Stream connections on quit before teardown. */
   fenceDingTalk: () => void
+  /** Phones signed in to this account may open this computer, once the network is ready. */
+  startPhoneAccess: () => void
   /** Stops the host work's timers, for a host that stops without exiting. */
   stop: () => void
 }
@@ -57,10 +66,20 @@ export function installConnectorHost({
   kind,
   isFenced
 }: ConnectorHostOptions): ConnectorHost {
+  const account = () => connectorAccount(userDataPath)
+  // The connector's own account sends a share's invite email too, so every host kind emails it.
+  const authConfig = getOrcaCloudAuthConfig()
+  runtime.botCloudAuth = authConfig.configured
+    ? connectorAccountCloudCall(authConfig.config, userDataPath)
+    : null
   const gitHubInstallations = new ConnectorGitHubInstallations({
-    account: () => connectorAccount(userDataPath),
+    account,
     fetchState: () =>
       withBotsCloudClient(runtime.getConnectorCloud(), (client) => client.githubState())
+  })
+  const google = new ConnectorBotGoogle({
+    bots: () => store.getBots(),
+    accounts: () => getGoogleConnect()?.accounts() ?? null
   })
   const warnDropped = (error: unknown) =>
     console.warn('[webhooks] could not drop a deleted hook from its automation', error)
@@ -72,7 +91,7 @@ export function installConnectorHost({
   }
   const webhooks = new WebhookHostService({
     userDataPath,
-    account: () => connectorAccount(userDataPath),
+    account,
     cloud: () => runtime.getConnectorCloud(),
     automations: {
       list: () => store.listAutomations(),
@@ -99,6 +118,10 @@ export function installConnectorHost({
     runForEvent: (automationId, event, gate) =>
       runtime.runAutomationForEvent(automationId, event, gate)
   })
+  const avatars = new BotAvatarSync({
+    bots: runtime.bots,
+    cloud: () => runtime.getConnectorCloud()
+  })
   runtime.setConnectorCloud(
     createConnectorCloud({
       runtime,
@@ -107,44 +130,27 @@ export function installConnectorHost({
       kind,
       isFenced,
       gitHubInstallations,
-      webhooks
+      webhooks,
+      google,
+      onHelloAnswered: () => avatars.changed()
     })
   )
   const stops: (() => void)[] = []
-  // Local DingTalk Stream connector runs independently of Orca Cloud (zero electron imports).
-  const dingtalk = new DingTalkHostService({
-    userDataPath,
-    requireEncryption: kind === 'desktop',
-    ua: `orca-${kind}/${getAppEnvironment().getVersion()}`,
-    botsEnabled: () => runtime.bots.enabled(),
-    listBots: () => store.getBots(),
-    updateBot: (botId, edit) => runtime.bots.update(botId, edit),
-    getSeam: () => runtime.getExternalConversationSeam(),
-    conversationHost: () => runtimeConversationHost(runtime),
-    notifyChanged: () => runtime.notifyBotsChanged({ kinds: ['settings'] }),
-    isFenced
-  })
-  runtime.setDingTalk(dingtalk)
-  runtime.onBotsWritten(() => dingtalk.changed())
-  stops.push(
-    store.onSettingsChanged((updates) => {
-      if (updates.botsEnabled !== undefined) {
-        dingtalk.changed()
-      }
-    }),
-    () => {
-      dingtalk.stop()
-      runtime.setDingTalk(null)
-    }
-  )
+  const localHosts = { runtime, store, userDataPath, kind, isFenced, stops }
+  const dingtalk = installDingTalkConnectorHost(localHosts)
   // Only a host with Orca Cloud makes webhooks, as it alone hosts the connector.
   const connector = runtime.getConnectorCloud()
+  const phoneAccess = createPhoneAccountAccess(runtime, kind, authConfig, userDataPath, account)
+  runtime.phoneAccess = phoneAccess
+  stops.push(() => phoneAccess?.stop())
   if (connector) {
     runtime.setWebhooks(webhooks)
     const composio = installComposioUpkeep(runtime, webhooks)
     stops.push(
       () => webhooks.stop(),
       () => composio.stop(),
+      // A sign-in or sign-out writes an account; Google on, its accounts or a share is a bot write.
+      onGoogleAccountWritten(() => void google.refresh()),
       onTeamFeatureBlockChanged(ORCA_CLOUD_TEAM_POLICY_FLAGS.bots, () => {
         connector.helloInputsChanged()
         runtime.notifyBotsChanged({ kinds: ['settings', 'bot'] })
@@ -175,10 +181,6 @@ export function installConnectorHost({
           .catch((error: unknown) => console.warn('[bots] could not tag GitHub people', error))
       }
     }
-  })
-  const avatars = new BotAvatarSync({
-    bots: runtime.bots,
-    cloud: () => runtime.getConnectorCloud()
   })
   runtime.onBotsWritten(() => avatars.changed())
   stops.push(runtime.bots.slackIcons.onStored((botId) => avatars.iconStored(botId)))
@@ -212,19 +214,27 @@ export function installConnectorHost({
   runtime.botAccessWatch = accessWatch
   runtime.connectorGitHubInstallations = gitHubInstallations
   stops.push(accessWatch.start())
+  installLocalMessagingHosts(localHosts)
   // Connect Linear's login lasts a day: refresh it after startup's rush, and on wake where the host says.
+  // Skip importing the Linear OAuth stack when no Linear workspace/token file exists on disk.
+  let stopped = false
+  const isLinearRefreshActive = () => !stopped && !isFenced()
   const refreshLinearLogins = () => {
-    void import('../linear/accounts/linear-login-refresh')
-      .then(({ refreshDueLinearLogins }) => refreshDueLinearLogins())
-      .catch((error: unknown) => console.warn('[linear] login refresh failed', error))
+    void refreshLinearLoginsIfPresent(isLinearRefreshActive).catch((error: unknown) =>
+      console.warn('[linear] login refresh failed', error)
+    )
   }
-  setTimeout(refreshLinearLogins, LINEAR_LOGIN_REFRESH_DELAY_MS).unref?.()
+  const linearRefreshTimer = setTimeout(refreshLinearLogins, LINEAR_LOGIN_REFRESH_DELAY_MS)
+  linearRefreshTimer.unref?.()
+  stops.push(() => clearTimeout(linearRefreshTimer))
   return {
     gitHubInstallations,
     refreshLinearLogins,
-    connectDingTalk: () => dingtalk.connect(),
-    onDingTalkResume: () => dingtalk.onResume(),
-    fenceDingTalk: () => dingtalk.fence(),
-    stop: () => stops.splice(0).forEach((stop) => stop())
+    ...dingtalk,
+    startPhoneAccess: () => phoneAccess?.start(),
+    stop: () => {
+      stopped = true
+      stops.splice(0).forEach((stop) => stop())
+    }
   }
 }

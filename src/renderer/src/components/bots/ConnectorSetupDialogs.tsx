@@ -8,23 +8,24 @@ import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrom
 import type { BotConnectorId } from './AddConnectorDialog'
 import { openGitHubInstallPage } from './github/github-install-page'
 import { refreshGoogle } from './google/google-connect-client'
-import {
-  answerGoogleSetup,
-  startGoogleSetupInChat
-} from './google/setup-cards/google-setup-run-store'
+import { startImportedGoogleSetupInChat } from './google/setup-cards/google-setup-run-store'
 import { botErrorMessage } from './bot-presentation'
 import { handOffConnectorSetup } from './connector-setup-handoff'
+import { useOwnedDiscordSetup } from './discord/DiscordSetupMount'
+import { useOwnedSlackSetup } from './slack/slack-setup-request'
+import { openTelegramSetup } from './telegram/TelegramSetupMount'
 import type { Bot } from '../../../../shared/bot-types'
 import { googleBotConnectState } from '../../../../shared/google/google-bot-connect-state'
 
+const IMessageSetupDialog = lazy(() => import('./imessage/IMessageSetupDialog'))
 const BotLinearSetupDialog = lazy(() =>
   import('./linear/BotLinearSetupDialog').then((module) => ({
     default: module.BotLinearSetupDialog
   }))
 )
-const BotSlackSetupDialog = lazy(() =>
-  import('./slack/BotSlackSetupDialog').then((module) => ({
-    default: module.BotSlackSetupDialog
+const BotLarkSetupDialog = lazy(() =>
+  import('./lark/BotLarkSetupDialog').then((module) => ({
+    default: module.BotLarkSetupDialog
   }))
 )
 const BotDingTalkSetupDialog = lazy(() =>
@@ -50,6 +51,8 @@ export function useConnectorSetup(bot: Bot): {
   dialogs: React.JSX.Element
 } {
   const [setupOpen, setSetupOpen] = useState<BotConnectorId | 'google-accounts' | null>(null)
+  const openSlackSetup = useOwnedSlackSetup(bot)
+  const openDiscordSetup = useOwnedDiscordSetup(bot)
   const start = (connector: BotConnectorId, options: { workspace?: string } = {}): void => {
     if (handOffConnectorSetup(bot, connector)) {
       return
@@ -70,9 +73,9 @@ export function useConnectorSetup(bot: Bot): {
           setSetupOpen('google')
         } else {
           // The app is here: only the owner's sign-in is left, on the setup's own sign-in card.
-          void startGoogleSetupInChat(bot, 'add-connector')
-            .then(() => answerGoogleSetup(bot, 'path', ['import']))
-            .catch((error: unknown) => toast.error(botErrorMessage(error)))
+          void startImportedGoogleSetupInChat(bot).catch((error: unknown) =>
+            toast.error(botErrorMessage(error))
+          )
         }
       })
       return
@@ -94,17 +97,22 @@ export function useConnectorSetup(bot: Bot): {
       openGitHubInstall(bot)
       return
     }
+    if (connector === 'slack') {
+      openSlackSetup()
+      return
+    }
+    if (connector === 'discord') {
+      openDiscordSetup()
+      return
+    }
+    if (connector === 'telegram') {
+      openTelegramSetup(bot)
+      return
+    }
     setSetupOpen(connector)
   }
   const dialogs = (
     <Suspense fallback={null}>
-      {setupOpen === 'slack' ? (
-        <BotSlackSetupDialog
-          bot={bot}
-          open
-          onOpenChange={(next) => setSetupOpen(next ? 'slack' : null)}
-        />
-      ) : null}
       {setupOpen === 'dingtalk' ? (
         <BotDingTalkSetupDialog
           bot={bot}
@@ -112,11 +120,21 @@ export function useConnectorSetup(bot: Bot): {
           onOpenChange={(next) => setSetupOpen(next ? 'dingtalk' : null)}
         />
       ) : null}
+      {setupOpen === 'imessage' && (
+        <IMessageSetupDialog key={bot.hostId + bot.id} bot={bot} close={() => setSetupOpen(null)} />
+      )}
       {setupOpen === 'linear' ? (
         <BotLinearSetupDialog
           bot={bot}
           open
           onOpenChange={(next) => setSetupOpen(next ? 'linear' : null)}
+        />
+      ) : null}
+      {setupOpen === 'lark' ? (
+        <BotLarkSetupDialog
+          bot={bot}
+          open
+          onOpenChange={(next) => setSetupOpen(next ? 'lark' : null)}
         />
       ) : null}
       {setupOpen === 'google-accounts' ? (

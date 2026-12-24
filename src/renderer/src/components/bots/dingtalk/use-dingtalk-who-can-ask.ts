@@ -9,7 +9,8 @@ import {
   type BotMember
 } from '../../../../../shared/bot-types'
 import type { DingTalkUnauthorizedAttempt } from '../../../../../shared/dingtalk/dingtalk-connector-types'
-import type { BotWhoCanAskFound, BotWhoCanAskService } from '../BotWhoCanAskList'
+import type { BotPeopleFound } from '../../../../../shared/bots/bot-people-found'
+import type { BotWhoCanAskService } from '../BotWhoCanAskList'
 
 /** Parses manual input like `"012345 张三"`, `"012345, 张三"`, or `"012345"` into a member candidate. */
 export function parseDingTalkMemberQuery(
@@ -31,9 +32,9 @@ export function parseDingTalkMemberQuery(
 function buildSearchMatches(
   query: string,
   recentUnauthorized: readonly DingTalkUnauthorizedAttempt[]
-): BotWhoCanAskFound {
+): BotPeopleFound {
   const needle = query.trim().toLowerCase()
-  const members: BotWhoCanAskFound['members'] = []
+  const members: BotPeopleFound['members'] = []
   const seen = new Set<string>()
 
   for (const attempt of recentUnauthorized) {

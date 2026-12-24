@@ -1,15 +1,22 @@
-import { setPromptPublication } from './external-conversation-prompt-publication'
+import type { setPromptPublication } from './external-conversation-prompt-publication'
 import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
 import {
   cloudConversation,
   type ConnectorActsFor
 } from '../../shared/connectors/connector-cloud-contract'
-import { ChatTurns, conversationWorking } from './external-conversation-chat-turns'
-import { allLinks, findLinkForPane, type LinkedConversation } from './external-conversation-links'
+import { chatPaneKey, liveLinkAgent } from './external-conversation-chat'
+import { ChatTurns } from './external-conversation-chat-turns'
+import { findLinkForPane, type LinkedConversation } from './external-conversation-links'
 import { writeLinkFact } from './external-conversation-link-writes'
 import { AnsweredPrompts } from './external-conversation-answered-prompts'
 import { ShownPrompts } from './external-conversation-snapshot-prompts'
 import { ConversationTurnActivity } from './external-conversation-turn-activity'
+import {
+  buildConversationSnapshot,
+  conversationTurnAnswers,
+  findAsyncPromptToEmit,
+  publishConversationPrompt
+} from './external-conversation-event-snapshot'
 import { conversationPane, replyTargetOf, type ReplyTarget } from './external-conversation-types'
 import type {
   ConversationEvent,
@@ -32,19 +39,20 @@ export class ConversationEvents {
   private readonly cloudListeners = new Set<ConversationWatchListener>()
   private readonly localListeners = new Set<ConversationWatchListener>()
   private readonly chats: ChatTurns
-  private readonly answered = new AnsweredPrompts({
-    working: (paneKey) =>
-      this.linkedFor(paneKey) !== null && conversationWorking(this.deps.readHookRow(paneKey)),
-    emit: (event) => this.emit(event),
-    resolvedPrompt: (sessionId, itemId) => this.deps.resolvedPrompt?.(sessionId, itemId) ?? null
-  })
+  private readonly answered: AnsweredPrompts
   // What each told turn is doing, from its status row's tool.
   private readonly activity: ConversationTurnActivity
   // Outlives a watch, so a reconnect never withdraws a prompt the chat still holds.
   private readonly shown = new ShownPrompts()
+  private readonly confirmedAsync = new Map<string, string>()
   private release: (() => void) | null = null
 
   constructor(private readonly deps: ConversationEventsDeps) {
+    this.answered = new AnsweredPrompts({
+      ...deps,
+      news: (news) => this.chats.news(news),
+      emit: (event) => this.emit(event)
+    })
     this.activity = new ConversationTurnActivity({
       ...deps,
       emit: (event) => this.emit(event),
@@ -53,6 +61,7 @@ export class ConversationEvents {
     })
     this.chats = new ChatTurns({
       ...deps,
+      asyncQuestionOpener: deps.asyncQuestionOpener ?? (() => null),
       linkedFor: (paneKey) => this.linkedFor(paneKey),
       emit: (event) => this.emit(event),
       keepAdoptedTurn: ({ link, workspace }, adoptedTurn) => {
@@ -64,8 +73,17 @@ export class ConversationEvents {
         }
       },
       turnEnded: (paneKey) => {
-        this.shown.forgetPane(paneKey)
+        const sid = this.linkedFor(paneKey)?.link.sessionId
+        this.shown.forgetPane(paneKey, sid ? (this.deps.openAsyncQuestionId?.(sid) ?? null) : null)
         this.activity.forget(paneKey)
+      },
+      shownAsyncPromptIds: (paneKey) => {
+        const id = this.confirmedAsync.get(paneKey)
+        const sid = id ? this.linkedFor(paneKey)?.link.sessionId : undefined
+        const open = sid ? (this.deps.openAsyncQuestionId?.(sid) ?? null) : null
+        // Keep delivery confirmation if the question was skipped/closed mid-turn (`!open`), but
+        // do not strip an older question superseded by a newer still-open question (`open !== id`).
+        return id && (!open || open === id) ? new Set([id]) : new Set()
       }
     })
   }
@@ -94,8 +112,14 @@ export class ConversationEvents {
         // The turn's start first, then what that turn is doing.
         ;[this.chats, this.activity].forEach((watcher) => watcher.observe(change.paneKey))
         this.answered.settle(change.paneKey)
+        if (this.chats.turnBusy(change.paneKey)) {
+          this.syncAsync(change.paneKey)
+        }
       })
-      const releaseChats = this.deps.onChatNews((news) => this.chats.news(news))
+      const releaseChats = this.deps.onChatNews(
+        (news) => this.answered.tell(news),
+        (sessionId, revision) => this.activity.observe(chatPaneKey(sessionId), revision)
+      )
       this.release = () => {
         unsubscribe()
         releaseChats()
@@ -121,7 +145,7 @@ export class ConversationEvents {
     this.emit({
       kind: 'linked',
       ...conversationPane(link, workspace.worktreeId),
-      agent: link.agent,
+      agent: liveLinkAgent(this.deps.agentOf, link),
       ...(actsFor ? { actsFor } : {})
     })
     this.chats.joined(link.paneKey, link.sessionId)
@@ -130,14 +154,25 @@ export class ConversationEvents {
   /** A link dropped because its chat is gone. */
   unlinked({ workspace, link }: LinkedConversation): void {
     this.shown.forgetConversation(link)
+    this.confirmedAsync.delete(link.paneKey)
     this.chats.dates.forget(link.paneKey)
     this.activity.forget(link.paneKey)
     this.emit({ kind: 'unlinked', ...conversationPane(link, workspace.worktreeId) })
   }
 
+  /** Records that a connector posted an interactive card for `promptId` in `paneKey`. */
+  confirmAsyncShown(paneKey: string, promptId: string): void {
+    this.confirmedAsync.set(paneKey, promptId)
+  }
+
   /** A delivery an already linked chat took. */
   delivered(link: ExternalConversationLink): void {
     this.chats.delivered(link.paneKey, link.sessionId)
+  }
+
+  /** Marks a typed connector reply at admission so a closed async card reads "Answered here". */
+  noteConversationReply(paneKey: string): () => void {
+    return this.answered.noteConversationReply(paneKey)
   }
 
   /** Before a connector answers a prompt; call the result if the answer didn't land. */
@@ -162,6 +197,7 @@ export class ConversationEvents {
     this.chats.clear()
     this.activity.clear()
     this.answered.clear()
+    this.confirmedAsync.clear()
     this.deps.onWatchDisposed?.()
   }
 
@@ -177,6 +213,11 @@ export class ConversationEvents {
     this.shown.resetWhere(cloudPane)
     this.activity.forgetWhere(cloudPane)
     this.answered.clearWhere(cloudPane)
+    for (const paneKey of this.confirmedAsync.keys()) {
+      if (cloudPane(paneKey)) {
+        this.confirmedAsync.delete(paneKey)
+      }
+    }
   }
 
   /** Full teardown (connectors_disabled): nothing from any watcher carries over. */
@@ -187,43 +228,18 @@ export class ConversationEvents {
   }
 
   private snapshot(): ConversationSnapshot {
-    return {
-      kind: 'snapshot',
-      conversations: [...allLinks(this.deps.store)].map((linked) => {
-        const { workspace, link } = linked
-        const row = this.deps.readHookRow(link.paneKey)
-        // First, as showing a prompt can adopt the turn that raised it.
-        const live = this.chats.shownPrompt(linked, false)
-        const hears = this.chats.hears(link)
-        // A prompt the cloud shows stays shown while the chat's journal still holds it.
-        const restated = live
-          ? null
-          : this.shown.restate(link, (promptId, cursor) =>
-              this.deps.promptStanding(link, promptId, cursor)
-            )
-        const prompt = live ?? restated?.prompt ?? null
-        const entry: ConversationSnapshot['conversations'][number] = {
-          ...conversationPane(link, workspace.worktreeId),
-          agent: link.agent,
-          working: hears && this.chats.dates.leadWorking(link.paneKey, row),
-          prompt,
-          turnId: hears ? this.chats.adopt(link.paneKey) : null,
-          activeAt: Math.max(link.createdAt, row?.receivedAt ?? 0),
-          ...this.chats.workers.snapshotOf(link.paneKey),
-          trace: {
-            sessionId: link.sessionId,
-            promptId: live?.promptId ?? restated?.promptId ?? null,
-            heard: this.chats.heardBy(link),
-            prompt: live ? 'live' : restated?.prompt ? 'restated' : 'none',
-            ...(restated ? { standing: restated.standing } : {})
-          }
-        }
-        if (prompt) {
-          this.publishPrompt(entry, link, prompt.promptId, live !== null)
-        }
-        return entry
-      })
-    }
+    return buildConversationSnapshot({
+      deps: this.deps,
+      chats: this.chats,
+      shown: this.shown,
+      publishPrompt: (target, link, promptId, withCursor) =>
+        this.publishPrompt(target, link, promptId, withCursor)
+    })
+  }
+
+  /** Whether a turn is running or settling its end on `paneKey`. */
+  turnBusy(paneKey: string): boolean {
+    return this.chats.turnBusy(paneKey)
   }
 
   /** Where this chat's agent replies: its conversation and the turn it is in, as turn events name it. */
@@ -252,14 +268,48 @@ export class ConversationEvents {
     promptId: string,
     withCursor: boolean
   ): void {
-    const cursor = withCursor ? () => this.deps.promptCursor?.(link, promptId) : undefined
-    setPromptPublication(target, this.shown.offer(link, promptId, cursor))
+    publishConversationPrompt({
+      deps: this.deps,
+      shown: this.shown,
+      hasListeners: () => this.listenerCount > 0,
+      linkedFor: (paneKey) => this.linkedFor(paneKey),
+      confirmAsyncShown: (paneKey, id) => this.confirmAsyncShown(paneKey, id),
+      target,
+      link,
+      promptId,
+      withCursor
+    })
   }
 
-  private emit(event: ConversationEvent): void {
+  private syncAsync(paneKey: string, force = false): void {
+    const promptEvent = findAsyncPromptToEmit({
+      deps: this.deps,
+      chats: this.chats,
+      answered: this.answered,
+      linked: this.linkedFor(paneKey),
+      paneKey,
+      force
+    })
+    if (promptEvent) {
+      this.emit(promptEvent)
+    }
+  }
+
+  /** The requests the chat's running turn answers. */
+  private answersOf(link: ExternalConversationLink): Pick<ConversationEvent, 'answers'> {
+    return conversationTurnAnswers(this.deps, link)
+  }
+
+  private emit(told: ConversationEvent): void {
+    const running = ['turn-started', 'activity', 'prompt'].includes(told.kind)
+    const link = running ? this.linkedFor(told.paneKey)?.link : undefined
+    const event = link ? { ...told, ...this.answersOf(link) } : told
     this.answered.saw(event)
+    if (event.kind === 'turn-started') {
+      this.confirmedAsync.delete(event.paneKey)
+    }
     if (event.kind === 'prompt') {
-      if (event.answered) {
+      if (event.answered || event.closed) {
         this.shown.forgetPrompt(event.paneKey, event.prompt.promptId)
       } else {
         const linked = this.linkedFor(event.paneKey)
@@ -275,6 +325,9 @@ export class ConversationEvents {
       } catch (error) {
         console.error('[connector] watch listener threw', error)
       }
+    }
+    if (event.kind === 'turn-ended') {
+      this.syncAsync(event.paneKey, true)
     }
   }
 }

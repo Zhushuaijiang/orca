@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import type { GitHubWorkItem } from '../../../../../../shared/github/work-items/work-item-types'
 import { codeHostErrorText } from '@/lib/source-control/remote/code-host-error-copy'
+import { extractIpcErrorMessage } from '@/runtime/errors/ipc-error'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceActionsModel>(
   model: Model
@@ -110,8 +111,8 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceAc
         toast.error(translate('auto.components.TaskPage.7437e340b4', 'Failed to create issue.'))
         return
       }
-      const result = newIssueRuntimeTarget
-        ? await callRuntimeRpc<Awaited<ReturnType<typeof window.api.gh.createIssue>>>(
+      const request = newIssueRuntimeTarget
+        ? callRuntimeRpc<Awaited<ReturnType<typeof window.api.gh.createIssue>>>(
             newIssueRuntimeTarget,
             'github.createIssue',
             {
@@ -129,7 +130,7 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceAc
               timeoutMs: 65_000
             }
           )
-        : await window.api.gh.createIssue({
+        : window.api.gh.createIssue({
             repoPath: newIssueTargetRepo.path,
             repoId: newIssueTargetRepo.id,
             sourceContext: newIssueSourceContext,
@@ -138,6 +139,10 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceAc
             labels: newIssueLabels,
             assignees: newIssueAssignees.map((assignee) => assignee.login)
           })
+      const result = await request.catch((error: unknown) => ({
+        ok: false as const,
+        error: extractIpcErrorMessage(error, '')
+      }))
       if (!result.ok) {
         toast.error(
           codeHostErrorText(result) ||
@@ -222,7 +227,8 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceAc
             repoId: newIssueTargetRepo.id,
             sourceContext: newIssueSourceContext,
             number: result.number,
-            type: 'issue'
+            type: 'issue',
+            wakeWslDistro: true
           })
       void fullIssuePromise
         .then((full) => {

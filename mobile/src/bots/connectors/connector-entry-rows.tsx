@@ -3,15 +3,29 @@
 import { BOT_CONNECTOR_NAMES } from '../../../../src/shared/bots/bot-templates'
 import { Fragment, type ReactNode } from 'react'
 import { Blocks } from 'lucide-react-native'
-import { botLinearWorkspaces, botMembersFrom, botSlackApps } from '../../../../src/shared/bot-types'
+import {
+  botDiscordServers,
+  botLarkApps,
+  botLarkServiceName,
+  botLinearWorkspaces,
+  botMembersFrom,
+  botSlackApps,
+  botTelegramBots
+} from '../../../../src/shared/bot-types'
 import {
   botConnectorEntries,
   botToolAppSignsIn,
   type BotConnectorEntry
 } from '../../../../src/shared/bots/bot-connector-entries'
+import {
+  CONNECTOR_SOURCE_NAMES,
+  type ConnectorSource
+} from '../../../../src/shared/connectors/external-conversation-link'
+import type { BotAccessConnector } from '../../../../src/shared/bots/bot-access-reach'
 import { botConnectorTitleLine } from '../../../../src/shared/bots/bot-connector-titles'
 import type { BotToolProblem } from '../../../../src/shared/bot-tools'
 import type { PhoneOwnTool } from '../tools/bot-tool-operations'
+import type { IMessageCard } from '../../../../src/shared/connector-imessage-contract'
 import type { ConnectorGitHubState } from '../../../../src/shared/connector-bot-github-contract'
 import type { BotUpdateParams } from '../../../../src/shared/rpc-contract/bots-params'
 import { ListRow } from '../../components/list/ListGroup'
@@ -37,15 +51,27 @@ export type PhoneConnectorEntry = BotConnectorEntry<PhoneSignIn, PhoneOwnTool>
 
 /** The services the bot's own record says it has, for the Settings row. */
 export function connectorNames(bot: PhoneBot, hasHooks: boolean, t: Translate): string[] {
+  // A new connector fails the type check here until it is named.
+  const names: Record<BotAccessConnector, string[]> = {
+    slack:
+      botSlackApps(bot).length > 0 || botMembersFrom(bot.members, 'slack').length > 0
+        ? [BOT_CONNECTOR_NAMES.slack]
+        : [],
+    dingtalk:
+      Boolean(bot.dingtalk) || botMembersFrom(bot.members, 'dingtalk').length > 0
+        ? [CONNECTOR_SOURCE_NAMES.dingtalk]
+        : [],
+    linear: botLinearWorkspaces(bot).map(() => BOT_CONNECTOR_NAMES.linear),
+    discord: botDiscordServers(bot).map(() => CONNECTOR_SOURCE_NAMES.discord),
+    telegram: botTelegramBots(bot).map(() => CONNECTOR_SOURCE_NAMES.telegram),
+    lark: botLarkApps(bot).map(botLarkServiceName),
+    github: bot.github ? [BOT_CONNECTOR_NAMES.github] : []
+  }
   return [
-    (botSlackApps(bot).length > 0 || botMembersFrom(bot.members, 'slack').length > 0) &&
-      BOT_CONNECTOR_NAMES.slack,
-    Boolean(bot.dingtalk) && 'DingTalk',
-    botLinearWorkspaces(bot).length > 0 && BOT_CONNECTOR_NAMES.linear,
-    bot.github !== null && BOT_CONNECTOR_NAMES.github,
-    bot.google === true && BOT_CONNECTOR_NAMES.google,
-    hasHooks && t('bots.webhooks.name', 'Webhooks')
-  ].filter((name): name is string => typeof name === 'string')
+    ...new Set(Object.values(names).flat()),
+    ...(bot.google === true ? [BOT_CONNECTOR_NAMES.google] : []),
+    ...(hasHooks ? [t('bots.webhooks.name', 'Webhooks')] : [])
+  ]
 }
 
 /** The orgs the bot answers in: installed where the host is linked, less the ones removed from it. */
@@ -65,6 +91,8 @@ export type ConnectorRowsInput = {
   githubState: ConnectorGitHubState | null
   /** The emails of the host's Google accounts read so far. */
   googleEmails: readonly string[]
+  /** iMessage's card when it answers for this bot; Needs you leaves it out. */
+  iMessage?: IMessageCard | null
   composio: MobileComposio
   /** The bot's tools and their check; null until read. */
   tools: { own: readonly PhoneOwnTool[]; problems: Record<string, BotToolProblem> | null } | null
@@ -88,6 +116,7 @@ export type PhoneConnectorSources = Pick<
   | 'githubState'
   | 'googleEmails'
   | 'composio'
+  | 'iMessage'
   | 'tools'
   | 'hostName'
   | 't'
@@ -119,6 +148,7 @@ export function phoneConnectorEntries(input: PhoneConnectorSources): PhoneConnec
       unread: input.composio.unread,
       connections: input.composio.connections?.connections ?? []
     },
+    imessage: input.iMessage,
     tools: input.tools ? { own: input.tools.own, problems: input.tools.problems ?? {} } : null,
     words: {
       webhooks: t('bots.webhooks.name', 'Webhooks'),
@@ -162,7 +192,7 @@ export function connectorRows(input: ConnectorRowsInput): ReactNode[] {
   const linear = input.linear.status === 'ready' ? input.linear.value : null
   const githubOrgs = githubOrgsOf(bot, input.githubState)
   const separator = t('bots.connector.titleSeparator', ' · ')
-  const mark = (source: 'slack' | 'linear' | 'github') => (
+  const mark = (source: ConnectorSource | 'google') => (
     <MobileConnectorLogo source={source} size={ICON} />
   )
   const composioFix = (problem: 'key' | 'unread') => {
@@ -180,42 +210,42 @@ export function connectorRows(input: ConnectorRowsInput): ReactNode[] {
       )
     }
   }
-  const rows: ReactNode[] = []
-  for (const entry of phoneConnectorEntries(input)) {
+  const manageOn = t('bots.connectors.manageOn', 'Manage on {{host}}', { host: input.hostName })
+  return phoneConnectorEntries(input).flatMap((entry): ReactNode[] => {
     const title = botConnectorTitleLine(entry.title, separator)
     switch (entry.kind) {
       case 'slack': {
         const face = entry.teamId
           ? slackRowFace(input.slack, entry.teamId, input.hostName, t)
           : null
-        rows.push(
+        return [
           <ListRow
             key={entry.key}
             leading={mark('slack')}
             title={title}
             subtitle={face?.description}
             subtitleLines={1}
-            value={face?.status?.label}
+            // An unfinished setup's description says it already.
+            value={face?.next === 'finish' ? undefined : face?.status?.label}
             navigates
             onPress={() => setPage({ kind: 'slack', teamId: entry.teamId })}
           />
-        )
-        break
+        ]
       }
       case 'dingtalk':
-        rows.push(
+      case 'imessage':
+        return [
           <ListRow
             key={entry.key}
-            leading={<MobileConnectorLogo source="dingtalk" size={ICON} />}
+            leading={mark(entry.kind)}
             title={title}
-            subtitle={entry.appName ?? entry.clientId}
+            subtitle={entry.kind === 'dingtalk' ? (entry.appName ?? entry.clientId) : manageOn}
             subtitleLines={1}
           />
-        )
-        break
+        ]
       case 'linear': {
         const { workspaceId, urlKey } = entry.linear
-        rows.push(
+        return [
           <ListRow
             key={entry.key}
             leading={mark('linear')}
@@ -228,12 +258,11 @@ export function connectorRows(input: ConnectorRowsInput): ReactNode[] {
             navigates
             onPress={() => setPage({ kind: 'linear', workspaceId })}
           />
-        )
-        break
+        ]
       }
       case 'github': {
         const org = entry.installation
-        rows.push(
+        const row = (
           <ListRow
             key={entry.key}
             leading={mark('github')}
@@ -251,33 +280,42 @@ export function connectorRows(input: ConnectorRowsInput): ReactNode[] {
           />
         )
         // Orgs taken off the bot that still have Orca installed (RemovedGitHubOrgs), after its last org.
-        if (!org || org.installationId === githubOrgs.at(-1)?.installationId) {
-          rows.push(...removedGitHubRows(input))
-        }
-        break
+        return !org || org.installationId === githubOrgs.at(-1)?.installationId
+          ? [row, ...removedGitHubRows(input)]
+          : [row]
       }
       case 'google':
-        rows.push(
+        return [
           <ListRow
             key={entry.key}
-            leading={<MobileConnectorLogo source="google" size={ICON} />}
+            leading={mark('google')}
             title={title}
             subtitle={input.googleEmails.length > 0 ? input.googleEmails.join(', ') : undefined}
             subtitleLines={1}
             navigates
             onPress={() => setPage({ kind: 'google' })}
           />
-        )
-        break
+        ]
       case 'webhooks':
-        if (input.webhooksRow) {
-          rows.push(<Fragment key={entry.key}>{input.webhooksRow}</Fragment>)
-        }
-        break
+        return input.webhooksRow ? [<Fragment key={entry.key}>{input.webhooksRow}</Fragment>] : []
+      case 'discord':
+      case 'telegram':
+      case 'lark':
+        return [
+          <ListRow
+            key={entry.key}
+            leading={mark(entry.kind)}
+            title={title}
+            subtitle={manageOn}
+            subtitleLines={1}
+            navigates
+            onPress={() => setPage({ kind: 'people', key: entry.key })}
+          />
+        ]
       case 'composio': {
         const { connection, problem } = entry
         const via = t('bots.composio.viaComposio', 'via Composio')
-        rows.push(
+        return [
           <ListRow
             key={entry.key}
             leading={<AppLogoMark slug={connection.app} />}
@@ -300,28 +338,25 @@ export function connectorRows(input: ConnectorRowsInput): ReactNode[] {
               setPage({ kind: 'composio', app: connection.app, label: connection.label })
             }
           />
-        )
-        break
+        ]
       }
       case 'composio-problem': {
-        const { problem } = entry
-        const fix = composioFix(problem)
-        rows.push(
+        const fix = composioFix(entry.problem)
+        return [
           <ListRow
             key={entry.key}
             leading={<Blocks size={ICON} color={colors.textSecondary} />}
             title={title}
-            subtitle={composioProblemLine(problem, t)}
+            subtitle={composioProblemLine(entry.problem, t)}
             subtitleColor={colors.agentQuestion}
             subtitleLines={1}
             onPress={fix.onPress}
             accessory={fix.button}
           />
-        )
-        break
+        ]
       }
       case 'app':
-        rows.push(
+        return [
           <ToolRow
             key={entry.key}
             title={title}
@@ -344,11 +379,12 @@ export function connectorRows(input: ConnectorRowsInput): ReactNode[] {
             disabled={!input.online}
             onOpen={(signIn) => setPage({ kind: 'tool', name: entry.tool.name, signIn })}
           />
-        )
-        break
+        ]
+      // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- a new connector must fail the type check here, not vanish.
+      default:
+        return entry satisfies never
     }
-  }
-  return rows
+  })
 }
 
 function composioProblemLine(problem: 'key' | 'unread', t: Translate): string {

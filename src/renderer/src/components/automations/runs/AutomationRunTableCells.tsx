@@ -6,11 +6,14 @@ import type {
   AutomationRun,
   AutomationRunStatus
 } from '../../../../../shared/automations/history/automation-run'
+import type { Worktree } from '../../../../../shared/worktree/types'
+import type { AutomationRunsDashboardRun } from './automation-runs-dashboard-model'
 import { formatAutomationDateTime } from '../automation-page-parts'
-import { formatAutomationCost } from './automation-usage-model'
+import { formatAutomationCost, getAutomationUsageStatusLabel } from './automation-usage-model'
 import { AutomationRunStatusLabel } from './AutomationRunStatusDot'
 import { formatAutomationRunLabel } from './automation-run-identity-label'
-import type { AutomationRunWorkspaceDisplay } from './automation-run-workspace-display'
+import { automationRunOccurrenceLabel } from './automation-run-occurrences'
+import { getAutomationRunWorkspaceDisplay } from './automation-run-workspace-display'
 
 // Run | Result | Workspace | Spend — shared by an automation's history and the Runs page.
 export const AUTOMATION_RUN_TABLE_GRID_CLASS = `grid ${LIST_TABLE_SPAN_TRACKS_CLASS} grid-cols-[minmax(9rem,1fr)_minmax(6rem,8.5rem)_minmax(8rem,1.2fr)_minmax(4rem,5rem)] gap-3`
@@ -40,17 +43,68 @@ export function AutomationRunTableHeaderCells({
   )
 }
 
-export function AutomationRunIdentityCell({
+// Row-size estimates add this for folded runs, which render the occurrence line.
+export const AUTOMATION_RUN_OCCURRENCE_LINE_PX = 20
+
+type RunCellsProps = {
+  worktree: Pick<Worktree, 'displayName'> | null
+} & (
+  | { run: AutomationRun; automationName?: never }
+  | { run: AutomationRunsDashboardRun; automationName: string }
+)
+
+export const AutomationRunTableCells = React.memo(function AutomationRunTableCells({
   run,
-  extra
-}: {
-  run: { runNumber?: number; scheduledFor: number }
-  /** A further line, such as folded occurrences. */
-  extra?: React.ReactNode
-}): React.JSX.Element {
+  automationName,
+  worktree
+}: RunCellsProps): React.JSX.Element {
+  const t = useTranslate()
+  const intlLocale = useIntlLocale()
+  return (
+    <>
+      <AutomationRunIdentityCell
+        runNumber={run.runNumber}
+        scheduledFor={run.scheduledFor}
+        occurrenceCount={run.occurrenceCount}
+        lastOccurrenceAt={run.lastOccurrenceAt}
+      />
+      {automationName !== undefined ? (
+        <div className="min-w-0 truncate" title={automationName}>
+          {automationName}
+        </div>
+      ) : null}
+      <AutomationRunResultCell
+        status={run.status}
+        run={automationName === undefined ? run : undefined}
+      />
+      <AutomationRunWorkspaceCell
+        workspaceId={run.workspaceId}
+        workspaceDisplayName={run.workspaceDisplayName}
+        worktree={worktree}
+      />
+      {automationName === undefined ? (
+        <AutomationRunSpendCell
+          estimatedCostUsd={run.usage?.estimatedCostUsd}
+          usageKnown={run.usage?.status === 'known'}
+          title={getAutomationUsageStatusLabel(run.usage, t, intlLocale)}
+        />
+      ) : (
+        <AutomationRunSpendCell
+          estimatedCostUsd={run.estimatedCostUsd}
+          usageKnown={run.usageKnown}
+        />
+      )}
+    </>
+  )
+})
+
+function AutomationRunIdentityCell(
+  run: Pick<AutomationRun, 'runNumber' | 'scheduledFor' | 'occurrenceCount' | 'lastOccurrenceAt'>
+): React.JSX.Element {
   const t = useTranslate()
   const intlLocale = useIntlLocale()
   const hasNumber = typeof run.runNumber === 'number'
+  const occurrenceLabel = automationRunOccurrenceLabel(run, t, intlLocale)
   return (
     <div className="min-w-0">
       <div className="truncate font-medium">{formatAutomationRunLabel(run, t, intlLocale)}</div>
@@ -59,7 +113,15 @@ export function AutomationRunIdentityCell({
           {formatAutomationDateTime(run.scheduledFor, t, intlLocale)}
         </div>
       ) : null}
-      {extra}
+      {/* The row's own date is the first occurrence; only this line says it recurred. */}
+      {occurrenceLabel ? (
+        <div
+          data-testid="automation-run-occurrences"
+          className="mt-1 truncate text-xs text-foreground"
+        >
+          {occurrenceLabel}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -79,11 +141,13 @@ export function AutomationRunResultCell({
   )
 }
 
-export function AutomationRunWorkspaceCell({
-  display
-}: {
-  display: AutomationRunWorkspaceDisplay
-}): React.JSX.Element {
+function AutomationRunWorkspaceCell(
+  props: Pick<AutomationRun, 'workspaceId' | 'workspaceDisplayName'> & {
+    worktree: RunCellsProps['worktree']
+  }
+): React.JSX.Element {
+  const t = useTranslate()
+  const display = getAutomationRunWorkspaceDisplay({ run: props, worktree: props.worktree }, t)
   return (
     <div
       className={cn(
@@ -97,7 +161,7 @@ export function AutomationRunWorkspaceCell({
   )
 }
 
-export function AutomationRunSpendCell({
+const AutomationRunSpendCell = React.memo(function AutomationRunSpendCell({
   estimatedCostUsd,
   usageKnown,
   title
@@ -118,4 +182,4 @@ export function AutomationRunSpendCell({
       {formatAutomationCost(estimatedCostUsd, t)}
     </div>
   )
-}
+})

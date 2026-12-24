@@ -6,7 +6,10 @@ import {
 } from '../../scheduling-automations/yunxiao-todo-pool-claim-reconciliation'
 import { migrateAutomationOwners } from '../../../automations/ownership/automation-owner-migration'
 import { reseedLoadedAutomationZones } from '../../scheduling-automations/automation-zone-reseed'
-import { consumeLoadedAutomationRunsUnchanged } from '../automation-state/automation-runs-change-tracker'
+import {
+  consumeLoadedAutomationRunsMalformed,
+  consumeLoadedAutomationRunsUnchanged
+} from '../automation-state/automation-runs-change-tracker'
 import type { StoreRuntimeState } from '../store-runtime-state'
 
 /**
@@ -24,7 +27,8 @@ export function migrateLoadedAutomations<T extends PersistedState>(
   }
   runtime.automationRunsChanges.initializeFromLoad(
     consumeLoadedAutomationRunsUnchanged(contexts.state.automationRuns),
-    contexts.state.automationRuns
+    contexts.state.automationRuns,
+    consumeLoadedAutomationRunsMalformed(loaded.automationRuns)
   )
   const completedYunxiaoTodoPoolClaims = reconcileYunxiaoTodoPoolClaims({
     ...loaded,

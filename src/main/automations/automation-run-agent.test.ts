@@ -3,7 +3,7 @@ import type { Automation, AutomationRun } from '../../shared/automations-types'
 import type { TuiAgent } from '../../shared/agent-launch/catalog/tui-agent'
 import type { Repo } from '../../shared/repository/repo-types'
 import type { Store } from '../persistence'
-import type { AutomationRunWriter } from './run-history/run-writer'
+import type { CancellableRunWriter } from './run-history/run-writer'
 import { requestAutomationDispatch } from './dispatch/automation-dispatch-request'
 import { resolveAutomationRunAgent } from './automation-run-agent'
 
@@ -125,10 +125,12 @@ async function dispatchThroughLauncher(agentId: TuiAgent): Promise<Automation | 
     updateRun: async (args: { runId: string; status: AutomationRun['status'] }) => {
       run = { ...run, status: args.status }
       return run
-    }
+    },
+    trackCompletion: () => {},
+    moveChat: () => {}
   }
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: requestAutomationDispatch only calls runs.updateRun on this dispatch path
-  const runs = runsStub as unknown as AutomationRunWriter
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: requestAutomationDispatch only calls updateRun/trackCompletion/moveChat on this dispatch path
+  const runs = runsStub as unknown as CancellableRunWriter
   const storeStub = {
     listAutomationRuns: () => [run],
     listAutomations: () => [automation],

@@ -39,7 +39,6 @@ export function useSourceControlAi({
   commitMessage,
   commitError,
   pushRecoveryPrompt,
-  updateSettings,
   updateSettingsOrThrow,
   updateRepo,
   openSettingsTarget,
@@ -114,7 +113,6 @@ export function useSourceControlAi({
   } = useSourceControlAiRecipeSaves({
     repoHostId,
     getStoreState,
-    updateSettings,
     updateSettingsOrThrow,
     updateRepo
   })

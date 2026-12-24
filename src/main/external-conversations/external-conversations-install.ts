@@ -1,27 +1,32 @@
 import type { RuntimeStore } from '../runtime/construction/runtime-store-contract'
 import {
   installLeaveLines,
+  leaveLineReplyId,
   leaveLines,
   type LeaveLinesCloud
 } from './external-conversation-leave-lines'
+import { localLeaveLineJournalDeps } from './local-connector-replies'
 import type { AgentTransitionDetector } from '../agent-hooks/observations/agent-transition-detector'
 import type { RuntimeWorktreeLifecycleEvent } from '../runtime/workspaces/lifecycle/worktree-lifecycle-event'
-import { isRefOf } from '../../shared/connector-place-names'
+import { createRuntimePlaceNamer, type LarkPlaceNameResolver } from './external-conversation-place'
 import type { ConnectorRefResolver } from '../connector-cloud/connector-ref-resolution'
 import type { Bot } from '../../shared/bot-types'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { SlackMirror } from './slack-mirror'
-import { connectorAskerImages } from './connector-asker-images'
-import { postConnectorAction } from '../connector-cloud/connector-actions'
-import { cloudConversation } from '../../shared/connectors/connector-cloud-contract'
 import { getAgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store-registry'
+import { SlackMirror } from './slack-mirror'
+import { connectorTurnImages } from './connector-turn-images'
 import type { SlackMirrorCloud } from './slack-mirror-cloud'
 import { DeliveryReceipts, type DeliveryReceiptDb } from './external-conversation-delivery-receipts'
+import { orchestrationDbClassLoading } from '../runtime/orchestration/db/orchestration-db-class'
 import type { ExternalConversationLinkStore } from './external-conversation-links'
 import { markThreadSeen } from './external-conversation-link-writes'
 import type { ConnectorInboundFile, DingTalkFileDownload } from './external-conversation-types'
 import { ExternalConversationSeam } from './external-conversation-seam'
-import { connectorReplyOutbox } from './external-conversation-reply-outbox-install'
+import type { UnlinkedConversation } from './external-conversation-host'
+import {
+  connectorReplyOutbox,
+  type ConnectorReplyOutbox
+} from './external-conversation-reply-outbox-install'
 import { endRestartCutTurns, heldTurnEnds } from './external-conversation-restart-cuts'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { canonicalOrcaSessionId } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
@@ -35,6 +40,10 @@ import {
   CONNECTOR_CLOUD_PROMPTS_AUDIENCE_FEATURE,
   type ConnectorCloudFeature
 } from '../../shared/connector-cloud-features'
+import { ownsHostReadMarks } from '../bots/team-share/teammate-rules'
+import type { RpcCallerScope } from '../runtime/rpc/callers/rpc-caller-scope'
+import { runtimeChatHost } from './external-conversation-chat'
+import { wakeReplyDrainers } from './connector-replies-filled'
 
 /** The seam is local and subscribes to nothing until watched, so it lives for the process, built on first use. */
 export function installExternalConversations(
@@ -46,11 +55,13 @@ export function installExternalConversations(
     | null,
   runtime: {
     getOrchestrationDb: () => DeliveryReceiptDb & OrchestrationDb
+    getExistingOrchestrationDb: BotConversationActsForSources['getExistingOrchestrationDb']
     listAutomationRuns: BotConversationActsForSources['listAutomationRuns']
     showAutomation: BotConversationActsForSources['showAutomation']
     onWorktreeLifecycle: (listener: (event: RuntimeWorktreeLifecycleEvent) => void) => () => void
     agentTransitions: Pick<AgentTransitionDetector, 'latestRow' | 'subscribe'>
     onConversationLinked?: () => void
+    onConversationUnlinked?: (dropped: UnlinkedConversation) => void
     ensureStructuredAgentSessionHost?: () => Promise<unknown>
     /** Settles once this start continued what the last run cut, naming what it did not. */
     structuredAgentSessionLaunchContinuation?: {
@@ -78,13 +89,16 @@ export function installExternalConversations(
       }): Promise<ConnectorInboundFile[]>
       placeLabel(botId: string, placeId: string): string | null
     } | null
+    telegramHost?: { repliesFilled(): void } | null
+    larkHost?: { repliesFilled(): void; placeNames?: { resolve: LarkPlaceNameResolver } } | null
+    botItems?: { slackDrain?: { onConversationSettled(externalId?: string): void } | null }
   }
 ): {
   current(): ExternalConversationSeam | null
   /** Posts the owner's Orca-typed messages to their bot chats' Slack threads; lives with the seam. */
   slackMirror(): SlackMirror | null
-  /** A bot thread in this chat is no longer new, on every client. */
-  threadSeen(sessionId: string): void
+  /** A bot thread in this chat is no longer new, on every client; a teammate's read leaves it (rule 6). */
+  threadSeen(sessionId: string, reader: RpcCallerScope | undefined): void
 } {
   if (!store) {
     return { current: () => null, slackMirror: () => null, threadSeen: () => {} }
@@ -111,22 +125,25 @@ export function installExternalConversations(
         onLinked: linked,
         signal
       })
-    let replyOutbox: ReturnType<typeof connectorReplyOutbox> | null = null
+    let replyOutbox: ConnectorReplyOutbox | null = null
     const lines = leaveLines({
       store,
       cloud: () => runtime.getConnectorCloud?.() ?? null,
+      ...localLeaveLineJournalDeps(
+        () => Promise.resolve(runtime.ensureStructuredAgentSessionHost?.()),
+        () => getStructuredAgentSessionHost()?.deps.store.connectorReplies() ?? null,
+        () => wakeReplyDrainers(runtime),
+        leaveLineReplyId
+      ),
       ...(store.flushPendingOrThrowAsync
-        ? { flush: () => store.flushPendingOrThrowAsync!({ drainToStableGeneration: false }) }
-        : {}),
-      answerPending: (link, turnId) =>
-        // At startup the chat host may not be in yet: read the outbox only once it is. A read that
-        // fails rejects, so the line tries again rather than going before an answer.
-        Promise.resolve(runtime.ensureStructuredAgentSessionHost?.()).then(
-          async () =>
-            (await getStructuredAgentSessionHost()
-              ?.deps.store.connectorReplies()
-              ?.unsentAnswer(link.sessionId, link, turnId)) === true
-        )
+        ? {
+            flush: () =>
+              store.flushPendingOrThrowAsync!({
+                drainToStableGeneration: false,
+                trackedOnly: true
+              })
+          }
+        : {})
     })
     installLeaveLines(lines)
     const restartCuts = heldTurnEnds(() => seam)
@@ -140,13 +157,24 @@ export function installExternalConversations(
       watched: () => {
         mirror?.flushHeld()
         restartCuts.flush()
+        replyOutbox?.flushLocalTurnReplies()
         // Lines a quit or a reset cut short; a turn still running posts its own as it ends.
         lines.resume((link) => seam?.replyTarget(link.paneKey)?.turnId ?? null)
       },
       replyFill: () => replyOutbox?.fill ?? null,
+      enqueueLocalTurnReply: (event, mode) =>
+        replyOutbox?.enqueueLocalTurnReply(event, mode) ?? false,
+      unwatchedChatHost: runtimeChatHost({
+        ensureStructuredAgentSessionHost: async () => {
+          await runtime.ensureStructuredAgentSessionHost?.()
+        }
+      }),
       replyAdmitted: (sessionId) => replyOutbox?.admitted(sessionId),
       store,
-      receipts: new DeliveryReceipts(() => runtime.getOrchestrationDb()),
+      receipts: new DeliveryReceipts(
+        () => runtime.getOrchestrationDb(),
+        orchestrationDbClassLoading
+      ),
       onWorkspaceRemoved: (listener) =>
         runtime.onWorktreeLifecycle((event) => {
           if (event.kind === 'removed') {
@@ -156,36 +184,13 @@ export function installExternalConversations(
       readHookRow: (paneKey) => runtime.agentTransitions.latestRow(paneKey),
       onAgentPaneChange: (listener) => runtime.agentTransitions.subscribe(listener),
       onLinked: () => runtime.onConversationLinked?.(),
-      // Through the cloud a bot's own `read --download` goes through, into the attachment store;
-      // DingTalk downloads locally inside deliverToChat after Stream ACK.
+      onUnlinked: (dropped) => runtime.onConversationUnlinked?.(dropped),
+      onTurnEndSettled: (id) => runtime.botItems?.slackDrain?.onConversationSettled(id),
+      chatHost: getStructuredAgentSessionHost,
+      // Cloud downloads through Orca Cloud's `read --download`; DingTalk downloads locally after Stream ACK.
       askerImages: (() => {
-        const cloudImages = connectorAskerImages({
-          read: async ({ botId, ref, fileId, conversation }, imageSignal) => {
-            const cloud = runtime.getConnectorCloud?.()
-            const about = cloudConversation(conversation)
-            // A cloud that can't stream a file leaves it to the agent's own download.
-            if (!cloud?.cloudFeatures()?.has('files.direct' satisfies ConnectorCloudFeature)) {
-              return null
-            }
-            return await postConnectorAction(
-              cloud,
-              {
-                botId,
-                verb: 'read',
-                ref,
-                args: { download: fileId, stream: true },
-                ...(about ? { conversation: about } : {})
-              },
-              imageSignal
-            )
-          },
-          store: async (name, bytes) => {
-            const attachments = getAgentSessionAttachmentStore()
-            if (!attachments) {
-              throw new Error('no attachment store')
-            }
-            return await attachments.storeFile(name, bytes)
-          }
+        const cloudImages = connectorTurnImages({
+          cloud: () => runtime.getConnectorCloud?.() ?? null
         })
         return async (request) => {
           if (request.conversation.source === 'dingtalk') {
@@ -219,16 +224,7 @@ export function installExternalConversations(
           })) ?? []
         )
       },
-      // An older cloud without refs names no channel; DingTalk resolves from its local route metadata.
-      nameChannel: async (botId, channelId) => {
-        const dingtalkLabel = runtime.getDingTalk?.()?.placeLabel(botId, channelId)
-        if (dingtalkLabel) {
-          return dingtalkLabel
-        }
-        const resolve = runtime.getConnectorCloud?.()?.refResolver()
-        const label = resolve ? (await resolve(botId, 'slack', 'place', channelId)).label : null
-        return label && !isRefOf('slack', label) ? label : null
-      },
+      namePlace: createRuntimePlaceNamer(runtime),
       // Keyed by the chat's /clear root, as it was recorded.
       actsForOf: (sessionId) => {
         const recorded = readBotConversationActsFor(
@@ -261,8 +257,8 @@ export function installExternalConversations(
   return {
     current,
     slackMirror: () => (current(), mirror),
-    threadSeen: (sessionId) => {
-      if (markThreadSeen(store, sessionId)) {
+    threadSeen: (sessionId, reader) => {
+      if (ownsHostReadMarks(reader) && markThreadSeen(store, sessionId)) {
         runtime.onConversationLinked?.()
       }
     }

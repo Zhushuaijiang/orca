@@ -643,6 +643,7 @@ describe('DingTalkHostService', () => {
       workLinks: async () => [],
       promptsAudience: () => true,
       turnOpener: () => null,
+      asyncQuestionOpener: () => null,
       keepAdoptedTurn: () => {}
     })
 
