@@ -19,6 +19,7 @@ Subcommands:
   selftest      Offline self-test verifying Markdown parsing, redaction, and script generation.
 """
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -56,13 +57,59 @@ def extract_http_url(text):
     return ''
 
 
+_ZONE_ID_RE = re.compile(r'^[A-Za-z0-9._-]+$')
+
+
 def extract_host_port(text, default_port=5432):
-    m = re.search(r'([A-Za-z0-9._-]+):(\d+)', text)
-    if m:
-        return m.group(1), int(m.group(2))
-    m2 = re.search(r'(\d{1,3}(?:\.\d{1,3}){3})', text)
-    if m2:
-        return m2.group(1), int(default_port)
+    s = text.strip()
+    m_v6 = re.search(r'\[([0-9A-Fa-f:.A-Za-z0-9%_-]+)\](?::([^\s,;`|]*))?', s)
+    if m_v6:
+        host, port_tok = m_v6.group(1), m_v6.group(2)
+        base, sep, zone = host.partition('%')
+        if sep and not _ZONE_ID_RE.match(zone):
+            return '', int(default_port)
+        try:
+            ipaddress.ip_address(base)
+        except ValueError:
+            return '', int(default_port)
+        if port_tok is None:
+            return host, int(default_port)
+        if not re.match(r'^\d+$', port_tok):
+            return '', int(default_port)
+        port = int(port_tok)
+        return (host, port) if 1 <= port <= 65535 else ('', int(default_port))
+    m_lbl_v4 = re.search(r'[^\s:：]+[:：]\s*(\d{1,3}(?:\.\d{1,3}){3}):(\d+)(?![A-Za-z0-9.:])', s)
+    if m_lbl_v4:
+        ip_s, port_s = m_lbl_v4.group(1), m_lbl_v4.group(2)
+        try:
+            ipaddress.IPv4Address(ip_s)
+        except ValueError:
+            return '', int(default_port)
+        port = int(port_s)
+        return (ip_s, port) if 1 <= port <= 65535 else ('', int(default_port))
+    m_v4p = re.search(r'(?<![A-Za-z0-9._:%-])([A-Za-z0-9._-]+):(\d+)(?![A-Za-z0-9.:])', s)
+    if m_v4p:
+        host, port_s = m_v4p.group(1), m_v4p.group(2)
+        if not re.match(r'^[A-Za-z0-9]', host) or '..' in host:
+            return '', int(default_port)
+        if re.match(r'^\d+(?:\.\d+)*$', host):
+            try:
+                ipaddress.IPv4Address(host)
+            except ValueError:
+                return '', int(default_port)
+        port = int(port_s)
+        return (host, port) if 1 <= port <= 65535 else ('', int(default_port))
+    for tok in re.split(r'[\s,`]+', s):
+        if not tok:
+            continue
+        base, sep, zone = tok.partition('%')
+        if sep and not _ZONE_ID_RE.match(zone):
+            continue
+        try:
+            ipaddress.ip_address(base)
+            return tok, int(default_port)
+        except ValueError:
+            pass
     return '', int(default_port)
 
 
@@ -339,6 +386,7 @@ def cmd_pg_query(args):
             '--port', str(pg['port']),
             '--user', pg['user'],
             '--dbname', args.dbname,
+            '--sslmode', args.sslmode,
             '--max-rows', str(args.max_rows),
             '--out', ps1_path,
         ]
@@ -423,6 +471,7 @@ def build_parser():
     pg.add_argument('--env-md', required=True, help='Path to hospital environment .md file')
     pg.add_argument('--output-prefix', required=True, help='Screenshot output prefix')
     pg.add_argument('--dbname', default='df_his', help='Database name (default: df_his)')
+    pg.add_argument('--sslmode', choices=('disable', 'prefer', 'require'), default='prefer', help='PostgreSQL TLS mode aligned with libpq (default: prefer; prefer/require do not verify certificates)')
     pg.add_argument('--sql', action='append', required=True, help='Read-only SELECT query (repeatable)')
     pg.add_argument('--max-rows', type=int, default=10, help='Max rows printed per query')
     add_common_todesk_args(pg, default_wait=5000)

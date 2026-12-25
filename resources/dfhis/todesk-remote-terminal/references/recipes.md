@@ -120,9 +120,15 @@ $svcs | ForEach-Object { Write-Output ($_.id + ' | ' + $_.name) }
 
 ### MCP 方式（首选：`todesk_pg_readonly`）
 
-直接调用 `todesk_pg_readonly(env_md_path="<医院环境信息>.md", sql="SELECT ...", dbname="df_his", max_rows=12)`：
+直接调用 `todesk_pg_readonly(env_md_path="<医院环境信息>.md", sql="SELECT ...", dbname="df_his", sslmode="prefer", max_rows=12)`：
 - 远端自动依次探测：`python`（Python 3） → `py -3` → `node`（含 `C:\Program Files\nodejs\node.exe`、`C:\Program Files (x86)\nodejs\node.exe`、`%LOCALAPPDATA%\Programs\nodejs\node.exe`）；
-- Python 3 与 Node.js 均使用零依赖原生 PostgreSQL v3 线协议（支持 Trust / Cleartext / MD5 / SCRAM-SHA-256）；
+- Python 3 与 Node.js 均使用零依赖原生 PostgreSQL v3 线协议（支持 Trust / Cleartext / MD5 / SCRAM-SHA-256）及 8 字节 `SSLRequest` + TLS 握手升级：
+  - `sslmode` 仅接受精确小写 `disable` / `prefer`（默认）/ `require`（省略或 `null` 取 `prefer`，与 CLI `choices` 一致；不读取宿主 `PGSSLMODE`，防本地 `verify-full` 误伤）；
+  - **证书边界（对齐 libpq）**：`prefer` 与 `require` 仅加密传输、**不校验证书链或主机名**（适配医院内网 IP + 自签证书只读排障；强校验 `verify-ca`/`verify-full` 为后续预留扩展）；仅非 IP 域名传递 SNI（规避 RFC 6066 IP 字面量告警）；
+  - **降级边界**：`require` 下遇到 `N`/EOF/TCP RST/`E`/缺 SSL/TLS 模块一律立即失败不降级；`prefer` 下服务端一旦响应 `S`，TLS 握手失败同样硬失败不回退明文；`prefer` 仅在服务端回 `N`、SSLRequest 阶段 EOF/RST/`E`（按 16s 总预算重连 1 次跳过 SSLRequest）或远端 Python/Node 缺 `ssl`/`tls` 模块（打印 `PG_WARN:SSL_UNAVAILABLE_FALLBACK_PLAIN`）时回退明文；
+  - **结构化返回字段**：返回 `sslModeRequested` 与 `tlsEstablished`（`true`/`false`/`null`，由远端头部 `PG_TLS=1/0` 首次值锁定驱动，查表结果区不可覆盖）；`ok: true` 仅代表远端 PowerShell 探针执行至 `END <tag>`，连接/SQL 错误须结合 `terminalText`、`pgErrorCode` 与 `pgErrorHint` 判断；
+  - **`no encryption` / `SSL off` 排查**：当服务端因 `hostssl` 返回 `pg_hba.conf ... no encryption`（PG <14 亦涵盖 `SSL off`，中文含全角/半角标点的 `未加密`/`无加密` 与 `无加密的 pg_hba.conf 记录`）时，远端在截断前识别 `M` 字段并独立输出 `PG_HINT=SSL_REQUIRED_NO_ENCRYPTION`（清洗 `\x00` 与全部换行/行分隔符，防 Win32 剪贴板截断与控制行伪造），宿主自动展开 `pgErrorHint`（若同时命中 `PG_WARN:SSL_UNAVAILABLE_FALLBACK_PLAIN`，会直接提示远端运行时缺 SSL/TLS 组件）；
+  - **OCR 视窗固有限制**：`raw_output=False` 时 `Out-Chunk`（`m=2`，单行最多 `168` 字符）可能截断极长 `PG_EX:` 尾部（前缀错误码与独立 `PG_HINT=` 仍完整保留）；若查询输出超过 30+ 行并发生滚屏，头部 `PG_TLS=0/1` 可能滑出视窗导致 `tlsEstablished: null`，需要完整回传时请显式传 `transport="clipboard"`；
 - 两条分支执行**完全等价**的只读安全门禁：
   1. 本地 `validate_readonly_sql` 单语句白名单（仅允许 `SELECT/WITH/SHOW/EXPLAIN/VALUES`，禁用 `$` dollar-quote 与写/管理函数）；
   2. 会话级 `SET default_transaction_read_only = on`；
@@ -130,16 +136,18 @@ $svcs | ForEach-Object { Write-Output ($_.id + ' | ' + $_.name) }
   4. 密码仅经 `$env:PG_PASS` 内存传递并在 `finally` 中 `ZeroFreeBSTR` + 清理环境变量；
   5. 若远端同时缺少 Python 3 与 Node.js，明确返回 `REMOTE_PG_RUNTIME_NOT_FOUND`。
 
-### 命令行生成独立探针脚本
+### 命令行生成独立探针脚本（或 `hospital_env_runner.py pg-query --sslmode prefer`）
 
 ```bash
 SKILL_DIR="$HOME/.agents/skills/todesk-remote-terminal"
 python3 -I -X utf8 "$SKILL_DIR/scripts/build_pg_probe.py" \
-  --host 10.0.0.11 --port 5000 --user df_zhushuju --dbname df_his \
+  --host 10.0.0.11 --port 5000 --user df_zhushuju --dbname df_his --sslmode prefer \
   --sql "SELECT current_database(), now()" \
   --raw-output --out "$TMPDIR/pg_probe.ps1"
 python3 -I "$SKILL_DIR/scripts/pscheck.py" "$TMPDIR/pg_probe.ps1"
 ```
+
+> **技能更新发布顺序提醒**：Orca 启动后台刷新链会自动升级未手改且匹配 manifest 哈希的技能，因此改动发布时须按 **① 双仓（`dfhis-skills` + `orca/resources/dfhis/todesk-remote-terminal`）同步推送并回读 SHA → ② 发布 `192.168.1.10:18800`（`to-pool`/`promote`/`rebuild-zip` + 双端逐文件 SHA-256 回读）→ ③ 再经 Orca 刷新（或连同 `.orca-dfhis-workflow-pack.json` 哈希一并更新）收敛本机副本** 的顺序执行。
 
 ---
 

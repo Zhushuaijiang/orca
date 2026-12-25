@@ -6224,8 +6224,11 @@ def cmd_selftest(args):
             r_chk = subprocess.run([sys.executable, '-I', PSCHECK_PATH, out_ps1], capture_output=True, text=True, timeout=20)
             assert r_chk.returncode == 0, f'pscheck on generated pg probe failed: {r_chk.stdout} {r_chk.stderr}'
             with open(out_ps1, 'rb') as f:
-                pg_wrapped, _ = build_ps_wrapper(f.read())
-            assert len(pg_wrapped) < 7900, f'PG probe wrapper exceeded ConPTY cap: {len(pg_wrapped)}'
+                pg_deliv = build_ps_delivery_units(f.read())
+            assert pg_deliv['chunked'] is True, f'Expected chunked PG delivery: {pg_deliv}'
+            assert 1 <= pg_deliv['data_chunks'] <= MAX_CHUNK_COUNT, f"PG probe chunks out of range: {pg_deliv['data_chunks']}"
+            assert all(len(u) <= CHUNK_DATA_MAX_CHARS for u in pg_deliv['units'][:-1]), 'PG data chunk exceeded max length'
+            assert len(pg_deliv['units'][-1]) <= CHUNK_FINAL_MAX_CHARS, 'PG final chunk exceeded max length'
 
     if os.path.isfile(ENV_RUNNER_PATH):
         r_env = subprocess.run([sys.executable, '-I', ENV_RUNNER_PATH, 'selftest'], capture_output=True, text=True, timeout=20)

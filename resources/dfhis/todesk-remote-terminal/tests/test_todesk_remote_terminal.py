@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Comprehensive offline unit tests for Orca's built-in `his-remote-ops` MCP & `todesk-remote-terminal` skill."""
 import base64
+import datetime
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import os
+import re
+import shutil
 import socket
+import ssl
 import struct
 import subprocess
 import sys
@@ -107,9 +112,13 @@ class MockPgV3Server:
             return
         with conn:
             conn.settimeout(5)
-            # Startup packet: length + protocol 196608 + params
+            # Startup packet: length + protocol 196608 + params (handle SSLRequest 80877103 -> 'N' for plaintext mock)
             ln = struct.unpack('!I', self._recv_exact(conn, 4))[0]
             _startup = self._recv_exact(conn, ln - 4)
+            if ln == 8 and struct.unpack('!I', _startup)[0] == build_pg_probe.PG_SSL_REQUEST_CODE:
+                conn.sendall(b'N')
+                ln = struct.unpack('!I', self._recv_exact(conn, 4))[0]
+                _startup = self._recv_exact(conn, ln - 4)
 
             if self.auth_mode == 'cleartext':
                 conn.sendall(_pg_msg(b'R', struct.pack('!I', 3)))
@@ -558,11 +567,14 @@ class TestPgMultiRuntimeAndReadOnlyGuards(unittest.TestCase):
         self.assertIn('ZeroFreeBSTR', ps1)
         self.assertIn('Remove-Item Env:PG_PASS', ps1)
 
-        # Must remain below ConPTY 7900-char cap even when wrapped with clipboard transport
+        # Must satisfy runtime chunked delivery bounds (single-line 7900 cap in build_ps_wrapper stays untouched)
         clip_ps1 = todesk_exec.build_clipboard_wrapper_ps1(ps1, 'a1b2c3d4e5f6', utf8_native=True, also_print=True)
         self.assertEqual(pscheck.check_text(clip_ps1.encode('utf-8')), [])
-        wrapped, _ = todesk_exec.build_ps_wrapper(clip_ps1.encode('utf-8'))
-        self.assertLess(len(wrapped), 7900)
+        pg_deliv = todesk_exec.build_ps_delivery_units(clip_ps1.encode('utf-8'))
+        self.assertTrue(pg_deliv['chunked'])
+        self.assertTrue(1 <= pg_deliv['data_chunks'] <= todesk_exec.MAX_CHUNK_COUNT)
+        self.assertTrue(all(len(u) <= todesk_exec.CHUNK_DATA_MAX_CHARS for u in pg_deliv['units'][:-1]))
+        self.assertLessEqual(len(pg_deliv['units'][-1]), todesk_exec.CHUNK_FINAL_MAX_CHARS)
 
     def test_readonly_sql_guard_blocks_mutations_escape_literals_and_nested_comments(self):
         for bad in (
@@ -660,6 +672,1301 @@ class TestPgMultiRuntimeAndReadOnlyGuards(unittest.TestCase):
                 self.assertIn('Q0[0] id=1 | name=正常中文值', proc.stdout)
                 self.assertIn('Q0[1] id=2 | name=None', proc.stdout)
                 self.assertNotIn('Q0[2]', proc.stdout)
+
+
+def _pg_error_msg(severity, sqlstate, message, extra_fields=None):
+    parts = [
+        b'S' + severity.encode('utf-8') + b'\x00',
+        b'V' + severity.encode('utf-8') + b'\x00',
+        b'C' + sqlstate.encode('utf-8') + b'\x00',
+        b'M' + message.encode('utf-8') + b'\x00',
+    ]
+    for k, v in (extra_fields or []):
+        parts.append(k.encode('ascii') + v + b'\x00')
+    parts.append(b'\x00')
+    return _pg_msg(b'E', b''.join(parts))
+
+
+def _make_temp_tls_cert(cert_dir):
+    cert_path = os.path.join(cert_dir, 'srv.crt')
+    key_path = os.path.join(cert_dir, 'srv.key')
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from cryptography.x509.oid import NameOID
+
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'localhost')])
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(issuer)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(days=1))
+            .add_extension(
+                x509.SubjectAlternativeName([
+                    x509.DNSName('localhost'),
+                    x509.IPAddress(ipaddress.IPv4Address('127.0.0.1')),
+                    x509.IPAddress(ipaddress.IPv6Address('::1')),
+                ]),
+                critical=False,
+            )
+            .sign(key, hashes.SHA256())
+        )
+        with open(key_path, 'wb') as f:
+            f.write(key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.TraditionalOpenSSL,
+                serialization.NoEncryption(),
+            ))
+        with open(cert_path, 'wb') as f:
+            f.write(cert.public_bytes(serialization.Encoding.PEM))
+    except ImportError:
+        openssl_bin = shutil.which('openssl')
+        if not openssl_bin:
+            raise RuntimeError('Neither cryptography nor openssl available for mock TLS cert generation')
+        subprocess.run(
+            [
+                openssl_bin, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+                '-keyout', key_path, '-out', cert_path, '-days', '1',
+                '-subj', '/CN=localhost',
+            ],
+            check=True, capture_output=True, timeout=15,
+        )
+    return cert_path, key_path
+
+
+class MockPgSslServer:
+    """TCP/TLS mock PostgreSQL v3 server covering SSLRequest edge cases, RST, coalescing, and ErrorResponse."""
+
+    def __init__(
+        self,
+        ssl_behavior='accept',
+        auth_mode='scram',
+        password='test_pg_password',
+        user='ro_user',
+        cert_pair=None,
+        ipv6=False,
+        error_payload=None,
+        query_error_payload=None,
+        rows=None,
+        max_conns=2,
+    ):
+        self.ssl_behavior = ssl_behavior
+        self.auth_mode = auth_mode
+        self.password = password
+        self.user = user
+        self.cert_pair = cert_pair
+        self.ipv6 = ipv6
+        self.error_payload = error_payload
+        self.query_error_payload = query_error_payload
+        self.rows = rows if rows is not None else [
+            ('1', '正常中文值'),
+            ('2', None),
+            ('3', '第三行'),
+        ]
+        self.max_conns = max_conns
+        self.conn_count = 0
+        self.ssl_request_count = 0
+        self.startup_count = 0
+        self.tls_established = False
+        self.auth_verified = False
+        self.scram_channel_binding = None
+        self.received_queries = []
+        self.received_sni = []
+        self.errors = []
+
+        fam = socket.AF_INET6 if ipv6 else socket.AF_INET
+        addr = ('::1', 0) if ipv6 else ('127.0.0.1', 0)
+        self._srv = socket.socket(fam, socket.SOCK_STREAM)
+        self._srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._srv.bind(addr)
+        self.port = self._srv.getsockname()[1]
+        self._srv.listen(4)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._serve_loop, daemon=True)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self._stop.set()
+        try:
+            self._srv.close()
+        except OSError:
+            pass
+        self._thread.join(timeout=4)
+
+    @staticmethod
+    def _recv_exact(conn, n):
+        buf = b''
+        while len(buf) < n:
+            chunk = conn.recv(n - len(buf))
+            if not chunk:
+                raise EOFError('client closed')
+            buf += chunk
+        return buf
+
+    def _build_ssl_ctx(self):
+        cert_path, key_path = self.cert_pair
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert_path, key_path)
+
+        def _sni_cb(_ssl_sock, server_name, _ctx):
+            self.received_sni.append(server_name)
+
+        ctx.sni_callback = _sni_cb
+        return ctx
+
+    def _serve_loop(self):
+        self._srv.settimeout(0.15)
+        while self.conn_count < self.max_conns and not self._stop.is_set():
+            try:
+                raw_conn, _ = self._srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            self.conn_count += 1
+            try:
+                self._handle_conn(raw_conn)
+            except Exception as exc:
+                self.errors.append(f'{type(exc).__name__}: {exc}')
+            finally:
+                try:
+                    raw_conn.close()
+                except OSError:
+                    pass
+
+    def _handle_conn(self, raw_conn):
+        raw_conn.settimeout(4)
+        conn = raw_conn
+        try:
+            self._handle_conn_inner(raw_conn, conn)
+        finally:
+            pass
+
+    def _handle_conn_inner(self, raw_conn, conn):
+        ln = struct.unpack('!I', self._recv_exact(conn, 4))[0]
+        body = self._recv_exact(conn, ln - 4)
+        is_ssl_req = (ln == 8 and struct.unpack('!I', body)[0] == build_pg_probe.PG_SSL_REQUEST_CODE)
+
+        tls_conn = None
+        try:
+            if is_ssl_req:
+                self.ssl_request_count += 1
+                beh = self.ssl_behavior
+                if beh in ('accept', 'accept_require_ssl'):
+                    conn.sendall(b'S')
+                    tls_conn = self._build_ssl_ctx().wrap_socket(conn, server_side=True)
+                    self.tls_established = True
+                    conn = tls_conn
+                elif beh == 'reject_n':
+                    conn.sendall(b'N')
+                elif beh == 'coalesced_after_n':
+                    err_frame = _pg_error_msg('FATAL', '28000', 'coalesced error after N')
+                    conn.sendall(b'N' + err_frame)
+                    try:
+                        conn.settimeout(0.25)
+                        conn.recv(1024)
+                    except OSError:
+                        pass
+                    return
+                elif beh == 'eof_on_ssl_request':
+                    conn.close()
+                    return
+                elif beh == 'rst_on_ssl_request':
+                    conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                    conn.close()
+                    return
+                elif beh == 'error_e_on_ssl_request':
+                    conn.sendall(_pg_error_msg('FATAL', '0A000', 'SSLRequest unsupported by legacy proxy'))
+                    conn.close()
+                    return
+                elif beh == 'bad_tls_after_s':
+                    conn.sendall(b'S')
+                    try:
+                        self._recv_exact(conn, 1)
+                    except EOFError:
+                        return
+                    conn.sendall(b'\x15\x03\x01\x00\x02\x02\x28GARBAGE')
+                    conn.close()
+                    return
+                elif beh == 'trailing_after_s':
+                    conn.sendall(b'S\x00')
+                    try:
+                        conn.settimeout(0.25)
+                        data = conn.recv(64)
+                        if data and not data.startswith(b'\x16'):
+                            self.startup_count += 1
+                    except OSError:
+                        pass
+                    return
+                elif beh == 'garbage_byte':
+                    conn.sendall(b'X')
+                    return
+                else:
+                    raise ValueError(f'Unknown ssl_behavior={beh!r}')
+
+                ln = struct.unpack('!I', self._recv_exact(conn, 4))[0]
+                body = self._recv_exact(conn, ln - 4)
+            else:
+                if self.ssl_behavior == 'accept_require_ssl':
+                    conn.sendall(_pg_error_msg(
+                        'FATAL',
+                        '28000',
+                        'no pg_hba.conf entry for host "192.168.100.200", user "df_zhushuju_readonly", database "df_his_prod", no encryption',
+                    ))
+                    return
+
+            self.startup_count += 1
+            if self.error_payload is not None:
+                conn.sendall(self.error_payload)
+                return
+
+            if self.auth_mode == 'cleartext':
+                conn.sendall(_pg_msg(b'R', struct.pack('!I', 3)))
+                t = self._recv_exact(conn, 1)
+                ml = struct.unpack('!I', self._recv_exact(conn, 4))[0]
+                pw_body = self._recv_exact(conn, ml - 4)
+                assert t == b'p' and pw_body.rstrip(b'\x00').decode('utf-8') == self.password
+                self.auth_verified = True
+                conn.sendall(_pg_msg(b'R', struct.pack('!I', 0)))
+            elif self.auth_mode == 'md5':
+                salt = b'\x11\x22\x33\x44'
+                conn.sendall(_pg_msg(b'R', struct.pack('!I', 5) + salt))
+                t = self._recv_exact(conn, 1)
+                ml = struct.unpack('!I', self._recv_exact(conn, 4))[0]
+                pw_body = self._recv_exact(conn, ml - 4)
+                h1 = hashlib.md5((self.password + self.user).encode('utf-8')).hexdigest().encode('ascii')
+                expected = ('md5' + hashlib.md5(h1 + salt).hexdigest()).encode('ascii')
+                assert t == b'p' and pw_body.rstrip(b'\x00') == expected
+                self.auth_verified = True
+                conn.sendall(_pg_msg(b'R', struct.pack('!I', 0)))
+            elif self.auth_mode == 'scram':
+                conn.sendall(_pg_msg(b'R', struct.pack('!I', 10) + b'SCRAM-SHA-256\x00\x00'))
+                t = self._recv_exact(conn, 1)
+                ml = struct.unpack('!I', self._recv_exact(conn, 4))[0]
+                sasl_init = self._recv_exact(conn, ml - 4)
+                assert t == b'p' and sasl_init.startswith(b'SCRAM-SHA-256\x00')
+                cf_len = struct.unpack('!I', sasl_init[14:18])[0]
+                c_first = sasl_init[18:18 + cf_len].decode('utf-8')
+                c_bare = c_first[3:]
+                c_nonce = c_bare.split('r=', 1)[1]
+                r_full = c_nonce + 'srvnonce99'
+                salt_raw = b'0123456789abcdef'
+                salt_b64 = base64.b64encode(salt_raw).decode('ascii')
+                iters = 4096
+                s_first = f'r={r_full},s={salt_b64},i={iters}'
+                conn.sendall(_pg_msg(b'R', struct.pack('!I', 11) + s_first.encode('utf-8')))
+
+                t2 = self._recv_exact(conn, 1)
+                ml2 = struct.unpack('!I', self._recv_exact(conn, 4))[0]
+                c_final = self._recv_exact(conn, ml2 - 4).decode('utf-8')
+                assert t2 == b'p'
+                c_no_proof, proof_b64 = c_final.rsplit(',p=', 1)
+                self.scram_channel_binding = c_no_proof.split(',', 1)[0]
+                salted = hashlib.pbkdf2_hmac('sha256', self.password.encode('utf-8'), salt_raw, iters)
+                ck = hmac.new(salted, b'Client Key', hashlib.sha256).digest()
+                sk = hashlib.sha256(ck).digest()
+                auth_msg = f'{c_bare},{s_first},{c_no_proof}'.encode('utf-8')
+                csig = hmac.new(sk, auth_msg, hashlib.sha256).digest()
+                expected_proof = base64.b64encode(bytes(a ^ b for a, b in zip(ck, csig))).decode('ascii')
+                assert proof_b64 == expected_proof
+                self.auth_verified = True
+                srv_key = hmac.new(salted, b'Server Key', hashlib.sha256).digest()
+                srv_sig = base64.b64encode(hmac.new(srv_key, auth_msg, hashlib.sha256).digest()).decode('ascii')
+                conn.sendall(_pg_msg(b'R', struct.pack('!I', 12) + f'v={srv_sig}'.encode('utf-8')))
+                conn.sendall(_pg_msg(b'R', struct.pack('!I', 0)))
+            else:
+                self.auth_verified = True
+                conn.sendall(_pg_msg(b'R', struct.pack('!I', 0)))
+
+            conn.sendall(_pg_msg(b'Z', b'I'))
+            while True:
+                try:
+                    t = self._recv_exact(conn, 1)
+                except EOFError:
+                    break
+                ml = struct.unpack('!I', self._recv_exact(conn, 4))[0]
+                q_body = self._recv_exact(conn, ml - 4)
+                if t == b'X':
+                    break
+                if t == b'Q':
+                    sql = q_body.rstrip(b'\x00').decode('utf-8')
+                    self.received_queries.append(sql)
+                    if sql.upper().startswith('SELECT') and self.query_error_payload is not None:
+                        conn.sendall(self.query_error_payload)
+                    elif sql.upper().startswith('SELECT'):
+                        conn.sendall(_pg_row_desc(['id', 'name']))
+                        for row in self.rows:
+                            conn.sendall(_pg_data_row(row))
+                        conn.sendall(_pg_msg(b'C', b'OK\x00'))
+                    else:
+                        conn.sendall(_pg_msg(b'C', b'OK\x00'))
+                    conn.sendall(_pg_msg(b'Z', b'I'))
+        finally:
+            if tls_conn is not None:
+                try:
+                    tls_conn.close()
+                except OSError:
+                    pass
+
+
+class TestPgSslAndErrorHints(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._cert_td = tempfile.TemporaryDirectory()
+        cls.cert_pair = _make_temp_tls_cert(cls._cert_td.name)
+        cls.node_bin = shutil.which('node')
+        if not cls.node_bin:
+            raise AssertionError('node binary is required for dual-runtime PG SSL matrix tests')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._cert_td.cleanup()
+
+    def _run_py(self, host, port, queries, sslmode='prefer', user='ro_user', max_rows=2, hide_ssl=False):
+        py_src = build_pg_probe.build_python_pg_client(
+            host, port, user, 'df_his', queries, capped_max_rows=max_rows, sslmode=sslmode
+        )
+        if hide_ssl:
+            py_src = 'import sys\nsys.modules["ssl"]=None\n' + py_src
+        env = os.environ.copy()
+        env['PG_PASS'] = 'pg_pw_123'
+        return subprocess.run(
+            [sys.executable, '-I', '-X', 'utf8', '-'],
+            input=py_src, env=env, capture_output=True, encoding='utf-8', timeout=15,
+        )
+
+    def _run_node(self, host, port, queries, sslmode='prefer', user='ro_user', max_rows=2):
+        js_src = build_pg_probe.build_node_pg_client(
+            host, port, user, 'df_his', queries, capped_max_rows=max_rows, sslmode=sslmode
+        )
+        env = os.environ.copy()
+        env['PG_PASS'] = 'pg_pw_123'
+        return subprocess.run(
+            [self.node_bin],
+            input=js_src, env=env, capture_output=True, encoding='utf-8', timeout=15,
+        )
+
+    def _run_both(self, srv_kwargs, queries=None, sslmode='prefer', host='127.0.0.1', user='ro_user'):
+        queries = queries or ['SELECT id, name FROM demo']
+        results = {}
+        for rt in ('py', 'node'):
+            with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', user=user, **srv_kwargs) as srv:
+                proc = (
+                    self._run_py(host, srv.port, queries, sslmode=sslmode, user=user)
+                    if rt == 'py'
+                    else self._run_node(host, srv.port, queries, sslmode=sslmode, user=user)
+                )
+                self.assertEqual(proc.returncode, 0, f'{rt} failed: {proc.stderr}')
+                results[rt] = (proc, srv)
+        return results
+
+    def test_ssl_tls_accept_prefer_and_require_all_auth_and_scram_biws(self):
+        # M1, M2, M16: TLS accept across cleartext/md5/scram with SCRAM c=biws and read-only guard intact
+        for sslmode in ('prefer', 'require'):
+            for auth_mode in ('cleartext', 'md5', 'scram'):
+                res = self._run_both({'ssl_behavior': 'accept', 'auth_mode': auth_mode}, sslmode=sslmode)
+                for rt, (proc, srv) in res.items():
+                    self.assertTrue(srv.tls_established, f'{rt} {sslmode} {auth_mode} did not establish TLS')
+                    self.assertTrue(srv.auth_verified, f'{rt} {sslmode} {auth_mode} auth failed')
+                    if auth_mode == 'scram':
+                        self.assertEqual(srv.scram_channel_binding, 'c=biws')
+                    self.assertEqual(srv.received_queries[0], 'SET default_transaction_read_only = on')
+                    self.assertIn('BEGIN TRANSACTION READ ONLY', srv.received_queries[1])
+                    self.assertEqual(srv.received_queries[2], 'SELECT id, name FROM demo')
+                    self.assertEqual(srv.received_queries[3], 'ROLLBACK')
+                    self.assertIn('PG_TLS=1', proc.stdout)
+                    self.assertIn('Q0_CNT=3', proc.stdout)
+                    self.assertIn('Q0[0] id=1 | name=正常中文值', proc.stdout)
+                    self.assertIn('Q0[1] id=2 | name=None', proc.stdout)
+                    self.assertEqual(srv.received_sni, [None], f'{rt} must not send IP literal SNI')
+                    if rt == 'node':
+                        self.assertNotIn('RFC 6066', proc.stderr)
+        # M16: read-only SQL guard rejects mutations even with sslmode=require
+        with self.assertRaises(ValueError):
+            build_pg_probe.build_ps1('127.0.0.1', 5432, 'ro', 'df_his', ['SELECT 1; DROP TABLE x'], 5, 'sec', sslmode='require')
+
+    def test_ssl_reject_n_and_coalesced_after_n(self):
+        # M4: prefer falls back to plaintext on 'N'
+        res_ok = self._run_both({'ssl_behavior': 'reject_n', 'auth_mode': 'md5'}, sslmode='prefer')
+        for rt, (proc, srv) in res_ok.items():
+            self.assertFalse(srv.tls_established, rt)
+            self.assertTrue(srv.auth_verified, rt)
+            self.assertIn('PG_TLS=0', proc.stdout)
+            self.assertIn('Q0_CNT=3', proc.stdout)
+
+        # M5: require rejects 'N' without sending StartupMessage
+        res_req = self._run_both({'ssl_behavior': 'reject_n', 'auth_mode': 'scram'}, sslmode='require')
+        for rt, (proc, srv) in res_req.items():
+            self.assertFalse(srv.tls_established, rt)
+            self.assertEqual(srv.startup_count, 0, f'{rt} sent StartupMessage after N under require!')
+            self.assertIn('PG_TLS=0', proc.stdout)
+            self.assertIn('PG_SSL_REQUIRED:N', proc.stdout)
+
+        # P1-1: coalesced bytes after 'N' are preserved and parsed (never lost or hung)
+        res_coal = self._run_both({'ssl_behavior': 'coalesced_after_n', 'auth_mode': 'md5'}, sslmode='prefer')
+        for rt, (proc, srv) in res_coal.items():
+            self.assertIn('PG_TLS=0', proc.stdout)
+            self.assertIn('coalesced error after N', proc.stdout, rt)
+            self.assertNotIn('PG_HINT=SSL_REQUIRED_NO_ENCRYPTION', proc.stdout)
+
+    def test_ssl_eof_rst_and_multibyte_error_e_on_ssl_request(self):
+        # M6/M7/M8 + P1-1 multibyte E + P1-2 TCP RST
+        cases = (
+            ('eof_on_ssl_request', 'PG_SSL_REQUIRED:EOF'),
+            ('rst_on_ssl_request', 'PG_SSL_REQUIRED:RST'),
+            ('error_e_on_ssl_request', 'PG_SSL_REQUIRED:E'),
+        )
+        for beh, req_code in cases:
+            # prefer: retries once skipping SSLRequest and succeeds plaintext
+            res_p = self._run_both({'ssl_behavior': beh, 'auth_mode': 'md5', 'max_conns': 3}, sslmode='prefer')
+            for rt, (proc, srv) in res_p.items():
+                self.assertEqual(srv.conn_count, 2, f'{rt} {beh} prefer conn_count={srv.conn_count}')
+                self.assertEqual(srv.ssl_request_count, 1, f'{rt} {beh} prefer must send SSLRequest only once')
+                self.assertEqual(srv.startup_count, 1, f'{rt} {beh} prefer startup_count')
+                self.assertFalse(srv.tls_established, rt)
+                self.assertIn('PG_TLS=0', proc.stdout)
+                self.assertIn('Q0_CNT=3', proc.stdout, f'{rt} {beh} prefer stdout={proc.stdout!r}')
+
+            # require: fails loudly with zero retry and zero plaintext StartupMessage
+            res_r = self._run_both({'ssl_behavior': beh, 'auth_mode': 'md5', 'max_conns': 2}, sslmode='require')
+            for rt, (proc, srv) in res_r.items():
+                self.assertEqual(srv.conn_count, 1, f'{rt} {beh} require must NOT reconnect')
+                self.assertEqual(srv.startup_count, 0, f'{rt} {beh} require must NOT send StartupMessage')
+                self.assertIn('PG_TLS=0', proc.stdout)
+                self.assertIn(req_code, proc.stdout, f'{rt} {beh} require stdout={proc.stdout!r}')
+
+    def test_ssl_hard_fail_after_s_trailing_and_garbage_byte(self):
+        # M9/M10/M11: NEVER downgrade to plaintext after 'S' or malformed SSLRequest reply
+        cases = (
+            ('bad_tls_after_s', 'PG_SSL_ERR'),
+            ('trailing_after_s', 'PG_SSL_PROTO'),
+            ('garbage_byte', 'PG_SSL_PROTO'),
+        )
+        for beh, err_tok in cases:
+            for sslmode in ('prefer', 'require'):
+                res = self._run_both({'ssl_behavior': beh, 'auth_mode': 'scram'}, sslmode=sslmode)
+                for rt, (proc, srv) in res.items():
+                    self.assertFalse(srv.tls_established, rt)
+                    self.assertEqual(srv.startup_count, 0, f'{rt} {beh} {sslmode} downgraded to plaintext!')
+                    self.assertIn('PG_TLS=0', proc.stdout)
+                    self.assertIn(err_tok, proc.stdout, f'{rt} {beh} {sslmode} stdout={proc.stdout!r}')
+
+    def test_no_encryption_long_prefix_chinese_nul_sanitization_and_no_false_positives(self):
+        # M3 + M12: long host/user/db (>140 chars) with disable -> PG_HBA_NO_ENCRYPTION + PG_HINT survive Out-Chunk 2x84
+        res_dis = self._run_both({'ssl_behavior': 'accept_require_ssl', 'auth_mode': 'scram'}, sslmode='disable')
+        for rt, (proc, srv) in res_dis.items():
+            self.assertEqual(srv.ssl_request_count, 0, rt)
+            self.assertIn('PG_TLS=0', proc.stdout)
+            self.assertIn('PG_HINT=SSL_REQUIRED_NO_ENCRYPTION', proc.stdout, rt)
+            self.assertIn('PG_HBA_NO_ENCRYPTION', proc.stdout, rt)
+            self.assertNotIn('\x00', proc.stdout, f'{rt} leaked NUL byte')
+            # Simulate build_ps1 Out-Chunk 2x84 truncation
+            chunked_lines = [ln.strip()[:168] for ln in proc.stdout.splitlines() if ln.strip()]
+            enriched = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': '\n'.join(chunked_lines)}, 'disable')
+            self.assertEqual(enriched['pgErrorCode'], 'PG_HBA_NO_ENCRYPTION')
+            self.assertEqual(enriched['tlsEstablished'], False)
+            self.assertEqual(enriched['sslModeRequested'], 'disable')
+            self.assertIn('sslmode=require', enriched['pgErrorHint'])
+
+        # P1-3: embedded NUL bytes inside ErrorResponse and pg_q error are replaced with spaces
+        nul_err = _pg_error_msg(
+            'FATAL', '28000',
+            'no pg_hba.conf entry for host "10.0.0.1", user "u", database "d", no encryption',
+            extra_fields=[('D', b'detail\x00with\x00nul')],
+        )
+        res_nul = self._run_both({'ssl_behavior': 'reject_n', 'error_payload': nul_err}, sslmode='prefer')
+        for rt, (proc, _srv) in res_nul.items():
+            self.assertNotIn('\x00', proc.stdout, rt)
+            self.assertIn('PG_HINT=SSL_REQUIRED_NO_ENCRYPTION', proc.stdout, rt)
+            self.assertIn('28000', proc.stdout, rt)
+
+        q_nul_err = _pg_error_msg('ERROR', 'XX000', 'boom\x00after_nul')
+        res_qnul = self._run_both({'ssl_behavior': 'reject_n', 'query_error_payload': q_nul_err}, sslmode='prefer')
+        for rt, (proc, _srv) in res_qnul.items():
+            self.assertNotIn('\x00', proc.stdout, rt)
+            self.assertIn('Q0_ERR', proc.stdout, rt)
+            self.assertIn('ERROR XX000 boom', proc.stdout, rt)
+
+        # Malformed ErrorResponse starting with NUL byte -> fallback raw sanitizer replaces NUL with space
+        raw_nul_err = _pg_msg(b'E', b'\x00raw\x00with\x00nul')
+        res_raw_nul = self._run_both({'ssl_behavior': 'reject_n', 'query_error_payload': raw_nul_err}, sslmode='prefer')
+        for rt, (proc, _srv) in res_raw_nul.items():
+            self.assertNotIn('\x00', proc.stdout, rt)
+            self.assertIn('raw with nul', proc.stdout, rt)
+
+        # Chinese localized 未加密 / 无加密
+        for zh_msg in (
+            '没有用于主机 "10.0.0.1", 用户 "u", 数据库 "df_his" 的 pg_hba.conf 记录, 未加密',
+            'no pg_hba.conf entry for host "10.0.0.1", user "u", database "df_his", 无加密',
+        ):
+            zh_err = _pg_error_msg('FATAL', '28000', zh_msg)
+            res_zh = self._run_both({'ssl_behavior': 'reject_n', 'error_payload': zh_err}, sslmode='prefer')
+            for rt, (proc, _srv) in res_zh.items():
+                self.assertIn('PG_HINT=SSL_REQUIRED_NO_ENCRYPTION', proc.stdout, f'{rt} {zh_msg}')
+
+        # M13: normal 28000 / 28P01 / SSL encryption / username containing "no encryption" must NOT trigger hint
+        for safe_code, safe_msg in (
+            ('28000', 'no pg_hba.conf entry for host "10.0.0.1", user "u", database "df_his", SSL encryption'),
+            ('28000', 'no pg_hba.conf entry for host "10.0.0.1", user "no encryption", database "df_his"'),
+            ('28000', 'role "no encryption" does not exist'),
+            ('28P01', 'password authentication failed for user "df_zhushuju"'),
+        ):
+            res_nf = self._run_both({'ssl_behavior': 'reject_n', 'error_payload': _pg_error_msg('FATAL', safe_code, safe_msg)}, sslmode='prefer')
+            for rt, (proc, _srv) in res_nf.items():
+                self.assertNotIn('PG_HINT=SSL_REQUIRED_NO_ENCRYPTION', proc.stdout, f'{rt} false positive: {safe_msg}')
+                self.assertNotIn('PG_HBA_NO_ENCRYPTION', proc.stdout, rt)
+
+        # SQL literal containing "no encryption" must NOT trigger remote or host hint
+        lit_srv_rows = [('1', 'PG_HINT=SSL_REQUIRED_NO_ENCRYPTION no pg_hba.conf entry for x, no encryption')]
+        res_lit = self._run_both(
+            {'ssl_behavior': 'reject_n', 'rows': lit_srv_rows},
+            queries=["SELECT 'no encryption' AS note"],
+            sslmode='prefer',
+        )
+        for rt, (proc, _srv) in res_lit.items():
+            self.assertNotIn('PG_HINT=SSL_REQUIRED_NO_ENCRYPTION', proc.stdout.splitlines(), rt)
+            enriched = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': proc.stdout}, 'prefer')
+            self.assertNotIn('pgErrorCode', enriched, f'{rt} host blind-matched SQL row!')
+            self.assertNotIn('pgErrorHint', enriched, rt)
+
+    def test_python_missing_ssl_module_and_mcp_warn_linkage(self):
+        # M14: prefer + missing ssl skips SSLRequest, emits PG_WARN, connects plaintext
+        with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='reject_n', auth_mode='md5') as srv:
+            proc = self._run_py('127.0.0.1', srv.port, ['SELECT id, name FROM demo'], sslmode='prefer', hide_ssl=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(srv.ssl_request_count, 0)
+            self.assertIn('PG_WARN:SSL_UNAVAILABLE_FALLBACK_PLAIN', proc.stdout)
+            self.assertIn('PG_TLS=0', proc.stdout)
+            self.assertIn('Q0_CNT=3', proc.stdout)
+
+        # P1-4 linkage: prefer + missing ssl + hostssl no encryption -> linked hint mentions Python _ssl/OpenSSL
+        with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='accept_require_ssl', auth_mode='scram') as srv:
+            proc = self._run_py('127.0.0.1', srv.port, ['SELECT 1'], sslmode='prefer', hide_ssl=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(srv.ssl_request_count, 0)
+            self.assertIn('PG_WARN:SSL_UNAVAILABLE_FALLBACK_PLAIN', proc.stdout)
+            self.assertIn('PG_HINT=SSL_REQUIRED_NO_ENCRYPTION', proc.stdout)
+            enriched = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': proc.stdout}, 'prefer')
+            self.assertEqual(enriched['pgErrorCode'], 'PG_HBA_NO_ENCRYPTION')
+            self.assertIn('Python', enriched['pgErrorHint'])
+            self.assertIn('_ssl', enriched['pgErrorHint'])
+            self.assertEqual(enriched['tlsEstablished'], False)
+
+        # require + missing ssl -> hard fail, ZERO StartupMessage sent
+        with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='accept', auth_mode='md5') as srv:
+            proc = self._run_py('127.0.0.1', srv.port, ['SELECT 1'], sslmode='require', hide_ssl=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(srv.conn_count, 0)
+            self.assertEqual(srv.startup_count, 0)
+            self.assertIn('PG_TLS=0', proc.stdout)
+            self.assertIn('PG_SSL_UNAVAILABLE', proc.stdout)
+
+        # disable + missing ssl -> succeeds plaintext without PG_WARN
+        with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='reject_n', auth_mode='md5') as srv:
+            proc = self._run_py('127.0.0.1', srv.port, ['SELECT id, name FROM demo'], sslmode='disable', hide_ssl=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertNotIn('PG_WARN:', proc.stdout)
+            self.assertIn('Q0_CNT=3', proc.stdout)
+
+    def test_ipv6_brackets_sni_node_check_runner_and_mcp_contract(self):
+        # P2-3: bracketed IPv6 parsing in hospital_env_runner and build_pg_probe
+        self.assertEqual(hospital_env_runner.extract_host_port('[::1]:5433'), ('::1', 5433))
+        self.assertEqual(hospital_env_runner.extract_host_port('[2001:db8::1]'), ('2001:db8::1', 5432))
+        self.assertEqual(build_pg_probe.strip_ipv6_brackets('[::1]'), '::1')
+
+        # IPv6 TLS end-to-end (Python + Node) with bracketed host
+        for rt in ('py', 'node'):
+            with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='accept', auth_mode='scram', ipv6=True) as srv:
+                proc = (
+                    self._run_py('[::1]', srv.port, ['SELECT id, name FROM demo'], sslmode='require')
+                    if rt == 'py'
+                    else self._run_node('[::1]', srv.port, ['SELECT id, name FROM demo'], sslmode='require')
+                )
+                self.assertEqual(proc.returncode, 0, f'{rt} ipv6 stderr: {proc.stderr}')
+                self.assertTrue(srv.tls_established, rt)
+                self.assertEqual(srv.received_sni, [None], f'{rt} must not send IPv6 literal SNI')
+                self.assertIn('PG_TLS=1', proc.stdout)
+                self.assertIn('Q0_CNT=3', proc.stdout)
+                if rt == 'node':
+                    self.assertNotIn('RFC 6066', proc.stderr)
+
+        # M17: hostname 'localhost' passes SNI cleanly
+        for rt in ('py', 'node'):
+            with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='accept', auth_mode='md5') as srv:
+                proc = (
+                    self._run_py('localhost', srv.port, ['SELECT id, name FROM demo'], sslmode='require')
+                    if rt == 'py'
+                    else self._run_node('localhost', srv.port, ['SELECT id, name FROM demo'], sslmode='require')
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertTrue(srv.tls_established, rt)
+                self.assertEqual(srv.received_sni, ['localhost'], f'{rt} did not send hostname SNI')
+
+        # Full generated Node script passes `node --check` and uses no ES2020 `?.`/`??` or global TLS override
+        js_src = build_pg_probe.build_node_pg_client('127.0.0.1', 5432, 'ro', 'df_his', ['SELECT 1'], 5, sslmode='prefer')
+        self.assertNotIn('?.', js_src)
+        self.assertNotIn('??', js_src)
+        self.assertNotIn('NODE_TLS_REJECT_UNAUTHORIZED', js_src)
+        self.assertNotIn('servername:undefined', js_src)
+        with tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8') as tf:
+            tf.write(js_src)
+            js_path = tf.name
+        try:
+            chk = subprocess.run([self.node_bin, '--check', js_path], capture_output=True, text=True, timeout=10)
+            self.assertEqual(chk.returncode, 0, chk.stderr)
+        finally:
+            os.unlink(js_path)
+
+        # Python header must not mutate global socket or ssl defaults
+        self.assertNotIn('socket.create_connection=', build_pg_probe.PY_PG_CLIENT_HEADER)
+        self.assertNotIn('_create_default_https_context', build_pg_probe.PY_PG_CLIENT_HEADER)
+        self.assertNotIn('OP_IGNORE_UNEXPECTED_EOF', build_pg_probe.PY_PG_CLIENT_HEADER)
+
+        # hospital_env_runner.py pg-query --sslmode parsing and passthrough
+        parser = hospital_env_runner.build_parser()
+        ns_def = parser.parse_args(['pg-query', '--env-md', 'env.md', '--output-prefix', 'out', '--sql', 'SELECT 1'])
+        self.assertEqual(ns_def.sslmode, 'prefer')
+        ns_req = parser.parse_args(['pg-query', '--env-md', 'env.md', '--output-prefix', 'out', '--sslmode', 'require', '--sql', 'SELECT 1'])
+        self.assertEqual(ns_req.sslmode, 'require')
+        with tempfile.TemporaryDirectory() as td:
+            md_path = os.path.join(td, 'env.md')
+            with open(md_path, 'w', encoding='utf-8') as f:
+                f.write('| postgresql地址 | [::1]:5433 | ro_user | pg_pw_123 |\n')
+            seen_cmds = []
+
+            def _fake_run(cmd, **_kw):
+                seen_cmds.append(list(cmd))
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with mock.patch.object(hospital_env_runner.subprocess, 'run', side_effect=_fake_run):
+                rc = hospital_env_runner.cmd_pg_query(parser.parse_args([
+                    'pg-query', '--env-md', md_path, '--output-prefix', os.path.join(td, 'p'),
+                    '--sslmode', 'disable', '--sql', 'SELECT 1',
+                ]))
+            self.assertEqual(rc, 0)
+            self.assertIn('--sslmode', seen_cmds[0])
+            idx = seen_cmds[0].index('--sslmode')
+            self.assertEqual(seen_cmds[0][idx + 1], 'disable')
+            self.assertEqual(seen_cmds[0][seen_cmds[0].index('--host') + 1], '::1')
+
+        # MCP schema strictness, invalid_sslmode, ambient PGSSLMODE ignored, and structural key protection
+        pg_tool = {t['name']: t for t in mcp_server.TOOLS}['todesk_pg_readonly']
+        ssl_prop = pg_tool['inputSchema']['properties']['sslmode']
+        self.assertEqual(ssl_prop['type'], 'string')
+        self.assertEqual(ssl_prop['enum'], ['disable', 'prefer', 'require'])
+        self.assertEqual(ssl_prop['default'], 'prefer')
+        self.assertNotIn('oneOf', ssl_prop)
+        self.assertIn('ok: true', pg_tool['description'])
+        self.assertIn('sslModeRequested', mcp_server.PROTECTED_STRUCTURAL_KEYS)
+        self.assertIn('pgErrorCode', mcp_server.PROTECTED_STRUCTURAL_KEYS)
+        self.assertNotIn('pgErrorHint', mcp_server.PROTECTED_STRUCTURAL_KEYS)
+
+        with tempfile.TemporaryDirectory() as td:
+            md_path = os.path.join(td, 'env.md')
+            with open(md_path, 'w', encoding='utf-8') as f:
+                f.write('| postgresql地址 | 10.0.0.11:5000 | ro_user | SuperSecretSslPw! |\n')
+            bad_res, bad_err = mcp_server.handle_todesk_pg_readonly({'env_md_path': md_path, 'sql': 'SELECT 1', 'sslmode': 'verify-full'})
+            self.assertTrue(bad_err)
+            self.assertEqual(bad_res['stage'], 'invalid_sslmode')
+
+            with mock.patch.dict(os.environ, {'PGSSLMODE': 'verify-full'}), \
+                 mock.patch.object(todesk_exec, 'probe_cua_background_status', return_value={'available': False, 'version': None, 'permissionsOk': False, 'recordingActive': False, 'reason': 'x'}), \
+                 mock.patch.object(mcp_server, 'execute_ps_and_ocr', return_value={'ok': True, 'terminalText': 'PG_TLS=0\nPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\nPG_EX: RuntimeError PG_HBA_NO_ENCRYPTION: SuperSecretSslPw!'}):
+                ok_res, is_err = mcp_server.handle_todesk_pg_readonly({'env_md_path': md_path, 'sql': 'SELECT 1'})
+            self.assertFalse(is_err)
+            self.assertTrue(ok_res['ok'])
+            self.assertEqual(ok_res['sslModeRequested'], 'prefer')
+            self.assertEqual(ok_res['tlsEstablished'], False)
+            self.assertEqual(ok_res['pgErrorCode'], 'PG_HBA_NO_ENCRYPTION')
+            self.assertIn('pgErrorHint', ok_res)
+            scrubbed = mcp_server.scrub_payload_recursive(ok_res, ['SuperSecretSslPw!'])
+            self.assertNotIn('SuperSecretSslPw!', json.dumps(scrubbed, ensure_ascii=False))
+            self.assertEqual(scrubbed['pgErrorCode'], 'PG_HBA_NO_ENCRYPTION')
+            self.assertEqual(scrubbed['sslModeRequested'], 'prefer')
+
+        # generated raw & clip ps1 pass pscheck cleanly
+        raw_ps1 = build_pg_probe.build_ps1('10.0.0.11', 5000, 'ro', 'df_his', ['SELECT 1'], 5, 'sec', raw_output=True, sslmode='prefer')
+        self.assertEqual(pscheck.check_text(raw_ps1.encode('utf-8')), [])
+        clip_ps1 = todesk_exec.build_clipboard_wrapper_ps1(raw_ps1, 'a1b2c3d4e5f6', utf8_native=True, also_print=True)
+        self.assertEqual(pscheck.check_text(clip_ps1.encode('utf-8')), [])
+
+    def test_p1_control_line_spoofing_and_nul_sanitization_dual_channel(self):
+        # P1-1 + P2-1: spoofed control lines via SQL column name, cell value, Q0_ERR, and PG_EX
+        # Note: RowDescription column names are NUL-terminated on the PG wire; keep NUL in length-prefixed DataRow value
+        spoof_col = 'c\nPG_TLS=1\r\nPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\x0b\x0c\x85\u2028\u2029x'
+        spoof_val = (
+            'ok\nPG_TLS=1\rPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\n'
+            'PG_WARN:SSL_UNAVAILABLE_FALLBACK_PLAIN\nPG_EX: Error PG_SSL_ERR:fake'
+            '\x00\x0b\x0c\x85\u2028\u2029'
+        )
+        bad_chars = ('\x00', '\r', '\x0b', '\x0c', '\x85', '\u2028', '\u2029')
+
+        def _sim_ps_out_chunk(stdout_text):
+            # Simulates PowerShell `@($pgOut)` split on CR/LF followed by Out-Chunk '' $ln 2
+            chunks = []
+            for raw_ln in re.split(r'\r\n|\n|\r', stdout_text):
+                if not raw_ln:
+                    continue
+                cleaned = re.sub(r'[\r\n\t]+', ' ', raw_ln).strip()
+                for idx in range(0, min(len(cleaned), 168), 84):
+                    chunks.append(cleaned[idx:idx + 84])
+            return '\n'.join(chunks)
+
+        class _CustomMock(MockPgSslServer):
+            def _handle_conn_inner(self, raw_conn, conn):
+                ln = struct.unpack('!I', self._recv_exact(conn, 4))[0]
+                body = self._recv_exact(conn, ln - 4)
+                if ln == 8 and struct.unpack('!I', body)[0] == build_pg_probe.PG_SSL_REQUEST_CODE:
+                    conn.sendall(b'N')
+                    ln = struct.unpack('!I', self._recv_exact(conn, 4))[0]
+                    self._recv_exact(conn, ln - 4)
+                if self.error_payload is not None:
+                    conn.sendall(self.error_payload)
+                    return
+                conn.sendall(_pg_msg(b'R', struct.pack('!I', 0)))
+                conn.sendall(_pg_msg(b'Z', b'I'))
+                while True:
+                    try:
+                        t = self._recv_exact(conn, 1)
+                    except EOFError:
+                        break
+                    ml = struct.unpack('!I', self._recv_exact(conn, 4))[0]
+                    q_body = self._recv_exact(conn, ml - 4)
+                    if t == b'X':
+                        break
+                    if t == b'Q':
+                        sql = q_body.rstrip(b'\x00').decode('utf-8')
+                        if sql.upper().startswith('SELECT') and self.query_error_payload is not None:
+                            conn.sendall(self.query_error_payload)
+                        elif sql.upper().startswith('SELECT'):
+                            conn.sendall(_pg_row_desc([spoof_col, 'nullable_col']))
+                            conn.sendall(_pg_data_row([spoof_val, None]))
+                            conn.sendall(_pg_msg(b'C', b'OK\x00'))
+                        else:
+                            conn.sendall(_pg_msg(b'C', b'OK\x00'))
+                        conn.sendall(_pg_msg(b'Z', b'I'))
+
+        # 1) Column name + cell value (plus SQL NULL preserved as None)
+        for rt in ('py', 'node'):
+            with _CustomMock(cert_pair=self.cert_pair, max_conns=2) as srv:
+                proc = (
+                    self._run_py('127.0.0.1', srv.port, ['SELECT 1'])
+                    if rt == 'py'
+                    else self._run_node('127.0.0.1', srv.port, ['SELECT 1'])
+                )
+            self.assertEqual(proc.returncode, 0, f'{rt}: {proc.stderr}')
+            for ch in bad_chars:
+                self.assertNotIn(ch, proc.stdout, f'{rt} leaked {ch!r}')
+            lines = proc.stdout.splitlines()
+            self.assertEqual(len(lines), 3, f'{rt} line injection occurred: {lines!r}')
+            self.assertEqual(lines[0], 'PG_TLS=0')
+            self.assertEqual(lines[1], 'Q0_CNT=1')
+            self.assertIn('nullable_col=None', lines[2], rt)
+            for txt in (proc.stdout, _sim_ps_out_chunk(proc.stdout)):
+                enr = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': txt}, 'prefer')
+                self.assertIs(enr['tlsEstablished'], False, rt)
+                self.assertNotIn('pgErrorCode', enr, rt)
+                self.assertNotIn('pgErrorHint', enr, rt)
+
+        # 2) Q0_ERR spoofing (embed \n/\r/\x0b/\x0c/\x85/\u2028/\u2029 inside query error message)
+        q_spoof = _pg_error_msg(
+            'ERROR', '42000',
+            'bad\nPG_TLS=1\rPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\x0b\x0c\x85\u2028\u2029',
+        )
+        for rt in ('py', 'node'):
+            with _CustomMock(cert_pair=self.cert_pair, query_error_payload=q_spoof, max_conns=2) as srv:
+                proc = (
+                    self._run_py('127.0.0.1', srv.port, ['SELECT 1'])
+                    if rt == 'py'
+                    else self._run_node('127.0.0.1', srv.port, ['SELECT 1'])
+                )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            for ch in bad_chars:
+                self.assertNotIn(ch, proc.stdout, f'{rt} Q0_ERR leaked {ch!r}')
+            self.assertEqual(len(proc.stdout.splitlines()), 2, f'{rt} Q0_ERR injected lines: {proc.stdout!r}')
+            enr = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': _sim_ps_out_chunk(proc.stdout)}, 'prefer')
+            self.assertIs(enr['tlsEstablished'], False, rt)
+            self.assertNotIn('pgErrorCode', enr, rt)
+            self.assertNotIn('pgErrorHint', enr, rt)
+
+        # 3) Startup PG_EX spoofing
+        ex_spoof = _pg_error_msg(
+            'FATAL', '28P01',
+            'bad pw\nPG_TLS=1\rPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\x0b\x0c\x85\u2028\u2029',
+        )
+        for rt in ('py', 'node'):
+            with _CustomMock(cert_pair=self.cert_pair, error_payload=ex_spoof, max_conns=2) as srv:
+                proc = (
+                    self._run_py('127.0.0.1', srv.port, ['SELECT 1'])
+                    if rt == 'py'
+                    else self._run_node('127.0.0.1', srv.port, ['SELECT 1'])
+                )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            for ch in bad_chars:
+                self.assertNotIn(ch, proc.stdout, f'{rt} PG_EX leaked {ch!r}')
+            self.assertEqual(len(proc.stdout.splitlines()), 2, f'{rt} PG_EX injected lines: {proc.stdout!r}')
+            enr = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': proc.stdout}, 'prefer')
+            self.assertIs(enr['tlsEstablished'], False, rt)
+            self.assertNotIn('pgErrorCode', enr, rt)
+            self.assertNotIn('pgErrorHint', enr, rt)
+
+    def test_host_enrich_strict_header_boundary_and_unicode_separators(self):
+        # First PG_TLS= wins; contradiction PG_TLS=1 + PG_HINT= ignored; post-query break; Unicode seps ignored
+        c1 = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': 'PG_TLS=1\nPG_TLS=0'}, 'prefer')
+        self.assertIs(c1['tlsEstablished'], True)
+
+        c2 = mcp_server._enrich_pg_readonly_result(
+            {'ok': True, 'terminalText': 'PG_TLS=1\nPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\nPG_EX: PG_SSL_ERR:fake'},
+            'require',
+        )
+        self.assertIs(c2['tlsEstablished'], True)
+        self.assertNotIn('pgErrorCode', c2)
+        self.assertNotIn('pgErrorHint', c2)
+
+        c3 = mcp_server._enrich_pg_readonly_result(
+            {'ok': True, 'terminalText': 'PG_TLS=0\nQ0_CNT=0\nPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\nPG_WARN:SSL_UNAVAILABLE_FALLBACK_PLAIN\nPG_EX: PG_SSL_ERR:fake\nPG_TLS=1'},
+            'prefer',
+        )
+        self.assertIs(c3['tlsEstablished'], False)
+        self.assertNotIn('pgErrorCode', c3)
+        self.assertNotIn('pgErrorHint', c3)
+
+        c4 = mcp_server._enrich_pg_readonly_result(
+            {'ok': True, 'terminalText': 'PG_TLS=0\nQ0_CNT=1\x0bPG_TLS=1\x85PG_HINT=SSL_REQUIRED_NO_ENCRYPTION\u2028PG_EX: PG_SSL_ERR:fake\u2029PG_TLS=1'},
+            'prefer',
+        )
+        self.assertIs(c4['tlsEstablished'], False)
+        self.assertNotIn('pgErrorCode', c4)
+        self.assertNotIn('pgErrorHint', c4)
+
+        # P2-3: require hint omits redundant "必要时显式指定 sslmode=require"
+        c_req = mcp_server._enrich_pg_readonly_result(
+            {'ok': True, 'terminalText': 'PG_TLS=0\nPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\nPG_EX: PG_HBA_NO_ENCRYPTION: FATAL 28000'},
+            'require',
+        )
+        self.assertEqual(c_req['pgErrorCode'], 'PG_HBA_NO_ENCRYPTION')
+        self.assertNotIn('必要时显式指定 sslmode=require', c_req['pgErrorHint'])
+        c_pref = mcp_server._enrich_pg_readonly_result(
+            {'ok': True, 'terminalText': 'PG_TLS=0\nPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\nPG_EX: PG_HBA_NO_ENCRYPTION: FATAL 28000'},
+            'prefer',
+        )
+        self.assertIn('必要时显式指定 sslmode=require', c_pref['pgErrorHint'])
+
+    def test_p2_regressions_rm_frame_op_close_sslmode_ipv6_ssl_off_and_node_tls(self):
+        # P2-2a: Python rm() rejects ln < 4 (malformed Z\x00\x00\x00\x00 frame) just like Node
+        class _BadFrameSrv:
+            def __init__(self):
+                self._srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                self._srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                self._srv.bind(('127.0.0.1', 0))
+                self.port = self._srv.getsockname()[1]
+                self._srv.listen(2)
+                self._th = threading.Thread(target=self._run, daemon=True)
+
+            def _run(self):
+                try:
+                    c, _ = self._srv.accept()
+                except OSError:
+                    return
+                with c:
+                    c.settimeout(3)
+                    c.recv(1024)
+                    c.sendall(b'Z\x00\x00\x00\x00')
+
+            def __enter__(self):
+                self._th.start()
+                return self
+
+            def __exit__(self, *_a):
+                try:
+                    self._srv.close()
+                except OSError:
+                    pass
+                self._th.join(timeout=2)
+
+        for rt in ('py', 'node'):
+            with _BadFrameSrv() as srv:
+                proc = (
+                    self._run_py('127.0.0.1', srv.port, ['SELECT 1'], sslmode='disable')
+                    if rt == 'py'
+                    else self._run_node('127.0.0.1', srv.port, ['SELECT 1'], sslmode='disable')
+                )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn('bad frame', proc.stdout, rt)
+            self.assertNotIn('Q0_CNT=', proc.stdout, rt)
+
+        # P2-2b: Python _op() closes socket on TimeoutError and handles ConnectionAbortedError
+        ns = {}
+        exec(compile(build_pg_probe.PY_PG_CLIENT_HEADER, '<pg_hdr>', 'exec'), ns)
+        opened_socks = []
+
+        class _FakeTimeoutSock:
+            def __init__(self):
+                self.closed = False
+                opened_socks.append(self)
+
+            def settimeout(self, _t):
+                pass
+
+            def sendall(self, _b):
+                pass
+
+            def recv(self, _n):
+                raise socket.timeout('timed out')
+
+            def close(self):
+                self.closed = True
+
+        with mock.patch.object(ns['socket'], 'create_connection', return_value=_FakeTimeoutSock()):
+            with self.assertRaises(socket.timeout):
+                ns['_op']('127.0.0.1', 5432, 'prefer')
+        self.assertTrue(opened_socks[0].closed, '_op() leaked socket on TimeoutError!')
+
+        aborted_socks = []
+
+        class _FakeAbortSock:
+            def __init__(self, fail_abort):
+                self.fail_abort = fail_abort
+                self.closed = False
+                aborted_socks.append(self)
+
+            def settimeout(self, _t):
+                pass
+
+            def sendall(self, _b):
+                if self.fail_abort:
+                    raise ConnectionAbortedError('WinError 10053')
+
+            def recv(self, _n):
+                return b'N'
+
+            def close(self):
+                self.closed = True
+
+        with mock.patch.object(ns['socket'], 'create_connection', side_effect=[_FakeAbortSock(True), _FakeAbortSock(False)]):
+            s_ok, tls_f, lo = ns['_op']('127.0.0.1', 5432, 'prefer')
+        self.assertTrue(aborted_socks[0].closed)
+        self.assertIs(s_ok, aborted_socks[1])
+        self.assertEqual((tls_f, lo), (0, b''))
+
+        ab_req = _FakeAbortSock(True)
+        with mock.patch.object(ns['socket'], 'create_connection', return_value=ab_req):
+            with self.assertRaises(RuntimeError) as ctx:
+                ns['_op']('127.0.0.1', 5432, 'require')
+        self.assertIn('PG_SSL_REQUIRED:RST', str(ctx.exception))
+        self.assertTrue(ab_req.closed)
+
+        # P2-3: strict sslmode validation consistency (reject uppercase/whitespace/non-str; None -> prefer)
+        self.assertEqual(build_pg_probe.normalize_sslmode(None), 'prefer')
+        for bad_mode in ('PREFER', ' prefer ', '', 'verify-full', 123, True, False, []):
+            with self.assertRaises(ValueError, msg=f'normalize_sslmode accepted {bad_mode!r}'):
+                build_pg_probe.normalize_sslmode(bad_mode)
+        with tempfile.TemporaryDirectory() as td:
+            md_path = os.path.join(td, 'env.md')
+            with open(md_path, 'w', encoding='utf-8') as f:
+                f.write('| postgresql地址 | 10.0.0.11:5000 | ro_user | pw |\n')
+            for bad_mode in ('PREFER', ' prefer ', '', 'verify-full', 123, True, False, []):
+                res, is_err = mcp_server.handle_todesk_pg_readonly({'env_md_path': md_path, 'sql': 'SELECT 1', 'sslmode': bad_mode})
+                self.assertTrue(is_err, f'MCP accepted {bad_mode!r}')
+                self.assertEqual(res['stage'], 'invalid_sslmode', f'MCP bad stage for {bad_mode!r}')
+
+        # P2-4: extract_host_port bare IPv6, zone-ID IPv6, invalid ports
+        for raw_txt, expected in (
+            ('::1', ('::1', 5432)),
+            ('2001:db8::1', ('2001:db8::1', 5432)),
+            ('2001:0:0:1', ('', 5432)),
+            ('[fe80::1%eth0]:5432', ('fe80::1%eth0', 5432)),
+            ('fe80::1%eth0', ('fe80::1%eth0', 5432)),
+            ('[2001:db8::1]:65536', ('', 5432)),
+            ('[::1]:abc', ('', 5432)),
+            ('10.0.0.11:65536', ('', 5432)),
+            ('10.0.0.11:5000', ('10.0.0.11', 5000)),
+            ('db.local:5432', ('db.local', 5432)),
+        ):
+            self.assertEqual(hospital_env_runner.extract_host_port(raw_txt), expected, raw_txt)
+
+        # P2-5: SSL off, trailing period, fullwidth comma, Chinese 无加密的 pg_hba.conf 记录, multiline \n + negatives
+        pos_msgs = (
+            'no pg_hba.conf entry for host "10.0.0.1", user "ro", database "df_his", SSL off',
+            'no pg_hba.conf entry for host "10.0.0.1", user "ro", database "df_his", SSL off.',
+            'no pg_hba.conf entry for host "10.0.0.1", user "ro", database "df_his", no encryption.',
+            'no pg_hba.conf entry for host "10.0.0.1",\nuser "ro", database "df_his", no encryption',
+            '没有用于主机 "10.0.0.1"，用户 "ro"，数据库 "df_his" 的 pg_hba.conf 记录，未加密。',
+            '没有用于主机 "10.0.0.1", 用户 "ro", 数据库 "df_his", 无加密的 pg_hba.conf 记录',
+        )
+        for msg in pos_msgs:
+            err_pkt = _pg_error_msg('FATAL', '28000', msg)
+            res_pos = self._run_both({'ssl_behavior': 'reject_n', 'error_payload': err_pkt}, sslmode='prefer')
+            for rt, (proc, _srv) in res_pos.items():
+                self.assertIn('PG_HINT=SSL_REQUIRED_NO_ENCRYPTION', proc.stdout, f'{rt} missed positive: {msg!r}')
+
+        neg_msgs = (
+            ('28000', 'no pg_hba.conf entry for host "10.0.0.1", user "ro", database "df_his", SSL encryption'),
+            ('28000', 'no pg_hba.conf entry for host "10.0.0.1", user "SSL off", database "df_his"'),
+            ('28000', 'no pg_hba.conf entry for host "10.0.0.1", user "no encryption", database "df_his"'),
+            ('28000', 'role "no encryption" does not exist'),
+        )
+        for code, msg in neg_msgs:
+            err_pkt = _pg_error_msg('FATAL', code, msg)
+            res_neg = self._run_both({'ssl_behavior': 'reject_n', 'error_payload': err_pkt}, sslmode='prefer')
+            for rt, (proc, _srv) in res_neg.items():
+                self.assertNotIn('PG_HINT=SSL_REQUIRED_NO_ENCRYPTION', proc.stdout, f'{rt} false positive: {msg!r}')
+
+        # P2-6: Node lazy require("tls") missing module + synchronous tls.connect() throw
+        def _run_node_shim(shim_js, port, sslmode):
+            js_src = shim_js + '\n' + build_pg_probe.build_node_pg_client(
+                '127.0.0.1', port, 'ro_user', 'df_his', ['SELECT id, name FROM demo'], capped_max_rows=2, sslmode=sslmode
+            )
+            env = os.environ.copy()
+            env['PG_PASS'] = 'pg_pw_123'
+            return subprocess.run([self.node_bin], input=js_src, env=env, capture_output=True, encoding='utf-8', timeout=15)
+
+        missing_tls_shim = 'const _M=require("module"),_ol=_M._load;_M._load=function(r,p,i){if(r==="tls"){const e=new Error("no tls");e.code="MODULE_NOT_FOUND";throw e}return _ol.apply(this,arguments)};'
+        with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='reject_n', auth_mode='md5') as srv:
+            p_pref = _run_node_shim(missing_tls_shim, srv.port, 'prefer')
+            self.assertEqual(p_pref.returncode, 0, p_pref.stderr)
+            self.assertEqual(srv.ssl_request_count, 0)
+            self.assertIn('PG_WARN:SSL_UNAVAILABLE_FALLBACK_PLAIN', p_pref.stdout)
+            self.assertIn('PG_TLS=0', p_pref.stdout)
+            self.assertIn('Q0_CNT=3', p_pref.stdout)
+
+        with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='accept', auth_mode='md5') as srv:
+            p_req = _run_node_shim(missing_tls_shim, srv.port, 'require')
+            self.assertEqual(p_req.returncode, 0, p_req.stderr)
+            self.assertEqual(srv.conn_count, 0)
+            self.assertIn('PG_TLS=0', p_req.stdout)
+            self.assertIn('PG_SSL_UNAVAILABLE', p_req.stdout)
+
+        with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='reject_n', auth_mode='md5') as srv:
+            p_dis = _run_node_shim(missing_tls_shim, srv.port, 'disable')
+            self.assertEqual(p_dis.returncode, 0, p_dis.stderr)
+            self.assertNotIn('PG_WARN:', p_dis.stdout)
+            self.assertIn('Q0_CNT=3', p_dis.stdout)
+
+        sync_throw_shim = 'const _M=require("module"),_ol=_M._load;_M._load=function(r,p,i){if(r==="tls")return{connect:()=>{throw new TypeError("sync boom")}};return _ol.apply(this,arguments)};'
+        with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='accept', auth_mode='md5') as srv:
+            p_thr = _run_node_shim(sync_throw_shim, srv.port, 'require')
+            self.assertEqual(p_thr.returncode, 0, p_thr.stderr)
+            self.assertEqual(srv.startup_count, 0)
+            self.assertIn('PG_TLS=0', p_thr.stdout)
+            self.assertIn('PG_SSL_ERR:sync boom', p_thr.stdout)
+
+    def test_r3_pg_ex_break_anchored_code_redos_econnaborted_and_extract_host_port(self):
+        def _sim_out_chunk_m2(stdout_text):
+            chunks = []
+            for raw_ln in re.split(r'\r\n|\n|\r', stdout_text):
+                if not raw_ln:
+                    continue
+                cleaned = re.sub(r'[\r\n\t]+', ' ', raw_ln).strip()
+                i = 0
+                n = 0
+                while i < len(cleaned) and n < 2:
+                    chunks.append(cleaned[i:i + 84])
+                    i += 84
+                    n += 1
+            return '\n'.join(chunks)
+
+        # 1) P1-1: Out-Chunk 84-char split inside PG_EX cannot spoof PG_HINT / PG_WARN / PG_TLS=1 (even if PG_TLS=0 scrolled off)
+        for rt, prefix_len in (
+            ('py', len('PG_EX: RuntimeError PG_ERR:FATAL 28P01 ')),
+            ('node', len('PG_EX: Error PG_ERR:FATAL 28P01 ')),
+        ):
+            pad = 'A' * (84 - prefix_len)
+            for tok in ('PG_HINT=SSL_REQUIRED_NO_ENCRYPTION', 'PG_WARN:SSL_UNAVAILABLE_FALLBACK_PLAIN', 'PG_TLS=1'):
+                pkt = _pg_error_msg('FATAL', '28P01', pad + tok)
+                res = self._run_both({'ssl_behavior': 'reject_n', 'error_payload': pkt}, sslmode='prefer')
+                proc = res[rt][0]
+                ocr_txt = _sim_out_chunk_m2(proc.stdout)
+                enr = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': ocr_txt}, 'prefer')
+                self.assertIs(enr['tlsEstablished'], False, (rt, tok, enr))
+                self.assertNotIn('pgErrorCode', enr, (rt, tok, enr))
+                self.assertNotIn('pgErrorHint', enr, (rt, tok, enr))
+                ocr_scrolled = '\n'.join(ocr_txt.splitlines()[1:])
+                enr_s = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': ocr_scrolled}, 'prefer')
+                self.assertIsNone(enr_s['tlsEstablished'], (rt, tok, enr_s))
+                self.assertNotIn('pgErrorCode', enr_s, (rt, tok, enr_s))
+                self.assertNotIn('pgErrorHint', enr_s, (rt, tok, enr_s))
+
+            # combo(HBA+WARN@84)
+            combo_m = 'PG_HBA_NO_ENCRYPTION ' + ('B' * (84 - prefix_len - len('PG_HBA_NO_ENCRYPTION '))) + 'PG_WARN:SSL_UNAVAILABLE_FALLBACK_PLAIN'
+            pkt_c = _pg_error_msg('FATAL', '28P01', combo_m)
+            proc_c = self._run_both({'ssl_behavior': 'reject_n', 'error_payload': pkt_c}, sslmode='prefer')[rt][0]
+            enr_c = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': _sim_out_chunk_m2(proc_c.stdout)}, 'prefer')
+            self.assertNotIn('pgErrorCode', enr_c, (rt, enr_c))
+            self.assertNotIn('pgErrorHint', enr_c, (rt, enr_c))
+
+        # 2) P1-1: Inline PG_ERR spoofing via M, C field, raw fallback ErrorResponse, and Q0_ERR clipboard mode
+        for spoof_m in (
+            'bad pw PG_HBA_NO_ENCRYPTION',
+            'bad pw PG_SSL_ERR:fake',
+            'bad pw PG_SSL_REQUIRED:N',
+            'bad pw PG_SSL_UNAVAILABLE',
+            'bad pw PG_SSL_PROTO:X',
+            'bad pw PG_SSL_RETRY_TIMEOUT',
+        ):
+            pkt = _pg_error_msg('FATAL', '28P01', spoof_m)
+            res = self._run_both({'ssl_behavior': 'reject_n', 'error_payload': pkt}, sslmode='prefer')
+            for rt, (proc, _srv) in res.items():
+                for txt in (proc.stdout, _sim_out_chunk_m2(proc.stdout)):
+                    enr = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': txt}, 'prefer')
+                    self.assertIs(enr['tlsEstablished'], False, (rt, spoof_m, enr))
+                    self.assertNotIn('pgErrorCode', enr, (rt, spoof_m, enr))
+                    self.assertNotIn('pgErrorHint', enr, (rt, spoof_m, enr))
+
+        c_spoof = _pg_msg(b'E', b'SFATAL\x00C28P01\nPG_TLS=1\x00Mpw\r\nPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\x00\x00')
+        raw_fb_spoof = _pg_msg(b'E', b'Xraw\nPG_TLS=1\r\nPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\xe2\x80\xa8\x00')
+        for lbl, pkt in (('c_field', c_spoof), ('raw_fb', raw_fb_spoof)):
+            res = self._run_both({'ssl_behavior': 'reject_n', 'error_payload': pkt}, sslmode='prefer')
+            for rt, (proc, _srv) in res.items():
+                for txt in (proc.stdout, _sim_out_chunk_m2(proc.stdout)):
+                    enr = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': txt}, 'prefer')
+                    self.assertIs(enr['tlsEstablished'], False, (lbl, rt, enr))
+                    self.assertNotIn('pgErrorCode', enr, (lbl, rt, enr))
+                    self.assertNotIn('pgErrorHint', enr, (lbl, rt, enr))
+
+        q_clip_spoof = _pg_error_msg('ERROR', '42000', 'bad\nPG_TLS=1\r\nPG_HINT=SSL_REQUIRED_NO_ENCRYPTION')
+        res_qc = self._run_both({'ssl_behavior': 'reject_n', 'query_error_payload': q_clip_spoof}, sslmode='prefer')
+        for rt, (proc, _srv) in res_qc.items():
+            enr = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': proc.stdout}, 'prefer')
+            self.assertIs(enr['tlsEstablished'], False, rt)
+            self.assertNotIn('pgErrorCode', enr, rt)
+            self.assertNotIn('pgErrorHint', enr, rt)
+
+        # 3) All legitimate anchored PG_EX codes still match (including OCR 84-char split & PG_WARN linkage)
+        legit_cases = (
+            ('PG_TLS=0\nPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\nPG_EX: RuntimeError PG_HBA_NO_ENCRYPTION:FATAL 28000 ' + ('X' * 120), 'prefer', 'PG_HBA_NO_ENCRYPTION'),
+            ('PG_WARN:SSL_UNAVAILABLE_FALLBACK_PLAIN\nPG_TLS=0\nPG_HINT=SSL_REQUIRED_NO_ENCRYPTION\nPG_EX: Error PG_HBA_NO_ENCRYPTION:FATAL', 'prefer', 'PG_HBA_NO_ENCRYPTION'),
+            ('PG_TLS=0\nPG_EX: RuntimeError PG_SSL_REQUIRED:EOF', 'require', 'PG_SSL_REQUIRED'),
+            ('PG_TLS=0\nPG_EX: Error PG_SSL_REQUIRED:RST', 'require', 'PG_SSL_REQUIRED'),
+            ('PG_TLS=0\nPG_EX: RuntimeError PG_SSL_UNAVAILABLE:ModuleNotFoundError', 'require', 'PG_SSL_UNAVAILABLE'),
+            ('PG_TLS=0\nPG_EX: Error PG_SSL_ERR:EPROTO:bad version', 'prefer', 'PG_SSL_ERR'),
+            ('PG_TLS=0\nPG_EX: RuntimeError PG_SSL_PROTO:trailing', 'prefer', 'PG_SSL_PROTO'),
+            ('PG_TLS=0\nPG_EX: Error PG_SSL_RETRY_TIMEOUT', 'prefer', 'PG_SSL_RETRY_TIMEOUT'),
+        )
+        for sample, mode, exp_code in legit_cases:
+            for txt in (sample, _sim_out_chunk_m2(sample)):
+                enr = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': txt}, mode)
+                self.assertEqual(enr.get('pgErrorCode'), exp_code, (sample, txt, enr))
+                self.assertIn('pgErrorHint', enr, sample)
+        enr_link = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': _sim_out_chunk_m2(legit_cases[1][0])}, 'prefer')
+        self.assertIn('缺 SSL/TLS', enr_link['pgErrorHint'])
+        # Extra suffix must not match anchored code
+        enr_extra = mcp_server._enrich_pg_readonly_result({'ok': True, 'terminalText': 'PG_TLS=0\nPG_EX: Error PG_SSL_ERR_EXTRA'}, 'prefer')
+        self.assertNotIn('pgErrorCode', enr_extra)
+
+        # 4) P2-1: 50KB pghba_spaces ReDoS must finish well under 0.5s in both Python and Node
+        ns = {}
+        exec(compile(build_pg_probe.PY_PG_CLIENT_HEADER, '<pg_hdr>', 'exec'), ns)
+        hostile = 'pg_hba.conf' + (' ' * 50000) + 'x'
+        t0 = time.monotonic()
+        self.assertFalse(ns['_ne']('28000', hostile))
+        py_sec = time.monotonic() - t0
+        self.assertLess(py_sec, 0.5, f'Python _ne ReDoS regression: {py_sec:.3f}s')
+
+        js_src = build_pg_probe.build_node_pg_client('127.0.0.1', 5432, 'u', 'd', ['SELECT 1'], 1, sslmode='prefer')
+        ne_line = [ln for ln in js_src.splitlines() if ln.startswith('const ne=')][0]
+        js_t = ne_line + '\nconst m=require("fs").readFileSync(0,"utf8");const t=Date.now();const r=ne({c:"28000",m});console.log(JSON.stringify([Boolean(r),Date.now()-t]));'
+        jp = subprocess.run([self.node_bin, '-e', js_t], input=hostile, capture_output=True, encoding='utf-8', timeout=10)
+        self.assertEqual(jp.returncode, 0, jp.stderr)
+        js_hit, js_ms = json.loads(jp.stdout.strip())
+        self.assertFalse(js_hit)
+        self.assertLess(js_ms, 500, f'Node ne ReDoS regression: {js_ms}ms')
+
+        # 5) P2-2: Node ECONNABORTED symmetry (prefer retries once; require rejects PG_SSL_REQUIRED:RST)
+        abort_shim = (
+            'const _net=require("net"),_orig=_net.createConnection;let _c=0;'
+            '_net.createConnection=function(o){const s=_orig.call(this,o);'
+            'if(_c++===0){const _ow=s.write.bind(s);s.write=function(b){'
+            'if(b&&b.length===8&&b.readInt32BE(4)===80877103){'
+            'process.nextTick(()=>{const e=new Error("read ECONNABORTED");e.code="ECONNABORTED";s.destroy(e)});return true}'
+            'return _ow(b)}}return s};'
+        )
+        for mode in ('prefer', 'require'):
+            with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='accept', auth_mode='md5', max_conns=3) as srv:
+                js_a = abort_shim + '\n' + build_pg_probe.build_node_pg_client(
+                    '127.0.0.1', srv.port, 'ro_user', 'df_his', ['SELECT id, name FROM demo'], capped_max_rows=2, sslmode=mode
+                )
+                env = os.environ.copy()
+                env['PG_PASS'] = 'pg_pw_123'
+                pa = subprocess.run([self.node_bin], input=js_a, env=env, capture_output=True, encoding='utf-8', timeout=15)
+                self.assertEqual(pa.returncode, 0, pa.stderr)
+                if mode == 'prefer':
+                    self.assertEqual(srv.conn_count, 2, pa.stdout)
+                    self.assertEqual(srv.startup_count, 1, pa.stdout)
+                    self.assertIn('PG_TLS=0', pa.stdout)
+                    self.assertIn('Q0_CNT=3', pa.stdout)
+                else:
+                    self.assertEqual(srv.conn_count, 1, pa.stdout)
+                    self.assertEqual(srv.startup_count, 0, pa.stdout)
+                    self.assertIn('PG_TLS=0', pa.stdout)
+                    self.assertIn('PG_SSL_REQUIRED:RST', pa.stdout)
+
+        # 6) Node disable mode loads `tls` exactly 0 times
+        cnt_shim = (
+            'const _M=require("module"),_ol=_M._load;let _tc=0;'
+            '_M._load=function(r,p,i){if(r==="tls"){_tc++;const e=new Error("no tls");e.code="MODULE_NOT_FOUND";throw e}return _ol.apply(this,arguments)};'
+            'process.on("exit",()=>process.stderr.write("TLS_LOADS="+_tc));'
+        )
+        with MockPgSslServer(cert_pair=self.cert_pair, password='pg_pw_123', ssl_behavior='reject_n', auth_mode='md5') as srv:
+            js_d = cnt_shim + '\n' + build_pg_probe.build_node_pg_client(
+                '127.0.0.1', srv.port, 'ro_user', 'df_his', ['SELECT id, name FROM demo'], capped_max_rows=2, sslmode='disable'
+            )
+            env = os.environ.copy()
+            env['PG_PASS'] = 'pg_pw_123'
+            pd = subprocess.run([self.node_bin], input=js_d, env=env, capture_output=True, encoding='utf-8', timeout=15)
+            self.assertEqual(pd.returncode, 0, pd.stderr)
+            self.assertIn('TLS_LOADS=0', pd.stderr)
+            self.assertIn('Q0_CNT=3', pd.stdout)
+
+        # 7) P2-3: extract_host_port full regression vector suite
+        for raw_txt, expected in (
+            ('地址:10.0.0.11:5432', ('10.0.0.11', 5432)),
+            ('主库:10.0.0.11:5432', ('10.0.0.11', 5432)),
+            ('host:10.0.0.11:5432', ('10.0.0.11', 5432)),
+            ('ip:10.0.0.11:5432', ('10.0.0.11', 5432)),
+            ('地址: 10.0.0.11:5432', ('10.0.0.11', 5432)),
+            ('地址：10.0.0.11:5432', ('10.0.0.11', 5432)),
+            ('fe80::1%eth0:5432', ('', 5432)),
+            ('fe80::1%bad!zone', ('', 5432)),
+            ('fe80::1%', ('', 5432)),
+            ('10.0.0.11:5432x', ('', 5432)),
+            ('10.0.0.11:5432a', ('', 5432)),
+            ('[::1]:', ('', 5432)),
+            ('[999.999.999.999]:5432', ('', 5432)),
+            ('[:::]:5432', ('', 5432)),
+            ('[..]:5432', ('', 5432)),
+            ('[invalid]:5432', ('', 5432)),
+            ('[::1]:5432/df_his', ('', 5432)),
+            ('[::1]', ('::1', 5432)),
+            ('[fe80::1%eth0]', ('fe80::1%eth0', 5432)),
+            ('[fe80::1%eth0]:5432', ('fe80::1%eth0', 5432)),
+            ('::1', ('::1', 5432)),
+            ('2001:db8::1', ('2001:db8::1', 5432)),
+            ('fe80::1%eth0', ('fe80::1%eth0', 5432)),
+            ('2001:0:0:1', ('', 5432)),
+            ('[::1]:abc', ('', 5432)),
+            ('10.0.0.11:65536', ('', 5432)),
+            ('[2001:db8::1]:65536', ('', 5432)),
+            ('10.0.0.11', ('10.0.0.11', 5432)),
+            ('db.example.local:5432', ('db.example.local', 5432)),
+            ('pg.internal', ('', 5432)),
+            ('10.0.0.11:5432:1', ('', 5432)),
+            ('10.0.0.11:0', ('', 5432)),
+            ('10.0.0.11:65535', ('10.0.0.11', 65535)),
+            ('http://10.0.0.11:5432/path?a=1', ('10.0.0.11', 5432)),
+            ('postgres://ro:pw@10.0.0.11:5432/df_his', ('10.0.0.11', 5432)),
+            ('10.0.0.11:5432?sslmode=require', ('10.0.0.11', 5432)),
+        ):
+            self.assertEqual(hospital_env_runner.extract_host_port(raw_txt), expected, raw_txt)
 
 
 class TestSkyWalkingAndFetchFile(unittest.TestCase):

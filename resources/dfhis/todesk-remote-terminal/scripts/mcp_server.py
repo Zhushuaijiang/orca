@@ -43,7 +43,7 @@ import pscheck  # noqa: E402
 import todesk_exec  # noqa: E402
 
 SERVER_NAME = 'his-remote-ops'
-SERVER_VERSION = '2.1.0'
+SERVER_VERSION = '2.2.0'
 SUPPORTED_PROTOCOLS = ('2025-06-18', '2025-03-26', '2024-11-05')
 DEFAULT_PROTOCOL = '2024-11-05'
 
@@ -107,6 +107,7 @@ PROTECTED_STRUCTURAL_KEYS = frozenset({
     'dismissed', 'clickPerformed', 'windowClosedAfterDismiss', 'ready',
     'screenCaptureAccess', 'accessibilityAccess', 'screenLocked', 'exitCode',
     'bytes', 'redacted', 'passiveCaptureOnly', 'hasSecret', 'readback_used',
+    'sslModeRequested', 'pgErrorCode',
 })
 
 # Directional OCR lookalike map (NO backslash inside character classes; NO global re.IGNORECASE)
@@ -2221,6 +2222,22 @@ NON_QRUN_TRANSPORT_PROP = {
     ),
 }
 
+PG_SSLMODE_VALUES = ('disable', 'prefer', 'require')
+
+PG_SSLMODE_PROP = {
+    'type': 'string',
+    'enum': ['disable', 'prefer', 'require'],
+    'default': 'prefer',
+    'description': (
+        'PostgreSQL TLS negotiation mode (aligned with libpq; ignores ambient `PGSSLMODE`; '
+        'exact lowercase string, omitted/`null` defaults to `prefer`): '
+        '`prefer` (default: send SSLRequest, upgrade on `S`, fall back to plaintext only on `N`/EOF/RST/`E` '
+        'or missing remote Python/Node `ssl`/`tls` module), `require` (must upgrade to TLS; never downgrades '
+        'to plaintext), or `disable` (plaintext TCP). `prefer`/`require` encrypt transport without verifying '
+        'server certificates.'
+    ),
+}
+
 WINDOW_ID_PROP = {
     'type': 'integer',
     'description': (
@@ -2333,8 +2350,11 @@ TOOLS = [
         'description': (
             'One-shot read-only PostgreSQL query over ToDesk Remote Terminal (auto-selects remote '
             'Python 3 or falls back to zero-dependency Node.js PG v3 client; zero psql/psycopg2/npm needed; '
-            'supports Trust/Cleartext/MD5/SCRAM-SHA-256). Enforces single-statement SELECT/WITH/SHOW/EXPLAIN '
-            '+ `BEGIN TRANSACTION READ ONLY` + 8s statement_timeout + `ROLLBACK`.'
+            'supports Trust/Cleartext/MD5/SCRAM-SHA-256 and SSLRequest/TLS via `sslmode=disable|prefer|require`, '
+            'default `prefer`; `prefer`/`require` encrypt transport without verifying certificates). '
+            'Enforces single-statement SELECT/WITH/SHOW/EXPLAIN + `BEGIN TRANSACTION READ ONLY` + 8s '
+            'statement_timeout + `ROLLBACK`. Note: `ok: true` means only that the remote PowerShell probe '
+            'ran to `END`; inspect `terminalText`, `pgErrorCode`, and `pgErrorHint` for SQL or connection errors.'
         ),
         'inputSchema': {
             'type': 'object',
@@ -2358,6 +2378,7 @@ TOOLS = [
                     'description': 'PostgreSQL database name (default: `df_his`).',
                     'default': 'df_his',
                 },
+                'sslmode': PG_SSLMODE_PROP,
                 'max_rows': {
                     'type': 'integer',
                     'description': 'Maximum rows printed per query (default: 12, max: 50).',
@@ -2861,6 +2882,100 @@ def handle_todesk_loki_query(args):
     return res, not res.get('ok', False)
 
 
+_PG_EX_CODE_RE = re.compile(
+    r'^PG_EX:\s+[A-Za-z_][A-Za-z0-9_]*\s+'
+    r'(PG_HBA_NO_ENCRYPTION|PG_SSL_REQUIRED:([A-Za-z0-9_]+)|PG_SSL_UNAVAILABLE|PG_SSL_ERR|PG_SSL_PROTO|PG_SSL_RETRY_TIMEOUT)'
+    r'(?=[:\s]|$)'
+)
+
+
+def _enrich_pg_readonly_result(res, sslmode_requested):
+    out = dict(res)
+    out['sslModeRequested'] = sslmode_requested
+    text = out.get('terminalText')
+    tls_established = None
+    if isinstance(text, str) and text:
+        lines = [ln.strip() for ln in re.split(r'\r\n|\n|\r', text) if ln.strip()]
+        has_ssl_unavail_warn = False
+        has_no_enc_hint = False
+        pg_ex_line = ''
+        for ln in lines:
+            if re.match(r'^Q\d+(?:_CNT=|\[|_ERR\b)', ln):
+                break
+            m_tls = re.match(r'^PG_TLS=([01])$', ln)
+            if m_tls:
+                if tls_established is None:
+                    tls_established = (m_tls.group(1) == '1')
+            elif re.match(r'^PG_WARN:SSL_UNAVAILABLE_FALLBACK_PLAIN\b', ln):
+                has_ssl_unavail_warn = True
+            elif re.match(r'^PG_HINT=SSL_REQUIRED_NO_ENCRYPTION\b', ln):
+                has_no_enc_hint = True
+            elif re.match(r'^PG_EX:\s*', ln):
+                pg_ex_line = ln
+                break
+
+        if tls_established is not True:
+            m_code = _PG_EX_CODE_RE.match(pg_ex_line) if pg_ex_line else None
+            ex_code = m_code.group(1) if m_code else ''
+            if has_no_enc_hint or ex_code == 'PG_HBA_NO_ENCRYPTION':
+                out['pgErrorCode'] = 'PG_HBA_NO_ENCRYPTION'
+                if has_ssl_unavail_warn:
+                    out['pgErrorHint'] = (
+                        '远端运行时缺 SSL/TLS 模块导致 prefer 回退明文被现场拒绝（pg_hba no encryption）；'
+                        '请改用带 SSL/TLS 的运行环境或核查远程 Python _ssl/OpenSSL 与 Node tls 组件。'
+                    )
+                elif sslmode_requested == 'disable':
+                    out['pgErrorHint'] = (
+                        '现场要求 SSL/TLS 加密连接（pg_hba no encryption），并非单纯访问规则拒绝；'
+                        '当前为 sslmode=disable，请改用 sslmode=require（或默认 prefer）。'
+                    )
+                elif sslmode_requested == 'prefer':
+                    out['pgErrorHint'] = (
+                        '现场要求 SSL/TLS 加密连接（pg_hba no encryption），并非单纯访问规则拒绝；'
+                        '当前已为 sslmode=prefer，请核查远端 SSL 模块、代理是否支持 SSLRequest '
+                        '或服务端 SSL/证书配置，必要时显式指定 sslmode=require。'
+                    )
+                else:
+                    out['pgErrorHint'] = (
+                        '现场要求 SSL/TLS 加密连接（pg_hba no encryption），并非单纯访问规则拒绝；'
+                        '当前已为 sslmode=require，请核查远端 SSL 模块、代理是否支持 SSLRequest '
+                        '或服务端 SSL/证书配置。'
+                    )
+            elif m_code:
+                if ex_code.startswith('PG_SSL_REQUIRED:'):
+                    detail = m_code.group(2)
+                    out['pgErrorCode'] = 'PG_SSL_REQUIRED'
+                    out['pgErrorHint'] = (
+                        f'当前 sslmode=require 强制要求 SSL，但服务端未接受 SSLRequest（{detail}），'
+                        '已拒绝明文降级；请核查服务端/PgBouncer SSL 配置或确认是否应改用 sslmode=disable。'
+                    )
+                elif ex_code == 'PG_SSL_UNAVAILABLE':
+                    out['pgErrorCode'] = 'PG_SSL_UNAVAILABLE'
+                    out['pgErrorHint'] = (
+                        '当前 sslmode=require，但远端运行时缺少 SSL/TLS 模块（_ssl/OpenSSL 或 Node tls），'
+                        '已拒绝明文降级；请改用带 SSL/TLS 的运行环境或修复远程组件。'
+                    )
+                elif ex_code == 'PG_SSL_ERR':
+                    out['pgErrorCode'] = 'PG_SSL_ERR'
+                    out['pgErrorHint'] = (
+                        '服务端已接受 SSLRequest（响应 S），但 TLS 握手失败（未回退明文）；'
+                        '请核查远端 Python/Node OpenSSL 版本与服务端 TLS 协议版本/密码套件/证书配置。'
+                    )
+                elif ex_code == 'PG_SSL_PROTO':
+                    out['pgErrorCode'] = 'PG_SSL_PROTO'
+                    out['pgErrorHint'] = (
+                        '服务端对 SSLRequest 返回了异常字节或 S 后存在尾随字节（未回退明文）；'
+                        '请核查目标端口是否为 PostgreSQL/PgBouncer 或代理协议兼容性。'
+                    )
+                elif ex_code == 'PG_SSL_RETRY_TIMEOUT':
+                    out['pgErrorCode'] = 'PG_SSL_RETRY_TIMEOUT'
+                    out['pgErrorHint'] = (
+                        'prefer 模式下 SSLRequest 失败后明文重试已超出总超时预算；请核查网络连通性或显式指定 sslmode=disable。'
+                    )
+    out['tlsEstablished'] = tls_established
+    return out
+
+
 def handle_todesk_pg_readonly(args):
     md_path = os.path.expanduser(args['env_md_path'])
     if not os.path.isfile(md_path):
@@ -2869,6 +2984,19 @@ def handle_todesk_pg_readonly(args):
     pg = svcs.get('postgresql')
     if not pg or not pg.get('host'):
         return {'ok': False, 'error': 'No PostgreSQL row found in env_md_path'}, True
+
+    if 'sslmode' not in args or args.get('sslmode') is None:
+        sslmode = 'prefer'
+    else:
+        raw_sslmode = args.get('sslmode')
+        if not isinstance(raw_sslmode, str) or raw_sslmode not in PG_SSLMODE_VALUES:
+            return {
+                'ok': False,
+                'stage': 'invalid_sslmode',
+                'error_code': 'INVALID_SSLMODE',
+                'error': f'Unsupported sslmode {raw_sslmode!r}; expected exact string: disable, prefer, or require',
+            }, True
+        sslmode = raw_sslmode
 
     raw_sql = args.get('sql', '')
     queries = list(raw_sql) if isinstance(raw_sql, list) else ([raw_sql] if raw_sql else [])
@@ -2898,6 +3026,7 @@ def handle_todesk_pg_readonly(args):
             '--port', str(pg['port']),
             '--user', pg['user'],
             '--dbname', str(args.get('dbname', 'df_his')),
+            '--sslmode', sslmode,
             '--max-rows', str(min(max(1, int(args.get('max_rows', 12))), 50)),
             '--run-tag', run_tag,
             '--out', ps1_out,
@@ -2926,7 +3055,8 @@ def handle_todesk_pg_readonly(args):
         utf8_native=True,
         _precomputed_route=route,
     )
-    return res, not res.get('ok', False)
+    enriched = _enrich_pg_readonly_result(res, sslmode)
+    return enriched, not enriched.get('ok', False)
 
 
 def handle_todesk_nacos_get(args):
@@ -3581,7 +3711,7 @@ def run_selftest():
         lines = [json.loads(ln) for ln in proc.stdout.decode('utf-8').splitlines() if ln.strip()]
         assert len(lines) == 3, f'Expected 3 responses, got {len(lines)}: {lines}'
         assert lines[0]['result']['serverInfo']['name'] == SERVER_NAME
-        assert lines[0]['result']['serverInfo']['version'] == '2.1.0'
+        assert lines[0]['result']['serverInfo']['version'] == '2.2.0'
         tool_names = [t['name'] for t in lines[1]['result']['tools']]
         assert len(tool_names) == 9
         assert 'todesk_skywalking_query' in tool_names and 'todesk_fetch_file' in tool_names
