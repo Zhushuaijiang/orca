@@ -99,7 +99,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--handoff-assignee",
         default="",
-        help="开发测试单人流转：同时设置负责人和唯一参与者为此 user id；不会保留旧参与者或自动加入当前用户。",
+        help="开发测试单人流转：同时设置负责人和唯一参与者为此 user id；不会保留旧参与者或自动加入当前用户。若工作项实时已处于「开发测试」且传入不同负责人，默认在 update_work_item 前零写拦截（须显式传 --allow-reassign-in-devtest）。",
+    )
+    parser.add_argument(
+        "--allow-reassign-in-devtest",
+        action="store_true",
+        help="显式允许对实时已处于「开发测试」状态的工作项改派负责人（仅限用户当次显式指定换人或原负责人已离职/停用/系统账号等例外）。",
     )
     parser.add_argument("--no-add-assignee", action="store_true", help="Do not automatically add current assignee as participant.")
     parser.add_argument("--no-add-current-user", action="store_true", help="Do not automatically add current token user as participant.")
@@ -287,6 +292,13 @@ def user_id(value: object) -> str:
     if isinstance(value, dict):
         return str(value.get("id") or "")
     return ""
+
+
+def status_display_name(work_item: dict) -> str:
+    status = work_item.get("status")
+    if not isinstance(status, dict):
+        return ""
+    return str(status.get("displayName") or status.get("name") or "").strip()
 
 
 def check_handoff_before_network(requirement_dir: Path, status_name: str, evidence_path: str = "", require_evidence: bool = False) -> None:
@@ -486,15 +498,43 @@ def main() -> int:
                 if gate_rc != 0:
                     return gate_rc
 
+        live_status_name = status_display_name(before)
+        current_assignee = user_id(before.get("assignedTo"))
+        in_devtest_keep_mode = (
+            live_status_name == DEFAULT_STATUS_NAME
+            and args.status_name == DEFAULT_STATUS_NAME
+        )
         handoff_assignee = args.handoff_assignee.strip()
+        if (
+            in_devtest_keep_mode
+            and handoff_assignee
+            and current_assignee
+            and handoff_assignee != current_assignee
+            and not args.allow_reassign_in_devtest
+        ):
+            print(
+                f"error: 工作项当前已处于「{DEFAULT_STATUS_NAME}」，原负责人为 {current_assignee}，"
+                "重新调整须保持原负责人不变；禁止改派。"
+                "如确系用户当次显式指定换人，请显式传 --allow-reassign-in-devtest。",
+                file=sys.stderr,
+            )
+            return 1
+
         if handoff_assignee:
             # 开发测试流转的硬约束：负责人和唯一参与者必须是同一人。
             participants = {handoff_assignee}
+        elif in_devtest_keep_mode:
+            # 已处于「开发测试」保位更新：原位保留负责人与原参与人，默认不隐式混入 current_user。
+            participants = {user_id(item) for item in before.get("participants") or []}
+            participants.update(uid for uid in args.participant if uid)
+            participants.discard("")
+            if not participants and current_assignee and not args.no_add_assignee:
+                participants.add(current_assignee)
         else:
             participants = {user_id(item) for item in before.get("participants") or []}
             participants.update(uid for uid in args.participant if uid)
             if not args.no_add_assignee:
-                participants.add(user_id(before.get("assignedTo")))
+                participants.add(current_assignee)
             if not args.no_add_current_user:
                 participants.add(str(current_user.get("id") or current_org.get("userId") or ""))
             participants.discard("")
@@ -518,7 +558,7 @@ def main() -> int:
         after = client.call_tool("get_work_item", {"organizationId": organization_id, "workItemId": work_item_id}, 7)
 
         verification = {
-            "status": (after.get("status") or {}).get("displayName") == args.status_name,
+            "status": status_display_name(after) == args.status_name,
             "participants": sorted(user_id(item) for item in after.get("participants") or []) == sorted(participants),
             FIELD_CLIENT_CHANGE: get_values_by_field(after, FIELD_CLIENT_CHANGE) == [final_client],
             FIELD_SERVER_CHANGE: get_values_by_field(after, FIELD_SERVER_CHANGE) == [final_server],
@@ -528,6 +568,8 @@ def main() -> int:
             verification[FIELD_AI_MODIFIED] = get_values_by_field(after, FIELD_AI_MODIFIED) == [final_ai_modified]
         if handoff_assignee:
             verification["assignedTo"] = user_id(after.get("assignedTo")) == handoff_assignee
+        elif in_devtest_keep_mode and current_assignee:
+            verification["assignedTo"] = user_id(after.get("assignedTo")) == current_assignee
         ok = all(verification.values())
         target_payload = {
             "status": args.status_name,

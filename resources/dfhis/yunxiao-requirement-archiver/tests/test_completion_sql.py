@@ -35,12 +35,14 @@ class SqlFieldDeliveryTest(unittest.TestCase):
             ],
         }
 
-    def run_delivery(self, *options, truncate=False):
+    def run_delivery(self, *options, truncate=False, current_user_id='dev'):
         state = copy.deepcopy(self.before)
+        self.last_stdout = ''
+        self.last_stderr = ''
 
         def call(name, args, request_id):
             if name in ('get_current_organization_info', 'get_current_user'):
-                return {'lastOrganization': 'org', 'id': 'dev'}
+                return {'lastOrganization': 'org', 'id': current_user_id}
             if name == 'get_work_item':
                 return copy.deepcopy(state)
             if name == 'get_work_item_type_field_config':
@@ -52,6 +54,8 @@ class SqlFieldDeliveryTest(unittest.TestCase):
                 update = args['updateWorkItemFields']
                 self.updates.append(copy.deepcopy(update))
                 state['status'] = {'displayName': '开发测试'}
+                if 'assignedTo' in update:
+                    state['assignedTo'] = {'id': update['assignedTo']}
                 state['participants'] = [{'id': uid} for uid in update['participants']]
                 for field in state['customFieldValues']:
                     value = update.get('customFieldValues', {}).get(field['fieldName'])
@@ -61,13 +65,18 @@ class SqlFieldDeliveryTest(unittest.TestCase):
             raise AssertionError('Unexpected network operation: ' + name)
 
         argv = ['update', '--requirement-dir', str(self.root), *map(str, options)]
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
         with patch.object(delivery, 'YunxiaoMcp') as client, \
                 patch.object(delivery, 'load_dfhis_config', return_value={
                     'yunxiaoMcpUrl': 'https://offline.invalid', 'yunxiaoAccessToken': 'fake'}), \
                 patch.object(sys, 'argv', argv), \
-                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
             client.return_value.call_tool.side_effect = call
-            return delivery.main()
+            rc = delivery.main()
+        self.last_stdout = out_buf.getvalue()
+        self.last_stderr = err_buf.getvalue()
+        return rc
 
     def test_file_payload_is_exact_sql_and_other_fields_are_omitted(self):
         self.assertEqual(0, self.run_delivery('--data-change-file', self.file))
@@ -139,6 +148,78 @@ class SqlFieldDeliveryTest(unittest.TestCase):
         self.updates.clear()
         self.assertEqual(0, self.run_delivery('--append-client', 'df-web-two：feature-example', '--ai-modified', ''))
         self.assertNotIn(delivery.FIELD_AI_MODIFIED, self.updates[0]['customFieldValues'])
+
+    def test_devtest_reassign_different_assignee_blocked_zero_write(self):
+        self.before['status'] = {'displayName': '开发测试'}
+        self.before['assignedTo'] = {'id': 'orig_dev'}
+        self.before['participants'] = [{'id': 'orig_dev'}]
+        rc = self.run_delivery('--handoff-assignee', 'other_dev', current_user_id='token_user')
+        self.assertEqual(1, rc)
+        self.assertEqual([], self.updates)
+        self.assertIn('开发测试', self.last_stderr)
+        self.assertIn('orig_dev', self.last_stderr)
+        self.assertIn('--allow-reassign-in-devtest', self.last_stderr)
+
+    def test_devtest_reassign_same_assignee_allowed(self):
+        self.before['status'] = {'displayName': '开发测试'}
+        self.before['assignedTo'] = {'id': 'orig_dev'}
+        self.before['participants'] = [{'id': 'orig_dev'}]
+        rc = self.run_delivery('--handoff-assignee', 'orig_dev', current_user_id='token_user')
+        self.assertEqual(0, rc)
+        self.assertEqual('orig_dev', self.updates[0]['assignedTo'])
+        self.assertEqual(['orig_dev'], self.updates[0]['participants'])
+
+    def test_devtest_no_handoff_preserves_assignee_and_excludes_current_user(self):
+        self.before['status'] = {'displayName': '开发测试'}
+        self.before['assignedTo'] = {'id': 'orig_dev'}
+        self.before['participants'] = [{'id': 'orig_dev'}]
+        rc = self.run_delivery(
+            '--append-client', 'df-web-two：feature-example',
+            current_user_id='token_user',
+        )
+        self.assertEqual(0, rc)
+        self.assertNotIn('assignedTo', self.updates[0])
+        self.assertEqual(['orig_dev'], self.updates[0]['participants'])
+        self.assertNotIn('token_user', self.updates[0]['participants'])
+
+        self.updates.clear()
+        rc2 = self.run_delivery(
+            '--participant', 'extra_user',
+            current_user_id='token_user',
+        )
+        self.assertEqual(0, rc2)
+        self.assertNotIn('assignedTo', self.updates[0])
+        self.assertEqual(['extra_user', 'orig_dev'], self.updates[0]['participants'])
+        self.assertNotIn('token_user', self.updates[0]['participants'])
+
+    def test_devtest_reassign_allowed_with_explicit_override_flag(self):
+        self.before['status'] = {'name': '开发测试'}
+        self.before['assignedTo'] = {'id': 'orig_dev'}
+        self.before['participants'] = [{'id': 'orig_dev'}]
+        rc = self.run_delivery(
+            '--handoff-assignee', 'new_dev',
+            '--allow-reassign-in-devtest',
+            current_user_id='token_user',
+        )
+        self.assertEqual(0, rc)
+        self.assertEqual('new_dev', self.updates[0]['assignedTo'])
+        self.assertEqual(['new_dev'], self.updates[0]['participants'])
+
+    def test_non_devtest_transition_into_devtest_keeps_reassign_logic(self):
+        self.before['status'] = {'displayName': '开发中'}
+        self.before['assignedTo'] = {'id': 'orig_dev'}
+        self.before['participants'] = [{'id': 'orig_dev'}]
+        rc = self.run_delivery('--handoff-assignee', 'new_dev', current_user_id='token_user')
+        self.assertEqual(0, rc)
+        self.assertEqual('new_dev', self.updates[0]['assignedTo'])
+        self.assertEqual(['new_dev'], self.updates[0]['participants'])
+
+        self.updates.clear()
+        self.before['status'] = {'name': '待修复'}
+        rc2 = self.run_delivery('--append-client', 'df-web-two：feature-example', current_user_id='token_user')
+        self.assertEqual(0, rc2)
+        self.assertNotIn('assignedTo', self.updates[0])
+        self.assertEqual(['orig_dev', 'token_user'], self.updates[0]['participants'])
 
 
 if __name__ == '__main__':

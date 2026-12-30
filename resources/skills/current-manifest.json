@@ -244,16 +244,16 @@
     {
       "name": "yunxiao-contacts",
       "sourcePath": "skills/yunxiao-contacts",
-      "packageDigest": "4779f718f76dbabe3f5b2d4a1da2d553def5e49be4b06b573f93b8de103e00a8",
+      "packageDigest": "57b1bb1e3ad353a3af4b62eb6fcb4aadda87195cc148e0828b1a5b93cf8f59fe",
       "files": [
         {
           "path": "SKILL.md",
-          "size": 21975,
+          "size": 28132,
           "executable": false,
           "classification": "text",
-          "exactSha256": "c0b942d001c1a7db90d243ef0697ba495e19671ef1512251b60815a44b5f2add",
-          "textNormalizedSha256": "c0b942d001c1a7db90d243ef0697ba495e19671ef1512251b60815a44b5f2add",
-          "identitySha256": "c0b942d001c1a7db90d243ef0697ba495e19671ef1512251b60815a44b5f2add"
+          "exactSha256": "5ee3a6ec8ad77730e0197a86fc3437a95296ef1a69455f7aab1be996c3c761fa",
+          "textNormalizedSha256": "5ee3a6ec8ad77730e0197a86fc3437a95296ef1a69455f7aab1be996c3c761fa",
+          "identitySha256": "5ee3a6ec8ad77730e0197a86fc3437a95296ef1a69455f7aab1be996c3c761fa"
         }
       ]
     }

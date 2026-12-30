@@ -94,7 +94,7 @@ description: HIS/DFHIS 需求大白话解读（紧扣医院实际业务场景）
    - 键名区分：写接口入参 `formatType`；读接口 `list_work_item_comments` 返回键为 `id`（非 `commentId`）、`contentFormat`、`content`。
 4. **只读回读与台账记录**：
    - 发完**仅通过只读 `list_work_item_comments` 回读确认**正文完整落盘，严禁发占位评论验证。
-   - 将 `commentId`、发布时间与 `description_sha256` 记入 `CONTINUITY.md`；交付交接选 `--handoff-assignee` 时，人工/agent 须排除 `【需求大白话解读` 开头及当前自动 token 发出的评论。
+   - 将 `commentId`、发布时间与 `description_sha256` 记入 `CONTINUITY.md`；仅从非「开发测试」流转进入「开发测试」选 `--handoff-assignee` 时，人工/agent 须排除 `【需求大白话解读` 开头及当前自动 token 发出的评论（已处于「开发测试」重调按 `yunxiao-contacts` §0.1 原位保留，不传 `--handoff-assignee`）。
 5. **语气、SQL 与脱敏红线**：
    - 勘误评论按 5 类分组编号，写清 `原文位置 -> 实证问题 -> 建议修正`，语气平实建设性，不带指责/考核口吻。
    - 开工前大白话评论**严禁粘贴未经 `check_data_change.py` 校验的 SQL**（SQL 门禁仍归 `dfhis-data-change-sql`）。
