@@ -11,6 +11,17 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+async function waitForFile(filePath, timeoutMs) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (existsSync(filePath)) {
+      return true
+    }
+    await delay(POLL_MS)
+  }
+  return existsSync(filePath)
+}
+
 async function waitForFileContaining(filePath, token, timeoutMs) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
