@@ -67,7 +67,7 @@ export class WatchAudiences {
 
   /** Whether a watch that hears of `key` is on: a local bridge takes none of the cloud's. */
   readonly takes = (key: ConversationKey): boolean =>
-    isLocalChatAppSource(key.source)
+    isLocalChatAppSource(key.source) || key.source === 'dingtalk'
       ? this.local > 0
       : [...this.clouds.values()].some((hears) => hears(key))
 

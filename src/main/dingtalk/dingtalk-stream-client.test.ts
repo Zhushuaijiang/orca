@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it } from 'vitest'
 import WebSocket, { WebSocketServer } from 'ws'
 import type { DingTalkConnectionStatus } from '../../shared/dingtalk/dingtalk-connector-types'
@@ -53,6 +54,26 @@ async function startWsServer(): Promise<{
       }
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
+  }
+}
+
+class FakeStreamSocket extends EventEmitter {
+  readyState: number = WebSocket.CONNECTING
+  pingCount = 0
+  terminated = false
+  ping(_data?: unknown, _mask?: unknown, cb?: (err?: Error) => void): void {
+    this.pingCount += 1
+    cb?.()
+  }
+  send(_data: unknown, cb?: (err?: Error) => void): void {
+    cb?.()
+  }
+  close(): void {
+    this.readyState = WebSocket.CLOSED
+  }
+  terminate(): void {
+    this.terminated = true
+    this.readyState = WebSocket.CLOSED
   }
 }
 
@@ -248,5 +269,150 @@ describe('DingTalkStreamClient', () => {
     expect(await failed.promise).toBe('auth_failed')
     expect(openCalls).toBe(1)
     expect(client.status).toBe('auth_failed')
+  })
+
+  it('starts watchdog on open, probes a silent zombie socket, and reconnects when pong times out', async () => {
+    const sockets: FakeStreamSocket[] = []
+    let openCalls = 0
+    const reconnected = deferred<FakeStreamSocket>()
+    const api = new DingTalkOpenApiClient({
+      fetch: async () => {
+        openCalls += 1
+        return new Response(
+          JSON.stringify({ endpoint: 'wss://dt.example/stream', ticket: `t-${openCalls}` }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      }
+    })
+
+    const client = new DingTalkStreamClient({
+      credentials: { clientId: 'cid-zombie', clientSecret: 'sec-zombie' },
+      api,
+      watchdogIntervalMs: 25,
+      idleTimeoutMs: 60,
+      pingTimeoutMs: 40,
+      backoffBaseMs: 20,
+      backoffMaxMs: 40,
+      createWebSocket: () => {
+        const fake = new FakeStreamSocket()
+        sockets.push(fake)
+        queueMicrotask(() => {
+          fake.readyState = WebSocket.OPEN
+          fake.emit('open')
+          if (sockets.length === 2) {
+            reconnected.resolve(fake)
+          }
+        })
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: minimal fake WebSocket exercising ping timeout without OS TCP stalls.
+        return fake as unknown as WebSocket
+      },
+      onCallback: () => {}
+    })
+    cleanups.push(() => client.stop())
+
+    client.start()
+    const secondSocket = await reconnected.promise
+    expect(openCalls).toBe(2)
+    expect(sockets[0].pingCount).toBeGreaterThanOrEqual(1)
+    expect(sockets[0].terminated).toBe(true)
+    expect(secondSocket.readyState).toBe(WebSocket.OPEN)
+    expect(client.status).toBe('connected')
+  })
+
+  it('resume() probes a half-open socket without advancing lastFrameAt and reconnects when pong times out', async () => {
+    const sockets: FakeStreamSocket[] = []
+    let openCalls = 0
+    const firstOpened = deferred<FakeStreamSocket>()
+    const secondOpened = deferred<FakeStreamSocket>()
+    const api = new DingTalkOpenApiClient({
+      fetch: async () => {
+        openCalls += 1
+        return new Response(
+          JSON.stringify({ endpoint: 'wss://dt.example/stream', ticket: `r-${openCalls}` }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      }
+    })
+
+    const client = new DingTalkStreamClient({
+      credentials: { clientId: 'cid-resume', clientSecret: 'sec-resume' },
+      api,
+      watchdogIntervalMs: 10_000,
+      idleTimeoutMs: 60_000,
+      pingTimeoutMs: 40,
+      backoffBaseMs: 20,
+      backoffMaxMs: 40,
+      createWebSocket: () => {
+        const fake = new FakeStreamSocket()
+        sockets.push(fake)
+        queueMicrotask(() => {
+          fake.readyState = WebSocket.OPEN
+          fake.emit('open')
+          if (sockets.length === 1) {
+            firstOpened.resolve(fake)
+          } else if (sockets.length === 2) {
+            secondOpened.resolve(fake)
+          }
+        })
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: minimal fake WebSocket exercising OS resume probe timeout.
+        return fake as unknown as WebSocket
+      },
+      onCallback: () => {}
+    })
+    cleanups.push(() => client.stop())
+
+    client.start()
+    const first = await firstOpened.promise
+    client.resume()
+    expect(first.pingCount).toBe(1)
+
+    const second = await secondOpened.promise
+    expect(first.terminated).toBe(true)
+    expect(openCalls).toBe(2)
+    expect(second.readyState).toBe(WebSocket.OPEN)
+  })
+
+  it('aborts a stalled CONNECTING handshake after handshakeTimeoutMs and reconnects', async () => {
+    const sockets: FakeStreamSocket[] = []
+    let openCalls = 0
+    const secondOpened = deferred<FakeStreamSocket>()
+    const api = new DingTalkOpenApiClient({
+      fetch: async () => {
+        openCalls += 1
+        return new Response(
+          JSON.stringify({ endpoint: 'wss://dt.example/stream', ticket: `hs-${openCalls}` }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      }
+    })
+
+    const client = new DingTalkStreamClient({
+      credentials: { clientId: 'cid-hs', clientSecret: 'sec-hs' },
+      api,
+      handshakeTimeoutMs: 40,
+      backoffBaseMs: 20,
+      backoffMaxMs: 40,
+      createWebSocket: () => {
+        const fake = new FakeStreamSocket()
+        sockets.push(fake)
+        if (sockets.length === 2) {
+          queueMicrotask(() => {
+            fake.readyState = WebSocket.OPEN
+            fake.emit('open')
+            secondOpened.resolve(fake)
+          })
+        }
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: minimal fake WebSocket exercising stalled CONNECTING timeout.
+        return fake as unknown as WebSocket
+      },
+      onCallback: () => {}
+    })
+    cleanups.push(() => client.stop())
+
+    client.start()
+    const second = await secondOpened.promise
+    expect(sockets[0].terminated).toBe(true)
+    expect(openCalls).toBe(2)
+    expect(second.readyState).toBe(WebSocket.OPEN)
   })
 })

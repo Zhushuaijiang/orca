@@ -14,6 +14,7 @@ import type {
 } from '../../shared/rpc-contract/bots-dingtalk-params'
 import type { ExternalConversationHost } from '../external-conversations/external-conversation-host'
 import type { ExternalConversationSeam } from '../external-conversations/external-conversation-seam'
+import { asLocalBridge } from '../external-conversations/external-conversation-watch-audiences'
 import type {
   ConnectorInboundFile,
   DingTalkFileDownload,
@@ -150,6 +151,7 @@ export class DingTalkHostService {
   onResume(): void {
     if (this.started && !this.fenced && !this.deps.isFenced()) {
       this.pool.resumeAll()
+      void this.reconcile()
     }
   }
 
@@ -309,7 +311,7 @@ export class DingTalkHostService {
       return
     }
     this.unwatchSeam = seam.watch(
-      this.deps.conversationHost(),
+      asLocalBridge(this.deps.conversationHost()),
       (event) => this.inbound.handleSeamEvent(event),
       { scope: 'local' }
     )

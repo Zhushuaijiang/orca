@@ -319,4 +319,68 @@ describe('P2-3: DingTalkOpenApiClient webhook SSRF guard, redaction & testConnec
     )
     expect(tokenFetches).toBe(2)
   })
+
+  it('WatchAudiences treats dingtalk as a local source and keeps localBridge watch alive across dropCloud()', async () => {
+    const { WatchAudiences } =
+      await import('../external-conversations/external-conversation-watch-audiences')
+    const audiences = new WatchAudiences(() => false)
+    const key = { source: 'dingtalk' as const, externalId: 'dt:cid-1:group:grp-1' }
+    expect(audiences.takes(key)).toBe(false)
+
+    let stopped = false
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: minimal host stub verifying localBridge classification.
+    const host = { localBridge: true } as unknown as ExternalConversationHost
+    const unwatch = audiences.watch(
+      host,
+      () => {},
+      () => () => {
+        stopped = true
+      }
+    )
+
+    expect(audiences.takes(key)).toBe(true)
+    audiences.dropCloud()
+    expect(stopped).toBe(false)
+    expect(audiences.takes(key)).toBe(true)
+
+    unwatch()
+    expect(stopped).toBe(true)
+    expect(audiences.takes(key)).toBe(false)
+  })
+
+  it('evicts stale cached accessToken on 401 and retries sendGroupMessage once with a fresh token', async () => {
+    let tokenFetches = 0
+    let sendCalls = 0
+    const api = new DingTalkOpenApiClient({
+      fetch: async (input, init) => {
+        const url = String(input)
+        if (url.includes('/v1.0/oauth2/accessToken')) {
+          tokenFetches += 1
+          return new Response(
+            JSON.stringify({ accessToken: `tok-${tokenFetches}`, expireIn: 7200 }),
+            { status: 200 }
+          )
+        }
+        sendCalls += 1
+        const headers = new Headers(init?.headers)
+        if (headers.get('x-acs-dingtalk-access-token') === 'tok-1') {
+          return new Response(JSON.stringify({ code: 'InvalidAuthentication' }), { status: 401 })
+        }
+        return new Response(JSON.stringify({ processQueryKey: 'ok-key' }), { status: 200 })
+      }
+    })
+
+    const creds = { clientId: 'cid-retry', clientSecret: 'sec-retry' }
+    expect(await api.getAccessToken(creds)).toBe('tok-1')
+
+    const result = await api.sendGroupMessage(creds, {
+      openConversationId: 'cid_grp',
+      robotCode: 'cid-retry',
+      msgKey: 'sampleMarkdown',
+      msgParam: { title: 't', text: 'hello' }
+    })
+    expect(result.processQueryKey).toBe('ok-key')
+    expect(tokenFetches).toBe(2)
+    expect(sendCalls).toBe(2)
+  })
 })

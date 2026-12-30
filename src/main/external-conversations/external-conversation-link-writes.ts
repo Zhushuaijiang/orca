@@ -195,7 +195,11 @@ export function markThreadSeen(
 /** Cloud chats an older Orca linked, kept as the first account's that watches. */
 export function claimLinks(store: ExternalConversationLinkStore, account: string): void {
   for (const linked of allLinks(store)) {
-    if (linked.link.account === undefined && !isLocalChatAppSource(linked.link.source)) {
+    if (
+      linked.link.account === undefined &&
+      !isLocalChatAppSource(linked.link.source) &&
+      linked.link.source !== 'dingtalk'
+    ) {
       labelLink(store, linked, account)
     }
   }

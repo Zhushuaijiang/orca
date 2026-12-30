@@ -7,6 +7,7 @@ import { installLarkHost } from '../lark/lark-host-install'
 import { installLocalThreadMute } from '../local-connectors/admission'
 import type { LocalMessageTriggers } from '../local-connectors/message-triggers'
 import type { Store } from '../persistence/loading-store/store'
+import { onSystemResume } from '../power/system-power-lifecycle'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { installTelegramHost } from '../telegram/telegram-host-install'
 import type { ConnectorRuntimeKind } from './connector-machine'
@@ -51,6 +52,7 @@ export function installDingTalkConnectorHost({
   runtime.parts.bots.setDingTalk(dingtalk)
   runtime.parts.bots.onBotsWritten(() => dingtalk.changed())
   stops.push(
+    onSystemResume(() => dingtalk.onResume()),
     store.onSettingsChanged((updates) => {
       if (updates.botsEnabled !== undefined) {
         dingtalk.changed()

@@ -60,7 +60,11 @@ export class GoneChats {
     if (delivered.outcome !== 'refused' || delivered.reason !== CHAT_GONE_REFUSAL) {
       return delivered
     }
-    if (!isLocalChatAppSource(key.source) && !this.deps.freesGoneChats()) {
+    if (
+      !isLocalChatAppSource(key.source) &&
+      key.source !== 'dingtalk' &&
+      !this.deps.freesGoneChats()
+    ) {
       const linked = findLink(this.deps.store, key)?.link
       this.deps.onUnlinked(unlinkedOf(key, linked?.bot))
       return refused('agent_not_reachable')

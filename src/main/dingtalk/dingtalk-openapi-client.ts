@@ -164,23 +164,42 @@ export class DingTalkOpenApiClient {
     await postDingTalkSessionWebhook(this.fetchImpl, webhookUrl, payload, signal)
   }
 
+  private async withFreshTokenRetry<T>(
+    credentials: DingTalkCredentials,
+    signal: AbortSignal | undefined,
+    call: (token: string) => Promise<T>
+  ): Promise<T> {
+    const token = await this.getAccessToken(credentials, signal)
+    try {
+      return await call(token)
+    } catch (error) {
+      if (error instanceof DingTalkApiError && error.code === 'auth_failed') {
+        this.tokenCache.delete(credentials.clientId)
+        const freshToken = await this.getAccessToken(credentials, signal)
+        return await call(freshToken)
+      }
+      throw error
+    }
+  }
+
   private async sendRobotMessage(
     credentials: DingTalkCredentials,
     path: string,
     body: Record<string, unknown>,
     signal?: AbortSignal
   ): Promise<{ processQueryKey?: string }> {
-    const token = await this.getAccessToken(credentials, signal)
-    return await requestDingTalkJson<{ processQueryKey?: string }>(
-      this.fetchImpl,
-      `${this.apiBase}${path}`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-acs-dingtalk-access-token': token },
-        body: JSON.stringify(body)
-      },
-      [credentials.clientSecret, token],
-      signal
+    return await this.withFreshTokenRetry(credentials, signal, (token) =>
+      requestDingTalkJson<{ processQueryKey?: string }>(
+        this.fetchImpl,
+        `${this.apiBase}${path}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-acs-dingtalk-access-token': token },
+          body: JSON.stringify(body)
+        },
+        [credentials.clientSecret, token],
+        signal
+      )
     )
   }
 
@@ -235,14 +254,15 @@ export class DingTalkOpenApiClient {
     input: { name: string; bytes: Uint8Array; type: 'image' | 'file' },
     signal?: AbortSignal
   ): Promise<string> {
-    const token = await this.getAccessToken(credentials, signal)
-    return await uploadDingTalkMedia(
-      this.fetchImpl,
-      this.oapiBase,
-      token,
-      credentials.clientSecret,
-      input,
-      signal
+    return await this.withFreshTokenRetry(credentials, signal, (token) =>
+      uploadDingTalkMedia(
+        this.fetchImpl,
+        this.oapiBase,
+        token,
+        credentials.clientSecret,
+        input,
+        signal
+      )
     )
   }
 
@@ -254,17 +274,18 @@ export class DingTalkOpenApiClient {
     credentials: DingTalkCredentials,
     input: { downloadCode: string; robotCode: string; signal?: AbortSignal }
   ): Promise<{ downloadUrl: string; secrets: readonly string[] } | null> {
-    const token = await this.getAccessToken(credentials, input.signal)
-    const downloadUrl = await requestDingTalkMessageFileDownloadUrl(
-      this.fetchImpl,
-      this.apiBase,
-      token,
-      credentials.clientSecret,
-      input
-    )
-    return downloadUrl
-      ? { downloadUrl, secrets: [credentials.clientSecret, token, downloadUrl] }
-      : null
+    return await this.withFreshTokenRetry(credentials, input.signal, async (token) => {
+      const downloadUrl = await requestDingTalkMessageFileDownloadUrl(
+        this.fetchImpl,
+        this.apiBase,
+        token,
+        credentials.clientSecret,
+        input
+      )
+      return downloadUrl
+        ? { downloadUrl, secrets: [credentials.clientSecret, token, downloadUrl] }
+        : null
+    })
   }
 
   async downloadResolvedFileToPath(
