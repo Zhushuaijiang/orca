@@ -9,8 +9,11 @@ import {
   type createStructuredAgentSessionProviderNaming
 } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-provider-naming'
 import { createHostSidecarPromptSuggestions } from '../../../native-chat/prompt-suggestions/structured-prompt-suggestion-host-factory'
+import { readProviderDetachedJobs } from '../../../provider-process/provider-detached-jobs'
+import { wslMovedChatCheckpointFolder } from '../../../persistence/moving-wsl-projects/desktop-state/wsl-moved-chat-record-lookup'
 import { observePRWatchCommittedRows } from '../lifecycle/pr-watch-runtime'
 import type { CatalogOwner } from '../model-catalog/structured-agent-model-catalog-wiring'
+import type { StructuredAgentAdapterContext } from './structured-agent-runtime-registration-types'
 import {
   createStructuredAgentSessionOwnerProbe,
   createStructuredAgentSessionOwnerProbes
@@ -28,6 +31,7 @@ export function buildStructuredAgentSessionHostOptions(args: {
   journalDatabase: OpenedAgentSessionRecordStore['journalDatabase']
   adapter: StructuredAgentSessionAdapterRouter
   agents: StructuredAgentRegistry
+  environment: StructuredAgentAdapterContext['environment']
   modelCatalog: CatalogOwner['modelCatalog']
   providerNaming: ProviderNaming
   isReadOnly: (sessionId: string) => boolean
@@ -40,15 +44,16 @@ export function buildStructuredAgentSessionHostOptions(args: {
     journalDatabase,
     adapter,
     agents,
+    environment,
     modelCatalog,
     providerNaming,
     isReadOnly,
     getHost,
     getChatFileCleanup
   } = args
-  const nameProvider = (record: AgentSessionRecord): void => {
+  const nameProvider = (record: AgentSessionRecord, inheritance = false): void => {
     if (!isReadOnly(record.sessionId)) {
-      void providerNaming.push(record)
+      void providerNaming.push(record, inheritance)
     }
   }
   return {
@@ -62,11 +67,7 @@ export function buildStructuredAgentSessionHostOptions(args: {
     store,
     adapter,
     sidecarPromptSuggestions: createHostSidecarPromptSuggestions(deps, store, adapter, getHost),
-    nameProviderConversation: (record) => {
-      if (!isReadOnly(record.sessionId)) {
-        void providerNaming.push(record, true)
-      }
-    },
+    nameProviderConversation: (record) => nameProvider(record, true),
     agents,
     recoveryCapsule: new AgentSessionRecoveryCapsule(deps.stateDirectory),
     journalDatabase,
@@ -80,11 +81,14 @@ export function buildStructuredAgentSessionHostOptions(args: {
     ...(deps.idleCompaction ? { idleCompaction: deps.idleCompaction } : {}),
     probeOwner: createStructuredAgentSessionOwnerProbe(deps.hostId),
     probeOwners: createStructuredAgentSessionOwnerProbes(deps.hostId),
+    resolveLaunchEnv: (provider) => environment.resolveAgentEnvironment(provider),
     resolveWorkspacePath: deps.resolveWorkspacePath,
+    checkpointFolder: wslMovedChatCheckpointFolder,
     ...(deps.createWorkspacePathResolver
       ? { createWorkspacePathResolver: deps.createWorkspacePathResolver }
       : {}),
     ...(deps.isWorkspaceGone ? { isWorkspaceGone: deps.isWorkspaceGone } : {}),
+    openCodeProfileStatus: deps.openCodeProfileStatus,
     ...(deps.resolveSwitchAccountHome
       ? { resolveSwitchAccountHome: deps.resolveSwitchAccountHome }
       : {}),
@@ -93,13 +97,12 @@ export function buildStructuredAgentSessionHostOptions(args: {
       : {}),
     logger: deps.logger,
     ...(deps.onRequestFailure ? { onRequestFailure: deps.onRequestFailure } : {}),
+    onKeptAgentGone: deps.onKeptAgentGone,
     ...(deps.onIdleProviderDeath ? { onIdleProviderDeath: deps.onIdleProviderDeath } : {}),
     ...(deps.onUserClosedProvider ? { onUserClosedProvider: deps.onUserClosedProvider } : {}),
     ...(deps.onProviderSwitched ? { onProviderSwitched: deps.onProviderSwitched } : {}),
     ...(deps.onContextCleared ? { onContextCleared: deps.onContextCleared } : {}),
-    ...(deps.resolveDefaultTargetSelection
-      ? { resolveDefaultTargetSelection: deps.resolveDefaultTargetSelection }
-      : {}),
+    resolveDefaultTargetSelection: deps.resolveDefaultTargetSelection,
     ...(deps.configuredPermissionMode
       ? { configuredPermissionMode: deps.configuredPermissionMode }
       : {}),
@@ -110,11 +113,11 @@ export function buildStructuredAgentSessionHostOptions(args: {
     },
     observeCommittedRows: observePRWatchCommittedRows,
     onSessionStatusChanged: structuredQuestionStatusObserver(deps, store),
+    onSessionAtRest: deps.onSessionAtRest,
+    readDetachedJobs: readProviderDetachedJobs,
     bindWorkerRuntime: deps.bindWorkerRuntime,
     ...(deps.readWorkerDockPresence ? { readWorkerDockPresence: deps.readWorkerDockPresence } : {}),
-    ...(deps.sessionMembershipCurrent
-      ? { sessionMembershipCurrent: deps.sessionMembershipCurrent }
-      : {}),
+    sessionMembershipCurrent: deps.sessionMembershipCurrent,
     ...(deps.statusSink ? { statusSink: deps.statusSink } : {}),
     ...(deps.conversationNaming
       ? { conversationNaming: withProviderNaming(deps.conversationNaming, nameProvider) }

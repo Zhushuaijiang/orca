@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentStatusEntry } from '../../../../shared/agent-status/contracts/agent-status-types'
 import type { AiVaultSession } from '../../../../shared/ai-vault/contracts/ai-vault-types'
 import type { FolderWorkspace, Repo, Worktree } from '../../../../shared/types'
-import type { DashboardAgentRow } from '@/components/dashboard/rows/dashboard-agent-row'
+import type { DashboardAgentRow } from '@/lib/agent-status/presentation/dashboard-agent-row'
 import {
   findVaultSessionForAgentRow,
   resolveAgentRowWorkspaceTarget,

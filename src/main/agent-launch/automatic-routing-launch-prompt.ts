@@ -9,7 +9,7 @@ export function prepareAutomaticRoutingLaunch(
     return execution
   }
   const instruction = automaticRoutingInstructions(
-    execution.runtime.getClientSettings()?.auxiliaryModels,
+    execution.runtime.parts.host.getClientSettings?.()?.auxiliaryModels,
     execution.intent.agent
   )
   if (!instruction) {

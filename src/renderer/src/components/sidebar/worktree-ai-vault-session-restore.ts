@@ -9,6 +9,7 @@ import {
   activateAndRevealWorktree
 } from '../../lib/workspace/activation/worktree-activation'
 import type { AppState } from '@/store/types'
+import { isTuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent-config'
 import {
   aiVaultAgentLabel,
   isAiVaultSessionResumableContent,
@@ -248,7 +249,9 @@ export async function restoreAiVaultSession(
     state,
     worktreeId: workspace.workspaceId,
     session: preparedSession,
-    commandOverride: state.settings?.agentCmdOverrides?.[session.agent]
+    commandOverride: isTuiAgent(session.agent)
+      ? state.settings?.agentCmdOverrides?.[session.agent]
+      : undefined
   })
   const launch = launchAiVaultSessionInNewTab({
     agent: session.agent,

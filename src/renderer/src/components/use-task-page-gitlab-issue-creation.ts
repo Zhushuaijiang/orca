@@ -1,4 +1,4 @@
-import type { TaskPageWorkspaceActionsModel } from './task-page/use-task-page-workspace-actions'
+import type { TaskPageGroups } from './task-page/task-page-groups'
 import { useCallback } from 'react'
 import { callRuntimeRpc } from '@/runtime/runtime-rpc-client'
 import { toast } from 'sonner'
@@ -40,11 +40,11 @@ function isGitLabCommentResult(value: unknown): value is GitLabCommentResult {
 }
 
 export function useTaskPageGitLabIssueCreation(
-  model: TaskPageWorkspaceActionsModel
+  groups: Pick<TaskPageGroups, 'githubLoad' | 'codeHostDetail' | 'newGitHubIssue'>
 ): (title: string) => Promise<void> {
+  const { setTaskRefreshNonce } = groups.githubLoad
+  const { openGitLabDetailPage } = groups.codeHostDetail
   const {
-    setTaskRefreshNonce,
-    openGitLabDetailPage,
     setNewIssueOpen,
     setNewIssueTitle,
     setNewIssueBody,
@@ -57,7 +57,7 @@ export function useTaskPageGitLabIssueCreation(
     newIssueTargetRepo,
     newIssueSourceContext,
     newIssueRuntimeTarget
-  } = model
+  } = groups.newGitHubIssue
   return useCallback(
     async (title: string): Promise<void> => {
       if (!newIssueTargetRepo) {

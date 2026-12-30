@@ -2,7 +2,7 @@
 import { isBotAgent } from '../../shared/bot-types'
 import { fetchAskerAttachments } from './connector-asker-images'
 import { botChatFor } from './external-conversation-bots'
-import type { ConversationChain } from './external-conversation-chain'
+import type { ConversationChain, ReadyAsker } from './external-conversation-chain'
 import * as chatHost from './external-conversation-chat'
 import {
   type ChatDeliveries,
@@ -16,6 +16,7 @@ import type {
 } from './external-conversation-host'
 import { recordLastTurn } from './external-conversation-last-turn'
 import { findLink, type LinkedConversation } from './external-conversation-links'
+import { labelLink } from './external-conversation-link-writes'
 import { resumeRefusal } from './external-conversation-resume'
 import {
   conversationId,
@@ -48,7 +49,17 @@ export async function deliverToSeamChat(
   const agent = chatHost.sessionProviderOf(host.chat, chat.sessionId)
   const attachments = await fetchAskerAttachments(ctx.deps, chat, key, message, signal, agent)
   const payload = { ...message, ...attachments, signal }
-  const delivered = await ctx.chatDeliveries.deliver(host.chat, key, chat, payload)
+  const linked = findLink(ctx.deps.store, key)
+  // Before the send: the turn it starts may begin, and is told, before it returns.
+  if (host.account && linked && linked.link.account !== host.account) {
+    labelLink(ctx.deps.store, linked, host.account)
+  }
+  const delivered = await ctx.chatDeliveries.deliver(
+    host.chat,
+    key,
+    { ...chat, account: host.account },
+    payload
+  )
   if (message.reply) {
     ctx.deps.replyAdmitted?.(chat.sessionId)
   }
@@ -81,20 +92,21 @@ export async function startSeamConversation(
   host: ExternalConversationHost,
   key: ConversationKey,
   deliveryId: string,
-  input: ConnectorStartInput
+  input: ConnectorStartInput,
+  prepare?: ReadyAsker
 ): Promise<ConversationStart> {
   const { agent, target, prompt, ...message } = input
+  const opening = { ...message, text: prompt, deliveryId }
   const initial = await ctx.deps.receipts.run(
     key,
     deliveryId,
     'connector.start',
     [agent, target, prompt],
     () =>
-      ctx.chain.enqueue(conversationId(key), async (signal) => {
+      ctx.chain.deliver(conversationId(key), opening, prepare, async (delivered, signal) => {
         if (!isBotAgent(agent)) {
           return refused('unsupported_agent')
         }
-        const delivered = { ...message, text: prompt, deliveryId }
         const chat = await botChatFor(ctx.deps.store, host.bots, key, target, delivered, signal)
         return 'outcome' in chat ? chat : deliverToSeamChat(ctx, host, key, chat, delivered, signal)
       })
@@ -107,7 +119,8 @@ export function sendSeamConversation(
   host: ExternalConversationHost,
   key: ConversationKey,
   deliveryId: string,
-  message: ConnectorMessage
+  message: ConnectorMessage,
+  prepare?: ReadyAsker
 ): Promise<Delivery> {
   const id = conversationId(key)
   return ctx.deps.receipts.run(key, deliveryId, 'connector.send', [message.text], () => {
@@ -115,19 +128,12 @@ export function sendSeamConversation(
     if (queued) {
       ctx.linked.set(id, { key, worktreeId: queued.workspace.worktreeId })
     }
-    return ctx.chain.enqueue(id, async (signal) => {
+    return ctx.chain.deliver(id, { ...message, deliveryId }, prepare, async (ready, signal) => {
       const linked = findLink(ctx.deps.store, key)
       if (!linked) {
         throw new Error('external_conversation_not_found')
       }
-      const delivered = await deliverToLinkedChat(
-        ctx,
-        host,
-        key,
-        linked,
-        { ...message, deliveryId },
-        signal
-      )
+      const delivered = await deliverToLinkedChat(ctx, host, key, linked, ready, signal)
       return ctx.goneChats.settle(key, delivered)
     })
   })

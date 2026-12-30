@@ -188,14 +188,7 @@ export function useSourceControlAi({
     }
   })
 
-  const {
-    isLaunchingCommitFailureAgent,
-    isLaunchingPushFailureAgent,
-    commitFailureRecoveryPrompt,
-    pushFailureRecoveryPrompt,
-    handleFixCommitFailureWithAI,
-    handleFixPushFailureWithAI
-  } = useSourceControlRecoveryAi({
+  const { commitFailureFix, pushFailureFix } = useSourceControlRecoveryAi({
     activeWorktreeId,
     activeGroupId,
     activeSourceControlLaunchPlatform,
@@ -233,16 +226,22 @@ export function useSourceControlAi({
     setPullRequestGenerationDialogOpen,
     openCommitGenerationDialog,
     openPullRequestGenerationDialog,
-    isLaunchingCommitFailureAgent,
-    isLaunchingPushFailureAgent,
+    commitFailureFix,
+    pushFailureFix,
+    recoveryAgent: {
+      enabled: sourceControlAiActionsVisible,
+      worktreeId: activeWorktreeId ?? null,
+      groupId: activeGroupId ?? activeWorktreeId ?? null,
+      connectionId: activeConnectionId,
+      repoId: activeRepo?.id,
+      launchPlatform: activeSourceControlLaunchPlatform,
+      getRecipe: getLaunchActionRecipe,
+      saveDefault: saveLaunchActionDefault
+    },
     resolveConflictsPrompt,
-    commitFailureRecoveryPrompt,
-    pushFailureRecoveryPrompt,
     getLaunchActionRecipe,
     saveLaunchActionDefault,
     handleResolveConflictsWithAI,
-    handleFixCommitFailureWithAI,
-    handleFixPushFailureWithAI,
     handleSaveCommitMessageGenerationDefaults,
     handleSavePullRequestGenerationDefaults,
     openSourceControlAiSettings

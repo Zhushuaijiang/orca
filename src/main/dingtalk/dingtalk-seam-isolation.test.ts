@@ -10,7 +10,9 @@ import type {
 } from '../external-conversations/external-conversation-events'
 import type { ExternalConversationHost } from '../external-conversations/external-conversation-host'
 import type { ExternalConversationLinkStore } from '../external-conversations/external-conversation-links'
+import { quietSeamDeps } from '../external-conversations/external-conversation-seam-deps.test-fixture'
 import { ExternalConversationSeam } from '../external-conversations/external-conversation-seam'
+import { asLocalBridge } from '../external-conversations/external-conversation-watch-audiences'
 import { DingTalkApiError, DingTalkOpenApiClient } from './dingtalk-openapi-client'
 import { DingTalkReplyContextStore } from './dingtalk-reply-context-store'
 
@@ -56,13 +58,7 @@ describe('P0-2: real ExternalConversationSeam resetCloudAccount isolation', () =
       ) => await fn()
     } as unknown as DeliveryReceipts
 
-    const seam = new ExternalConversationSeam({
-      store,
-      receipts,
-      onWorkspaceRemoved: () => () => {},
-      readHookRow: () => null,
-      onAgentPaneChange: () => () => {}
-    })
+    const seam = new ExternalConversationSeam(quietSeamDeps({ store, receipts }))
 
     const sendEntered = deferred<void>()
     const allowSendFinish = deferred<void>()
@@ -89,8 +85,7 @@ describe('P0-2: real ExternalConversationSeam resetCloudAccount isolation', () =
       },
       deps: {
         store: {
-          getConversation: (id: string) =>
-            id === 'dt-sess-1' ? { sessionId: id, lease: { runtimeFence: 1 } } : null
+          getConversation: (id: string) => (id === 'dt-sess-1' ? { currentFence: 1 } : null)
         }
       },
       journalReads: async () => ({
@@ -137,7 +132,7 @@ describe('P0-2: real ExternalConversationSeam resetCloudAccount isolation', () =
 
     const localEvents: (ConversationSnapshot | ConversationEvent)[] = []
     const cloudEvents: (ConversationSnapshot | ConversationEvent)[] = []
-    seam.watch(host, (event) => localEvents.push(event), { scope: 'local' })
+    seam.watch(asLocalBridge(host), (event) => localEvents.push(event), { scope: 'local' })
     seam.watch(host, (event) => cloudEvents.push(event), { scope: 'cloud' })
 
     const dtKey = { source: 'dingtalk' as const, externalId: 'dt:cid-1:dm:staff-1' }

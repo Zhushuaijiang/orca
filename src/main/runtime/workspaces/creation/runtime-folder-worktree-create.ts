@@ -2,7 +2,7 @@ import type { ManualYunxiaoRequirementGate } from '../../../../shared/yunxiao-re
 import { RuntimeLineageError } from '../lineage/runtime-lineage-error'
 import { randomUUID } from 'node:crypto'
 import { getProjectHostSetupWorktreeMeta } from '../../../../shared/project/host-setup/project-host-setup-lookup'
-import { resolveWorktreeCreateDisplayNameRequest } from '../../../ipc/worktrees/creation/worktree-display-name'
+import { resolveWorktreeCreateDisplayNameRequest } from '../../../workspaces/creation/worktree-display-name'
 import type { CreateWorktreeResult } from '../../../../shared/worktree/create-types'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
@@ -101,6 +101,7 @@ export async function createRuntimeFolderWorktree(args: {
         request.refreshLocalBaseRefOnWorktreeCreate ?? settings.refreshLocalBaseRefOnWorktreeCreate
     },
     requestedName: request.branchNameOverride || resolvedFolderDisplayName || request.name,
+    branchNameOverride: request.branchNameOverride,
     baseBranch: request.baseBranch,
     memberBaseBranches: request.memberBaseBranches,
     selectedGitMemberIds: request.selectedGitMemberIds,
@@ -109,7 +110,7 @@ export async function createRuntimeFolderWorktree(args: {
   const meta = await persistWithTaskFolderRollback(materializedTaskFolder, () =>
     deps.store.setWorktreeMeta(hostWorktreeTargetForRepo(worktreeId, repo), {
       instanceId,
-      ...getProjectHostSetupWorktreeMeta(deps.store.getProjectHostSetups?.() ?? [], repo),
+      ...getProjectHostSetupWorktreeMeta(deps.store.getProjectHostSetups(), repo),
       ...taskFolderMetaFields(materializedTaskFolder, resolvedFolderDisplayName || request.name),
       ...(displayNameRequest.kind === 'user' && resolvedFolderDisplayName
         ? { displayNameIsPinned: true }

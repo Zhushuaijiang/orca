@@ -5,5 +5,4 @@
 inline plugins/nextcloud-kb/src/panel.tsx
 inline plugins/nextcloud-kb/worker/main.ts
 inline plugins/nextcloud-kb/worker/nextcloud.ts
-inline src/main/ipc/worktrees/worktree-remote.ts
 inline src/renderer/src/components/terminal-pane/pty-transport/remote-runtime/remote-runtime-pty-transport.ts

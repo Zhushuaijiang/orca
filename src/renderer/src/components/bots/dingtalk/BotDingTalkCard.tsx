@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { toast } from 'sonner'
-import { useConfirmationDialog } from '@/components/dismiss/confirmation/confirmation-dialog-context'
+import { useConfirmationDialog } from '@/lib/confirmation/confirmation-dialog-context'
 import { DingTalkIcon } from '@/components/icons/DingTalkIcon'
 import { useTranslate } from '@/i18n/use-translate'
 import {
@@ -10,8 +10,8 @@ import {
   useBotDingTalk
 } from '@/lib/bot-dingtalk-state'
 import type { Bot } from '../../../../../shared/bot-types'
-import { BotConnectorRow, type BotConnectorFix } from '../BotConnectorRow'
-import type { BotConnectorTitle } from '../bot-connector-titles'
+import { BotConnectorRow, type BotConnectorFix } from '../connectors/BotConnectorRow'
+import type { BotConnectorTitle } from '../connectors/bot-connector-titles'
 import { dingTalkCardFace, type DingTalkCardNextAction } from './bot-dingtalk-card-face'
 import { BotDingTalkSection } from './BotDingTalkSection'
 import { BotDingTalkSetupDialog } from './BotDingTalkSetupDialog'

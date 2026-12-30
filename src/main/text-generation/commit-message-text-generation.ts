@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import type { TextGenerationFailureFields } from '../../shared/text-generation/text-generation-failure-copy'
 import type { BranchNameWorkContext } from '../../shared/source-control/ai/naming/branch-name-from-work'
 import type { ConversationNameContext } from '../../shared/source-control/ai/generation/conversation-name-generation'
@@ -15,6 +16,8 @@ import {
 } from '../../shared/source-control/ai/source-control-ai-operation-resolution'
 import type { AiTextOperation } from '../../shared/source-control/ai/settings/source-control-ai-settings-types'
 import type { TuiAgent } from '../../shared/agent-launch/catalog/tui-agent'
+import { isTuiAgent } from '../../shared/agent-launch/catalog/tui-agent-config'
+import { errorMessage } from '../../shared/errors/error-message'
 import {
   discoverModelsLocal,
   type CommitMessageModelDiscoveryLocalOptions
@@ -52,14 +55,22 @@ export function resolveCommitMessageSettings(
   discoveryHostKey = LOCAL_COMMIT_MESSAGE_HOST_KEY,
   operation: AiTextOperation = 'commitMessage',
   repo?: Pick<Repo, 'sourceControlAi'> | null,
+  workspaceAgent?: string | null,
   primaryAgent?: TuiAgent | null
 ): ResolveCommitMessageSettingsResult {
+  const resolvedPrimaryAgent =
+    primaryAgent !== undefined
+      ? primaryAgent
+      : workspaceAgent && isTuiAgent(workspaceAgent)
+        ? workspaceAgent
+        : null
   const resolved = resolveSourceControlAiForOperation({
     settings,
     repo,
     operation,
+    workspaceAgent: workspaceAgent ?? undefined,
     discoveryHostKey,
-    primaryAgent
+    primaryAgent: resolvedPrimaryAgent
   })
   return resolved.ok ? { ok: true, params: resolved.value.params } : resolved
 }
@@ -87,14 +98,18 @@ export async function discoverCommitMessageModelsLocal(
     backslash: commandBackslashMode({ kind: 'local', cwd: cwd ?? '', wslDistro }),
     spawnAgent: spawnSourceControlAgent
   }
-  // Pickers list models on open, which is not a start: a stopped distro keeps its seed list (E9).
+  // Pickers list models on open, which is not a start: a stopped distro keeps its seed list.
   const refusal = async () => (wslDistro ? wslDiscoveryRefusal(wslDistro) : null)
-  const readsOmpScope = agentId === 'omp' && cwd !== undefined && !(await refusal())
+  // Without a workspace, OMP's scope is the user's own, as read from their home folder.
+  const scopeCwd = cwd ?? (wslDistro ? undefined : homedir())
+  const readsOmpScope = agentId === 'omp' && scopeCwd !== undefined && !(await refusal())
   const listing = discoverModelsWithHostCache(
     { agentId, agentCommandOverride, env, options },
     async () => (await refusal()) ?? discoverModelsLocal({ agentId, options, ...probe })
   )
-  return readsOmpScope ? hideModelsOutsideOmpScope(listing, { cwd, wslDistro, ...probe }) : listing
+  return readsOmpScope
+    ? hideModelsOutsideOmpScope(listing, { cwd: scopeCwd, wslDistro, ...probe })
+    : listing
 }
 
 async function wslDiscoveryRefusal(
@@ -104,7 +119,7 @@ async function wslDiscoveryRefusal(
     await assertWslDistroRunningForExec(wslDistro)
     return null
   } catch (error) {
-    return { success: false, error: error instanceof Error ? error.message : String(error) }
+    return { success: false, error: errorMessage(error) }
   }
 }
 

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isTuiAgent } from '#shared/agent-launch/catalog/tui-agent-config'
 import type { AgentLaunchPreferences } from '../../../shared/agent-session/lifecycle/operations/agent-session-host-authority'
 import { automationTerminalLaunchInputs } from '../../../shared/automations/launch/automation-launch-setup'
 import { hostQualifiedRepoSelector } from '../../runtime/workspaces/catalog/runtime-repo-selector'
@@ -16,11 +17,10 @@ import {
 } from '../../codex/structured/launch/codex-model-provider-config'
 import type { Store } from '../../persistence/loading-store/store'
 import { isFolderRepo } from '../../../shared/repository/repo-kind'
-import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
+import type { RuntimeManagedWorktreeCreateArgs } from '../../runtime/workspaces/creation/runtime-managed-worktree-create-types'
 import { foldLatinAccents } from '../../../shared/text/latin-accent-folding'
 
 type HeadlessAutomationRunForWorkspace = Pick<AutomationRun, 'id' | 'title' | 'scheduledFor'>
-type RuntimeCreateManagedWorktreeArgs = Parameters<OrcaRuntimeService['createManagedWorktree']>[0]
 
 export const YUNXIAO_OPENAI_SOL_LAUNCH_PREFERENCES = {
   model: 'gpt-5.6-terra',
@@ -140,8 +140,9 @@ export function buildAutomationWorktreeCreateArgs({
   repo: Repo
   launchPreferences?: AgentLaunchPreferences
   createdAt?: number
-}): RuntimeCreateManagedWorktreeArgs {
+}): RuntimeManagedWorktreeCreateArgs {
   const setup = automationTerminalLaunchInputs(automation)
+  const tuiAgent = isTuiAgent(automation.agentId) ? automation.agentId : undefined
   return {
     repoSelector: hostQualifiedRepoSelector(`id:${repo.id}`, getRepoExecutionHostId(repo)),
     ...buildHeadlessAutomationWorkspaceNaming(run, repo),
@@ -150,8 +151,7 @@ export function buildAutomationWorktreeCreateArgs({
     // Only the approved content runs; a branch that changed it skips setup.
     ...(automation.setupTrustHash ? { approvedSetupHash: automation.setupTrustHash } : {}),
     activate: false,
-    createdWithAgent: automation.agentId,
-    startupAgent: automation.agentId,
+    ...(tuiAgent ? { createdWithAgent: tuiAgent, startupAgent: tuiAgent } : {}),
     startupPrompt: automation.prompt,
     startupLaunchPreferences: launchPreferences,
     startupSuppressUpdatePrompt: true,

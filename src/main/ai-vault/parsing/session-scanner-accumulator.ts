@@ -49,6 +49,10 @@ export function createAccumulator(args: {
     tokenUsageByModel: {},
     previewMessages: [],
     previewMessagesTruncated: false,
+    antigravityOpeningPrompt: undefined,
+    antigravitySubagent: undefined,
+    copilotCumulativeShutdownTokens: undefined,
+    sessionOrigin: undefined,
     firstUserPrompt: null,
     lastUserPrompt: null,
     queuedMessageCount: 0,
@@ -77,12 +81,29 @@ export function accumulatorSessionIdentity(
 
 export function cloneSessionAccumulator(accumulator: SessionAccumulator): SessionAccumulator {
   return {
-    ...accumulator,
-    previewMessages: [...accumulator.previewMessages],
+    agent: accumulator.agent,
+    messages: accumulator.messages,
+    sessionId: accumulator.sessionId,
+    title: accumulator.title,
+    fallbackTitle: accumulator.fallbackTitle,
+    cwd: accumulator.cwd,
+    branch: accumulator.branch,
+    model: accumulator.model,
+    filePath: accumulator.filePath,
+    createdAt: accumulator.createdAt,
+    updatedAt: accumulator.updatedAt,
+    modifiedAt: accumulator.modifiedAt,
+    messageCount: accumulator.messageCount,
+    totalTokens: accumulator.totalTokens,
     tokenUsage: { ...accumulator.tokenUsage },
     tokenUsageByModel: Object.fromEntries(
       Object.entries(accumulator.tokenUsageByModel).map(([model, usage]) => [model, { ...usage }])
     ),
+    previewMessages: accumulator.previewMessages.slice(),
+    previewMessagesTruncated: accumulator.previewMessagesTruncated,
+    antigravityOpeningPrompt: accumulator.antigravityOpeningPrompt,
+    antigravitySubagent: accumulator.antigravitySubagent,
+    copilotCumulativeShutdownTokens: accumulator.copilotCumulativeShutdownTokens,
     ...(accumulator.copilotCumulativeShutdownUsage
       ? {
           copilotCumulativeShutdownUsage: {
@@ -94,7 +115,14 @@ export function cloneSessionAccumulator(accumulator: SessionAccumulator): Sessio
             )
           }
         }
-      : {})
+      : {}),
+    sessionOrigin: accumulator.sessionOrigin,
+    firstUserPrompt: accumulator.firstUserPrompt,
+    lastUserPrompt: accumulator.lastUserPrompt,
+    queuedMessageCount: accumulator.queuedMessageCount,
+    subagentTranscriptCount: accumulator.subagentTranscriptCount,
+    earliestTimestampMs: accumulator.earliestTimestampMs,
+    latestTimestampMs: accumulator.latestTimestampMs
   }
 }
 
@@ -119,8 +147,9 @@ export function accumulatorFoldResumeState(
     // Snapshot so appends cannot change published previews and sidecar merges stay outside the live fold.
     finalize: (platform, options) =>
       finalizeSession(cloneSessionAccumulator(accumulator), platform, {
-        ...options,
-        ...(titleKind ? { titleKind } : {})
+        executionHostId: options?.executionHostId,
+        executionHostPlatform: options?.executionHostPlatform,
+        titleKind
       })
   }
 }
@@ -187,6 +216,9 @@ export function finalizeSession(
       platform,
       codexHome: options.codexHome
     }),
+    ...(accumulator.sessionOrigin && accumulator.sessionOrigin !== 'main'
+      ? { subagentSource: accumulator.sessionOrigin }
+      : {}),
     subagent: null
   }
 }

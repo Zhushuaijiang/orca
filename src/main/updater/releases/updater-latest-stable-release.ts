@@ -3,8 +3,8 @@ import {
   type GithubReleaseFeedConfig
 } from '../../updater-release-feed-config'
 import { PROTOCOL_VERSION } from '../../daemon/protocol/daemon-protocol-version'
-import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
-import { updateDelayDaysToMs } from '../../../shared/updater/update-delay'
+import { normalizeTagToVersion } from '#shared/updater/release-channel'
+import { updateDelayDaysToMs } from '#shared/updater/update-delay'
 import {
   compareVersions,
   createPrereleaseFallbackContext,

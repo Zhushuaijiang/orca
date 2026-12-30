@@ -8,6 +8,7 @@ import type {
   AutomationPrecheckResult,
   AutomationRun
 } from '../../shared/automations-types'
+import { isTuiAgent } from '../../shared/agent-launch/catalog/tui-agent-config'
 import { REQUIREMENT_PACKAGE_SCOPE_MARKER } from '../../shared/deepened-requirement-packages'
 import { splitWorktreeIdForFilesystem } from '../../shared/worktree/id'
 import {
@@ -104,6 +105,7 @@ export async function dispatchAutomationRunWithTodoPool(args: {
     runId: string,
     signal: AbortSignal
   ) => Promise<AutomationPrecheckResult | null>
+  finishPrecheck: () => Promise<void>
   markDispatchResult: (result: AutomationDispatchResult) => Promise<AutomationRun>
   watchRun: (dispatched: AutomationRun) => void
 }): Promise<AutomationRun> {
@@ -129,6 +131,7 @@ export async function dispatchAutomationRunWithTodoPool(args: {
       ...(args.onRunRefused ? { onRunRefused: args.onRunRefused } : {}),
       onLaunchTimedOut: args.onLaunchTimedOut,
       runPrecheck: (signal) => args.runPrecheck(prepared.automation.id, prepared.run.id, signal),
+      finishPrecheck: args.finishPrecheck,
       markDispatchResult: args.markDispatchResult,
       watchRun: args.watchRun
     },
@@ -147,15 +150,16 @@ async function deepenClaimedRequirementsBeforeDispatch(
   const worktreePath = automation.workspaceId
     ? splitWorktreeIdForFilesystem(automation.workspaceId)?.worktreePath
     : null
-  if (!deps || !worktreePath) {
+  if (!deps || !worktreePath || !isTuiAgent(automation.agentId)) {
     return
   }
+  const primaryAgent = automation.agentId
   const outcomes = await deepenClaimedRequirements(
     claimed.map((item) => ({
       workItemId: item.id,
       title: item.title,
       worktreePath,
-      primaryAgent: automation.agentId
+      primaryAgent
     })),
     deps
   )

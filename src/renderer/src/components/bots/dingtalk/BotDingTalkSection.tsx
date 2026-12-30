@@ -11,9 +11,9 @@ import {
 } from '@/lib/bot-dingtalk-state'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotDingTalkStateView } from '../../../../../shared/dingtalk/dingtalk-connector-types'
-import { AttentionDot } from '../AttentionDot'
-import { BotConnectorSection } from '../bot-connector-people'
-import { BotWhoCanAskList, type BotWhoCanAskService } from '../BotWhoCanAskList'
+import { AttentionDot } from '../needs-you/AttentionDot'
+import { BotConnectorSection } from '../connectors/bot-connector-people'
+import { BotWhoCanAskList, type BotWhoCanAskService } from '../access/BotWhoCanAskList'
 
 export function BotDingTalkSection({
   bot,

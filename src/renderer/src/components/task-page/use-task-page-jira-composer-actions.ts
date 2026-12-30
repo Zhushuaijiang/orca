@@ -8,13 +8,19 @@ import type { LinkedWorkItemSummary } from '@/lib/workspace/creation/new-workspa
 import { getJiraIssueWorkspaceSeed } from './task-page-source-context'
 import { findJiraIssueDefaultRepo } from '../../../../shared/jira/jira-project-reference'
 import { getRepoWorkspaceCreationTargetHint } from '@/lib/workspace/creation/project-host-workspace-target'
-import type { TaskPageJiraListEffectsModel } from './jira/listing/use-task-page-jira-list-effects'
+import { appStoreActions } from '@/store/actions'
+import type { TaskPageGroups } from './task-page-groups'
 
-export function useTaskPageJiraComposerActions(model: TaskPageJiraListEffectsModel): {
+export function useTaskPageJiraComposerActions(
+  groups: Pick<TaskPageGroups, 'repoCatalog' | 'accountScope' | 'sourceHosts'>
+): {
   openComposerForJiraItem: (issue: JiraIssue) => void
   handleUseJiraItem: (issue: JiraIssue) => void
 } {
-  const { openModal, jiraSites, jiraTaskSourceContext } = model
+  const { openModal } = appStoreActions
+  const { repos } = groups.repoCatalog
+  const { jiraSites } = groups.accountScope
+  const { jiraTaskSourceContext } = groups.sourceHosts
   const openComposerForJiraItem = useCallback(
     (issue: JiraIssue): void => {
       const taskSourceContext = bindTaskPageJiraItemSourceContext({
@@ -40,7 +46,7 @@ export function useTaskPageJiraComposerActions(model: TaskPageJiraListEffectsMod
         url: issue.url,
         jiraIdentifier: issue.key
       }
-      const mappedRepo = findJiraIssueDefaultRepo(model.repos, issue, taskSourceContext.hostId)
+      const mappedRepo = findJiraIssueDefaultRepo(repos, issue, taskSourceContext.hostId)
       openModal('new-workspace-composer', {
         linkedWorkItem,
         taskSourceContext,
@@ -52,7 +58,7 @@ export function useTaskPageJiraComposerActions(model: TaskPageJiraListEffectsMod
         telemetrySource: 'sidebar'
       })
     },
-    [jiraSites, jiraTaskSourceContext, model.repos, openModal]
+    [jiraSites, jiraTaskSourceContext, repos, openModal]
   )
   const handleUseJiraItem = useCallback(
     (issue: JiraIssue): void => {

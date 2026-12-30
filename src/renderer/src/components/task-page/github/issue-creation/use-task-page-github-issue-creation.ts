@@ -1,7 +1,9 @@
 import { useTaskPageGitLabIssueCreation } from '@/components/use-task-page-gitlab-issue-creation'
-import type { TaskPageWorkspaceActionsModel } from '../../use-task-page-workspace-actions'
+import type { TaskPageGroups } from '../../task-page-groups'
 import { useCallback } from 'react'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
+import { callRememberedRuntimeWrite } from '@/runtime/rpc/calls/remembered-runtime-write'
+import type { RpcResultByMethod } from '#shared/rpc-contract/rpc-result-by-method'
 import { useAppStore } from '@/store/index'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
@@ -9,13 +11,12 @@ import type { GitHubWorkItem } from '../../../../../../shared/github/work-items/
 import { codeHostErrorText } from '@/lib/source-control/remote/code-host-error-copy'
 import { extractIpcErrorMessage } from '@/runtime/errors/ipc-error'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
-export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceActionsModel>(
-  model: Model
+export function useTaskPageGitHubIssueCreation(
+  groups: Pick<TaskPageGroups, 'githubLoad' | 'codeHostDetail' | 'newGitHubIssue'>
 ) {
+  const { setTaskRefreshNonce } = groups.githubLoad
+  const { setDialogWorkItem, openGitHubDetailPage } = groups.codeHostDetail
   const {
-    setTaskRefreshNonce,
-    setDialogWorkItem,
-    openGitHubDetailPage,
     setNewIssueOpen,
     newIssueTitle,
     setNewIssueTitle,
@@ -34,8 +35,8 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceAc
     newIssueTargetRepo,
     newIssueSourceContext,
     newIssueRuntimeTarget
-  } = model
-  const handleCreateGitLabIssue = useTaskPageGitLabIssueCreation(model)
+  } = groups.newGitHubIssue
+  const handleCreateGitLabIssue = useTaskPageGitLabIssueCreation(groups)
   const handleCreateNewIssue = useCallback(async (): Promise<void> => {
     if (!newIssueTargetRepo && newIssueProvider !== 'yunxiao') {
       return
@@ -112,7 +113,7 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceAc
         return
       }
       const request = newIssueRuntimeTarget
-        ? callRuntimeRpc<Awaited<ReturnType<typeof window.api.gh.createIssue>>>(
+        ? callRememberedRuntimeWrite<RpcResultByMethod['github.createIssue']>(
             newIssueRuntimeTarget,
             'github.createIssue',
             {
@@ -207,7 +208,7 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceAc
       setDialogWorkItem(stub)
       const stubRepoId = newIssueTargetRepo.id
       const fullIssuePromise = newIssueRuntimeTarget
-        ? callRuntimeRpc<Awaited<ReturnType<typeof window.api.gh.workItem>>>(
+        ? callRuntimeRpc(
             newIssueRuntimeTarget,
             'github.workItem',
             {
@@ -273,8 +274,5 @@ export function useTaskPageGitHubIssueCreation<Model extends TaskPageWorkspaceAc
     newIssueArchiveYunxiao,
     handleCreateGitLabIssue
   ])
-  return Object.assign(model, { handleCreateNewIssue })
+  return { handleCreateNewIssue }
 }
-export type TaskPageGitHubIssueCreationModel = ReturnType<
-  typeof useTaskPageGitHubIssueCreation<TaskPageWorkspaceActionsModel>
->

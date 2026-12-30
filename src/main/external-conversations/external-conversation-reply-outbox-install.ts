@@ -37,10 +37,14 @@ export type ConnectorReplyOutbox = {
 export function connectorReplyOutbox(
   store: ExternalConversationLinkStore,
   runtime: {
-    getConnectorCloud?: () => { repliesFilled(): void } | null
-    telegramHost?: { repliesFilled(): void } | null
-    larkHost?: { repliesFilled(): void; placeNames?: { resolve: LarkPlaceNameResolver } } | null
-    structuredAgentSessionLaunchContinuation?: { continued: Promise<unknown> }
+    parts: {
+      bots: {
+        getConnectorCloud?: () => { repliesFilled(): void } | null
+        telegramHost?: { repliesFilled(): void } | null
+        larkHost?: { repliesFilled(): void; placeNames?: { resolve: LarkPlaceNameResolver } } | null
+      }
+      chats: { structuredAgentSessionLaunchContinuation: { continued: Promise<unknown> } }
+    }
   },
   signal: AbortSignal
 ): ConnectorReplyOutbox {
@@ -75,9 +79,7 @@ export function connectorReplyOutbox(
     usageLimitDisposition,
     retrySending: retry.sending,
     // This start's own continuations of restart cuts claim first; whatever they left closes then.
-    ...(runtime.structuredAgentSessionLaunchContinuation
-      ? { continuationsSettled: runtime.structuredAgentSessionLaunchContinuation.continued }
-      : {})
+    continuationsSettled: runtime.parts.chats.structuredAgentSessionLaunchContinuation.continued
   })
   settleWith(recovery)
   setConnectorClaimSource((sessionId, cut) => recovery.claimFor(sessionId, cut, store))

@@ -28,6 +28,7 @@ import {
   clearUnsubmittedAgentInput,
   type NativeChatSendOptions
 } from './native-chat-input-clear'
+import { readRuntimePtySubmitInput } from '@/runtime/hosted-terminals/input/runtime-terminal-submit-input'
 import { sendNativeChatMessage, type NativeChatSendHandle } from './native-chat-runtime-send'
 
 export const NATIVE_CHAT_IMAGE_ATTACHMENT_SETTLE_MS = 300
@@ -85,6 +86,7 @@ export function sendNativeChatMessageWithImageAttachments(
           }
           markWriteStarted()
           const lineWasEmpty = readNativeChatInputLine(options?.readInputLine) === ''
+          const submitInput = readRuntimePtySubmitInput(ptyId)
           const imageWrites = agentImagePasteWrites(
             agent,
             imagePaths.map((path) =>
@@ -102,10 +104,13 @@ export function sendNativeChatMessageWithImageAttachments(
                   imageWrites.map((data) => ({ data }))
                 ) + gatedText,
               delay,
-              submit: () => {
-                sendRuntimePtyInput(ptyId, NATIVE_CHAT_SUBMIT, 'driving')
-                markSubmitted()
-              }
+              submit: () =>
+                void submitInput.then((input) => {
+                  if (!isCancelled()) {
+                    sendRuntimePtyInput(ptyId, input, 'driving')
+                    markSubmitted()
+                  }
+                })
             })
           for (const payload of imageWrites) {
             sendRuntimePtyInput(ptyId, payload, 'driving')

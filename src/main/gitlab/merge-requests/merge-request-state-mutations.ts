@@ -1,5 +1,5 @@
-import type { GitLabMergeMRResult } from '../../../shared/gitlab/gitlab-types'
-import type { IssueSourcePreference } from '../../../shared/repository/repo-types'
+import type { GitLabMergeMRResult } from '#shared/gitlab/gitlab-types'
+import type { IssueSourcePreference } from '#shared/repository/repo-types'
 import { acquire, release } from '../requests/glab-request-admission'
 import {
   glabHostEnvOptions,
@@ -11,7 +11,8 @@ import { glabExecFileAsync } from '../../git/command-runner/hosted-cli/glab-exec
 import type { LocalGitExecOptions } from '../projects/gitlab-known-host-probe'
 import type { ProjectRef } from '../projects/project-ref-parser'
 import { withProjectRef } from './merge-request-project-resolution'
-import { codeHostFailure } from '../../../shared/source-control/code-host-failure-copy'
+import { codeHostFailure } from '#shared/source-control/code-host-failure-copy'
+import { errorMessage } from '#shared/errors/error-message'
 import { invalidateReviewLookupsAfterPRMutation } from '../../github/pull-requests/refresh/pr-mutation-review-invalidation'
 
 // Why: glab's MRCheckErrors refuses a no-op close/reopen with these fixed texts; every other
@@ -41,7 +42,7 @@ export async function closeMR(
         })
         return { ok: true }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
+        const msg = errorMessage(err)
         if (msg.toLowerCase().includes(GLAB_MR_ALREADY_CLOSED)) {
           return { ok: true }
         }
@@ -79,7 +80,7 @@ export async function reopenMR(
         })
         return { ok: true }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
+        const msg = errorMessage(err)
         if (msg.toLowerCase().includes(GLAB_MR_ALREADY_OPEN)) {
           return { ok: true }
         }
@@ -117,6 +118,7 @@ function isAutoMergeResponse(stdout: string): boolean {
   return false
 }
 
+/** `expectedHeadSha`: the head the caller reviewed; GitLab refuses a merge or squash past it, a rebase is unfenced. */
 export async function mergeMR(
   repoPath: string,
   iid: number,
@@ -124,6 +126,7 @@ export async function mergeMR(
   preference?: IssueSourcePreference,
   connectionId?: string | null,
   projectRef?: ProjectRef | null,
+  expectedHeadSha?: string | null,
   localGitOptions: LocalGitExecOptions = {}
 ): Promise<GitLabMergeMRResult> {
   return withProjectRef<GitLabMergeMRResult>(
@@ -135,17 +138,20 @@ export async function mergeMR(
       await acquire()
       try {
         // REST merge instead of `glab mr merge` — self-managed GitLab rejects the CLI flags.
+        const headFlag =
+          expectedHeadSha && method !== 'rebase' ? ['-f', `sha=${expectedHeadSha}`] : []
         const { stdout } = await glabExecFileAsync(
           [
             'api',
-            ...glabHostnameArgs(projectRef, connectionId),
+            ...glabHostnameArgs(projectRef, repoPath, connectionId, localGitOptions),
             '-X',
             'PUT',
             `projects/${encodedProject(repoFlag)}/merge_requests/${iid}/merge`,
             '-f',
             `squash=${method === 'squash' ? 'true' : 'false'}`,
             '-f',
-            'should_remove_source_branch=false'
+            'should_remove_source_branch=false',
+            ...headFlag
           ],
           {
             ...glabRepoExecOptions(repoPath, connectionId, localGitOptions),
@@ -154,7 +160,7 @@ export async function mergeMR(
         )
         return isAutoMergeResponse(stdout) ? { ok: true, autoMerge: true } : { ok: true }
       } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+        return { ok: false, error: errorMessage(err) }
       } finally {
         release()
         // Even a failed write may have landed; later reads must not reuse an answer from before it.

@@ -30,15 +30,9 @@ import {
   partialRuntimeStore,
   storeFolderWorkspace
 } from './construction/test-context/runtime-store-partial-fixture'
-import {
-  announceSessionWrites,
-  asProfileSessionStore,
-  forgetInstalledPaneSession
-} from './terminal/layout/profile-session-store.test-fixture'
-import { commitFakeSpawnsInRuntimeTests } from './terminal/layout/bind-first-pane.test-fixture'
+import { quietRuntimeNotifier } from './client/events/runtime-notifier.test-fixture'
+import { committingSpawn } from './terminal/layout/bind-first-pane.test-fixture'
 import { OrcaRuntimeService } from './orca-runtime'
-
-commitFakeSpawnsInRuntimeTests(OrcaRuntimeService.prototype)
 
 const TEST_REPO_ID = 'repo-1'
 const TEST_REPO_PATH = '/tmp/repo'
@@ -127,6 +121,8 @@ const baseStoreFields = {
     }
   ],
   getRepo: (id: string) => (id === TEST_REPO_ID ? baseStoreFields.getRepos()[0] : undefined),
+  getProjects: () => [],
+  getProjectHostSetups: () => [],
   getAllWorktreeMeta: () => ({ [TEST_WORKTREE_ID]: baseWorktreeMeta }),
   getWorktreeMeta: (worktreeId: string) =>
     worktreeId === TEST_WORKTREE_ID ? baseWorktreeMeta : undefined,
@@ -144,21 +140,18 @@ const baseStoreFields = {
   })
 }
 
-const store = partialRuntimeStore(baseStoreFields)
+let store = partialRuntimeStore(baseStoreFields)
 
 function createFolderWorkspaceRuntimeStore(
   folderWorkspace: FolderWorkspace = makeFolderWorkspace(),
   projectGroup: ProjectGroup = makeFolderProjectGroup()
 ) {
-  const folderStore = partialRuntimeStore({
+  return partialRuntimeStore({
     ...baseStoreFields,
     getProjectGroups: () => [projectGroup],
     getFolderWorkspaces: () => [folderWorkspace],
     getFolderWorkspace: (id) => (id === folderWorkspace.id ? folderWorkspace : undefined)
   })
-  announceSessionWrites(folderStore)
-  asProfileSessionStore(folderStore, 'local')
-  return folderStore
 }
 
 function acknowledgeAgentPromptSubmit(
@@ -167,7 +160,7 @@ function acknowledgeAgentPromptSubmit(
   data: string
 ): void {
   if (data === '\r') {
-    runtime.onPtyData(ptyId, '\x1b]0;Codex working\x07', Date.now())
+    runtime.parts.ingestion.onPtyData(ptyId, '\x1b]0;Codex working\x07', Date.now())
   }
 }
 
@@ -201,12 +194,10 @@ describe('Yunxiao requirement gate', () => {
   })
 
   beforeEach(() => {
-    announceSessionWrites(store)
-    asProfileSessionStore(store, 'local')
+    store = partialRuntimeStore(baseStoreFields)
     setDfHisWorkflowPackRefreshInstallerForTests(async () => undefined)
   })
   afterEach(() => {
-    forgetInstalledPaneSession(store)
     setDfHisWorkflowPackRefreshInstallerForTests(null)
     setRuntimeDesktopSurface(null)
   })
@@ -216,7 +207,7 @@ describe('Yunxiao requirement gate', () => {
     onTestFinished(() => setYunxiaoRequirementPromptGateEnabled(false))
     const writes: string[] = []
     const runtime = new OrcaRuntimeService(store)
-    runtime.setPtyController({
+    runtime.parts.ptyHost.setPtyController({
       write: (_ptyId, data) => {
         writes.push(data)
         return true
@@ -225,8 +216,8 @@ describe('Yunxiao requirement gate', () => {
       getForegroundProcess: async () => null
     })
 
-    runtime.attachWindow(1)
-    runtime.syncWindowGraph(1, {
+    runtime.parts.graph.attachWindow(1)
+    runtime.parts.graph.syncWindowGraph(1, {
       tabs: [
         {
           tabId: 'tab-1',
@@ -247,8 +238,8 @@ describe('Yunxiao requirement gate', () => {
       ]
     })
 
-    const [terminal] = (await runtime.listTerminals()).terminals
-    await runtime.sendTerminal(
+    const [terminal] = (await runtime.parts.queries.listTerminals()).terminals
+    await runtime.parts.input.sendTerminal(
       terminal.handle,
       {
         text: 'https://devops.aliyun.com/projex/req/DFHIS-31732 修一下',
@@ -266,7 +257,7 @@ describe('Yunxiao requirement gate', () => {
   it('does not gate raw Yunxiao terminal sends for shell terminals', async () => {
     const writes: string[] = []
     const runtime = new OrcaRuntimeService(store)
-    runtime.setPtyController({
+    runtime.parts.ptyHost.setPtyController({
       write: (_ptyId, data) => {
         writes.push(data)
         return true
@@ -275,8 +266,8 @@ describe('Yunxiao requirement gate', () => {
       getForegroundProcess: async () => null
     })
 
-    runtime.attachWindow(1)
-    runtime.syncWindowGraph(1, {
+    runtime.parts.graph.attachWindow(1)
+    runtime.parts.graph.syncWindowGraph(1, {
       tabs: [
         {
           tabId: 'tab-1',
@@ -297,9 +288,9 @@ describe('Yunxiao requirement gate', () => {
       ]
     })
 
-    const [terminal] = (await runtime.listTerminals()).terminals
+    const [terminal] = (await runtime.parts.queries.listTerminals()).terminals
     const text = 'echo https://devops.aliyun.com/projex/req/DFHIS-31732'
-    await runtime.sendTerminal(terminal.handle, { text }, { inputKind: 'driving' })
+    await runtime.parts.input.sendTerminal(terminal.handle, { text }, { inputKind: 'driving' })
 
     expect(writes).toEqual([text])
   })
@@ -309,15 +300,15 @@ describe('Yunxiao requirement gate', () => {
     onTestFinished(() => setYunxiaoRequirementPromptGateEnabled(false))
     const spawn = vi.fn().mockResolvedValue({ id: 'pty-bg' })
     const runtime = new OrcaRuntimeService(store)
-    runtime.setPtyController({
-      spawn,
+    runtime.parts.ptyHost.setPtyController({
+      spawn: committingSpawn(runtime, spawn),
       write: () => true,
       kill: () => true,
       getForegroundProcess: async () => null
     })
 
     await expect(
-      runtime.createTerminal(`path:${TEST_WORKTREE_PATH}`, {
+      runtime.parts.launches.createTerminal(`path:${TEST_WORKTREE_PATH}`, {
         command: 'codex "https://devops.aliyun.com/projex/req/DFHIS-31732 修一下"'
       })
     ).rejects.toThrow('yunxiao_requirement_agent_command_requires_prompt_gate')
@@ -336,14 +327,14 @@ describe('Yunxiao requirement gate', () => {
       return { id: 'pty-bg' }
     })
     const runtime = new OrcaRuntimeService(store)
-    runtime.setPtyController({
-      spawn,
+    runtime.parts.ptyHost.setPtyController({
+      spawn: committingSpawn(runtime, spawn),
       write: () => true,
       kill: () => true,
       getForegroundProcess: async () => null
     })
 
-    await runtime.createTerminal(`path:${TEST_WORKTREE_PATH}`, {
+    await runtime.parts.launches.createTerminal(`path:${TEST_WORKTREE_PATH}`, {
       command: "codex 'Orca Yunxiao requirement workflow gate\n\n原始用户请求：\nDFHIS-31732'",
       launchAgent: 'codex'
     })
@@ -356,9 +347,18 @@ describe('Yunxiao requirement gate', () => {
     const archiveWorkspacePath = await mkdtemp(join(tmpdir(), 'orca-runtime-yunxiao-archive-'))
     const requirementDirectory = join(archiveWorkspacePath, 'DFHIS-31721')
     await mkdir(requirementDirectory)
-    const spawn = vi.fn(async (_opts: { cwd?: string; env?: Record<string, string> }) => ({
-      id: 'pty-yunxiao-folder'
-    }))
+    const spawn = vi.fn(
+      async (_opts: {
+        cwd?: string
+        env?: Record<string, string>
+        worktreeId?: string
+        tabId?: string
+        leafId?: string
+        connectionId?: string | null
+      }) => ({
+        id: 'pty-yunxiao-folder'
+      })
+    )
     const folderWorkspace = makeFolderWorkspace({
       folderPath: archiveWorkspacePath,
       name: 'DFHIS-31721',
@@ -375,15 +375,17 @@ describe('Yunxiao requirement gate', () => {
     const runtime = new OrcaRuntimeService(
       createFolderWorkspaceRuntimeStore(folderWorkspace, projectGroup)
     )
-    runtime.setPtyController({
-      spawn,
+    runtime.parts.ptyHost.setPtyController({
+      spawn: committingSpawn(runtime, spawn),
       write: () => true,
       kill: () => true,
       getForegroundProcess: async () => null
     })
 
     try {
-      await expect(runtime.createTerminal(TEST_FOLDER_WORKSPACE_KEY)).resolves.toMatchObject({
+      await expect(
+        runtime.parts.launches.createTerminal(TEST_FOLDER_WORKSPACE_KEY)
+      ).resolves.toMatchObject({
         worktreeId: TEST_FOLDER_WORKSPACE_KEY
       })
 
@@ -465,33 +467,25 @@ describe('Yunxiao requirement gate', () => {
       return { id: spawnCount === 1 ? 'pty-source' : 'pty-split' }
     })
     const runtime = new OrcaRuntimeService(store)
-    runtime.setPtyController({
-      spawn,
+    runtime.parts.ptyHost.setPtyController({
+      spawn: committingSpawn(runtime, spawn),
       write: () => true,
       kill: () => true,
       getForegroundProcess: async () => null
     })
-    runtime.setNotifier({
-      worktreesChanged: vi.fn(),
-      reposChanged: vi.fn(),
-      activateWorktree: vi.fn(),
-      createTerminal: vi.fn(),
-      revealTerminalSession: vi.fn().mockResolvedValue({ tabId: 'tab-bg' }),
-      splitTerminal: vi.fn(),
-      renameTerminal: vi.fn(),
-      focusTerminal: vi.fn(),
-      closeTerminal: vi.fn(),
-      terminalFitOverrideChanged: vi.fn(),
-      terminalDriverChanged: vi.fn()
-    })
-    runtime.attachWindow(1)
-    runtime.syncWindowGraph(1, { tabs: [], leaves: [] })
-    const { handle } = await runtime.createTerminal(`path:${TEST_WORKTREE_PATH}`)
+    runtime.parts.window.setNotifier(
+      quietRuntimeNotifier({
+        revealTerminalSession: vi.fn().mockResolvedValue({ tabId: 'tab-bg' })
+      })
+    )
+    runtime.parts.graph.attachWindow(1)
+    runtime.parts.graph.syncWindowGraph(1, { tabs: [], leaves: [] })
+    const { handle } = await runtime.parts.launches.createTerminal(`path:${TEST_WORKTREE_PATH}`)
     order.length = 0
     setDfHisWorkflowPackRefreshInstallerForTests(ensureDfHisWorkflowPackInstalled)
     onTestFinished(() => setDfHisWorkflowPackRefreshInstallerForTests(null))
 
-    await runtime.splitTerminal(handle, {
+    await runtime.parts.launches.splitTerminal(handle, {
       command: "codex 'Orca Yunxiao requirement workflow gate\n\n原始用户请求：\nDFHIS-31732'"
     })
 
@@ -506,31 +500,23 @@ describe('Yunxiao requirement gate', () => {
     setDfHisWorkflowPackRefreshInstallerForTests(ensureDfHisWorkflowPackInstalled)
     const spawn = vi.fn().mockResolvedValueOnce({ id: 'pty-source' })
     const runtime = new OrcaRuntimeService(store)
-    runtime.setPtyController({
-      spawn,
+    runtime.parts.ptyHost.setPtyController({
+      spawn: committingSpawn(runtime, spawn),
       write: () => true,
       kill: () => true,
       getForegroundProcess: async () => null
     })
-    runtime.setNotifier({
-      worktreesChanged: vi.fn(),
-      reposChanged: vi.fn(),
-      activateWorktree: vi.fn(),
-      createTerminal: vi.fn(),
-      revealTerminalSession: vi.fn().mockResolvedValue({ tabId: 'tab-bg' }),
-      splitTerminal: vi.fn(),
-      renameTerminal: vi.fn(),
-      focusTerminal: vi.fn(),
-      closeTerminal: vi.fn(),
-      terminalFitOverrideChanged: vi.fn(),
-      terminalDriverChanged: vi.fn()
-    })
-    runtime.attachWindow(1)
-    runtime.syncWindowGraph(1, { tabs: [], leaves: [] })
-    const { handle } = await runtime.createTerminal(`path:${TEST_WORKTREE_PATH}`)
+    runtime.parts.window.setNotifier(
+      quietRuntimeNotifier({
+        revealTerminalSession: vi.fn().mockResolvedValue({ tabId: 'tab-bg' })
+      })
+    )
+    runtime.parts.graph.attachWindow(1)
+    runtime.parts.graph.syncWindowGraph(1, { tabs: [], leaves: [] })
+    const { handle } = await runtime.parts.launches.createTerminal(`path:${TEST_WORKTREE_PATH}`)
 
     await expect(
-      runtime.splitTerminal(handle, {
+      runtime.parts.launches.splitTerminal(handle, {
         command: "codex 'DFHIS-31732'"
       })
     ).rejects.toThrow('yunxiao_requirement_agent_command_requires_prompt_gate')
@@ -547,8 +533,8 @@ describe('Yunxiao requirement gate', () => {
     setDfHisWorkflowPackRefreshInstallerForTests(ensureDfHisWorkflowPackInstalled)
     onTestFinished(() => setDfHisWorkflowPackRefreshInstallerForTests(null))
     const runtime = new OrcaRuntimeService(store)
-    runtime.setPtyController({
-      spawn: vi.fn().mockResolvedValue({ id: 'pty-bg' }),
+    runtime.parts.ptyHost.setPtyController({
+      spawn: committingSpawn(runtime, vi.fn().mockResolvedValue({ id: 'pty-bg' })),
       write: (_ptyId, _data) => {
         order.push('write')
         return true
@@ -556,9 +542,9 @@ describe('Yunxiao requirement gate', () => {
       kill: () => true,
       getForegroundProcess: async () => null
     })
-    const { handle } = await runtime.createTerminal(`path:${TEST_WORKTREE_PATH}`)
+    const { handle } = await runtime.parts.launches.createTerminal(`path:${TEST_WORKTREE_PATH}`)
 
-    await runtime.sendTerminal(
+    await runtime.parts.input.sendTerminal(
       handle,
       {
         text: 'Orca Yunxiao requirement workflow gate\n\n原始用户请求：\nDFHIS-31732'
@@ -580,8 +566,8 @@ describe('Yunxiao requirement gate', () => {
       setDfHisWorkflowPackRefreshInstallerForTests(ensureDfHisWorkflowPackInstalled)
       onTestFinished(() => setDfHisWorkflowPackRefreshInstallerForTests(null))
       const runtime = new OrcaRuntimeService(store)
-      runtime.setPtyController({
-        spawn: vi.fn().mockResolvedValue({ id: 'pty-bg' }),
+      runtime.parts.ptyHost.setPtyController({
+        spawn: committingSpawn(runtime, vi.fn().mockResolvedValue({ id: 'pty-bg' })),
         write: (_ptyId, data) => {
           order.push('write')
           acknowledgeAgentPromptSubmit(runtime, 'pty-bg', data)
@@ -590,9 +576,9 @@ describe('Yunxiao requirement gate', () => {
         kill: () => true,
         getForegroundProcess: async () => null
       })
-      const { handle } = await runtime.createTerminal(`path:${TEST_WORKTREE_PATH}`)
+      const { handle } = await runtime.parts.launches.createTerminal(`path:${TEST_WORKTREE_PATH}`)
 
-      const sendPromise = runtime.sendTerminalAgentPrompt(handle, 'DFHIS-31732', {
+      const sendPromise = runtime.parts.input.sendTerminalAgentPrompt(handle, 'DFHIS-31732', {
         inputKind: 'driving'
       })
       await vi.runAllTimersAsync()
@@ -628,15 +614,15 @@ describe('Yunxiao requirement gate', () => {
         })
       })
     )
-    runtime.setPtyController({
-      spawn,
+    runtime.parts.ptyHost.setPtyController({
+      spawn: committingSpawn(runtime, spawn),
       write: () => true,
       kill: () => true,
       getForegroundProcess: async () => null
     })
-    runtime.syncWindowGraph(0, { tabs: [], leaves: [] })
+    runtime.parts.graph.syncWindowGraph(0, { tabs: [], leaves: [] })
 
-    await runtime.createMobileSessionTerminal(`id:${TEST_WORKTREE_ID}`, {
+    await runtime.parts.mobileTerminals.createMobileSessionTerminal(`id:${TEST_WORKTREE_ID}`, {
       agent: 'codex',
       agentPrompt: 'DFHIS-31732',
       person: 'owner'

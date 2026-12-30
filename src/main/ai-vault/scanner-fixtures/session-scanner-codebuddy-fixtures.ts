@@ -1,6 +1,14 @@
 import { join } from 'node:path'
-import type { IncrementalAgentFixture } from './session-scanner-incremental-fixtures'
+import type { AiVaultAgent } from '../../../shared/ai-vault/contracts/ai-vault-types'
 import { writeJsonlFile } from './session-scanner-test-fixtures'
+
+type IncrementalAgentFixture = {
+  agent: AiVaultAgent
+  fileName: string
+  seedLines: string[]
+  appendLines: string[]
+  truncatedLines: string[]
+}
 
 const CODEBUDDY_SESSION_ID = 'dddddddd-eeee-4fff-8a0a-111111111111'
 

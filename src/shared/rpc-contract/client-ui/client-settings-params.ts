@@ -1,3 +1,5 @@
+import { BotWorkIntroSchema } from '../../bots/settings/bot-work-intro'
+import { BotCodeWorkSchema, BotQuestionsSchema } from '../../bots/settings/bot-work-choices'
 import * as z from 'zod'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { normalizeAuxiliaryModelSettings } from '../../auxiliary-model-settings'
@@ -5,6 +7,7 @@ import { isTaskProvider } from '../../work-items/task-providers'
 import { TASK_VIEW_PRESET_IDS } from '../../work-items/task-preset-query'
 import type { TaskProvider } from '../../work-items/task-providers'
 import { isTuiAgent } from '../../agent-launch/catalog/tui-agent-config'
+import { isStructuredAgentId } from '../../agent-session/lifecycle/provider-handles/agent-session-provider-handle-encoding'
 import { normalizeDisabledTuiAgents } from '../../agent-launch/catalog/tui-agent-selection'
 import {
   normalizeTuiAgentArgsRecord,
@@ -47,7 +50,7 @@ export const NativeChatSessionOptionPick = lazyZodSchema(() =>
     z
       .object({
         ...NativeChatSessionOptionPickBase,
-        optionId: z.enum(['fastMode', 'thinking']),
+        optionId: z.enum(['fastMode', 'ultracode', 'thinking']),
         value: z.boolean()
       })
       .strict()
@@ -56,7 +59,9 @@ export const NativeChatSessionOptionPick = lazyZodSchema(() =>
 
 // Any agent Orca launches: picks are keyed by agent id, and every native chat agent remembers them.
 const NativeChatSessionOptionAgent = lazyZodSchema(() =>
-  z.string().refine(isTuiAgent, { message: 'Unknown agent' })
+  z.string().refine((value) => isTuiAgent(value) || isStructuredAgentId(value), {
+    message: 'Unknown agent'
+  })
 )
 
 export const NativeChatSessionOptionsMutation = lazyZodSchema(() =>
@@ -164,9 +169,11 @@ export const SettingsUpdate = lazyZodSchema(() =>
         .unknown()
         .transform((value) => normalizePRBotAuthorOverrides(value))
         .optional(),
-      nativeChatResumeWorkOnRestart: z.boolean().optional(),
       nativeChatPermissionMode: z.enum(AGENT_CHAT_PERMISSION_MODES).optional(),
       botFollowUps: z.enum(['queue', 'steer']).optional(),
+      botCodeWork: BotCodeWorkSchema.optional(),
+      botQuestions: BotQuestionsSchema.optional(),
+      botWorkIntro: BotWorkIntroSchema.optional(),
       nativeChatQueueFollowUps: z.boolean().optional(),
       nativeChatCiResultLines: z.boolean().optional(),
       chatNaming: HostChatNamingUpdateSchema.optional(),

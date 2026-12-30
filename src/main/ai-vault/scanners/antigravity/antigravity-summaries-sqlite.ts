@@ -1,5 +1,5 @@
 import { extractString } from '../../../../shared/text/trimmed-string'
-import { columnExists, tableExists } from '../../../opencode-usage/schema-helpers'
+import { columnExists, tableExists } from '../../../sqlite/sqlite-schema-probes'
 import { asRecord } from '../../parsing/session-record-fields'
 import { readOpenCodeDatabase } from '../opencode/sqlite/session-scanner-opencode-sqlite-open'
 import {

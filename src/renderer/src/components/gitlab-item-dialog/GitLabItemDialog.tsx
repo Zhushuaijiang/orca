@@ -37,7 +37,7 @@ export default function GitLabItemDialog({
         repoPath ?? ''
       ].join('\0')
     : null
-  const state = useGitLabItemDialogState(itemId, detailsOwner)
+  const state = useGitLabItemDialogState(detailsOwner)
   const { setRefreshNonce } = state
   const repoSelector = useMemo<GitLabDialogRepoSelector | null>(() => {
     if (!repoPath) {
@@ -74,7 +74,6 @@ export default function GitLabItemDialog({
   )
   const primaryActions = useGitLabPrimaryActions(
     item,
-    itemId,
     repoSelector,
     state,
     handleRefresh,

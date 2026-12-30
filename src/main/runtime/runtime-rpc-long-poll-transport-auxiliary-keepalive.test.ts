@@ -9,19 +9,25 @@ import { readRuntimeMetadata } from './rpc/server/runtime-metadata'
 import { openFramedSession, sleep } from './rpc/server/runtime-rpc-test-harness'
 import { STATUS_METHODS } from './rpc/methods/host-management/status'
 
+class TestRpcServer extends OrcaRuntimeRpcServer {
+  getDispatcher() {
+    return this.parts.dispatcher
+  }
+}
+
 describe('OrcaRuntimeRpcServer auxiliary keepalives', () => {
   it.each(['orchestration.workerStart', 'auxiliary.generate', 'auxiliary.route', 'auxiliary.auto'])(
     'emits keepalives while %s blocks',
     async (method) => {
       const userDataPath = mkdtempSync(join(tmpdir(), 'orca-runtime-rpc-'))
       const runtime = new OrcaRuntimeService()
-      const server = new OrcaRuntimeRpcServer({
+      const server = new TestRpcServer({
         runtime,
         userDataPath,
         keepaliveIntervalMs: 30,
         methods: STATUS_METHODS
       })
-      const dispatch = server['dispatcher']
+      const dispatch = server.getDispatcher()
       vi.spyOn(dispatch, 'dispatch').mockImplementation(async (request) => {
         // ast-grep-ignore: test-no-real-time-wait -- holds mock dispatch open across real keepaliveIntervalMs ticks
         await sleep(120)
@@ -29,7 +35,7 @@ describe('OrcaRuntimeRpcServer auxiliary keepalives', () => {
           id: request.id,
           ok: true,
           result: { dispatch: { id: 'dispatch_1' } },
-          _meta: { runtimeId: runtime.getRuntimeId() }
+          _meta: { runtimeId: runtime.parts.host.getRuntimeId() }
         }
       })
       await server.start()

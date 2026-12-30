@@ -5,6 +5,7 @@ import { runtimeConversationHost } from '../external-conversations/external-conv
 import { imessageConnectorOn } from '../imessage/imessage-switch'
 import { installLarkHost } from '../lark/lark-host-install'
 import { installLocalThreadMute } from '../local-connectors/admission'
+import type { LocalMessageTriggers } from '../local-connectors/message-triggers'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { installTelegramHost } from '../telegram/telegram-host-install'
@@ -39,16 +40,16 @@ export function installDingTalkConnectorHost({
     userDataPath,
     requireEncryption: kind === 'desktop',
     ua: `orca-${kind}/${getAppEnvironment().getVersion()}`,
-    botsEnabled: () => runtime.bots.enabled(),
+    botsEnabled: () => runtime.parts.bots.records.enabled(),
     listBots: () => store.getBots(),
-    updateBot: (botId, edit) => runtime.bots.update(botId, edit),
-    getSeam: () => runtime.getExternalConversationSeam(),
+    updateBot: (botId, edit) => runtime.parts.bots.records.update(botId, edit),
+    getSeam: () => runtime.parts.bots.getExternalConversationSeam(),
     conversationHost: () => runtimeConversationHost(runtime),
-    notifyChanged: () => runtime.notifyBotsChanged({ kinds: ['settings'] }),
+    notifyChanged: () => runtime.parts.bots.notifyBotsChanged({ kinds: ['settings'] }),
     isFenced
   })
-  runtime.setDingTalk(dingtalk)
-  runtime.onBotsWritten(() => dingtalk.changed())
+  runtime.parts.bots.setDingTalk(dingtalk)
+  runtime.parts.bots.onBotsWritten(() => dingtalk.changed())
   stops.push(
     store.onSettingsChanged((updates) => {
       if (updates.botsEnabled !== undefined) {
@@ -57,7 +58,7 @@ export function installDingTalkConnectorHost({
     }),
     () => {
       dingtalk.stop()
-      runtime.setDingTalk(null)
+      runtime.parts.bots.setDingTalk(null)
     }
   )
   return {
@@ -81,7 +82,7 @@ export function installLocalMessagingHosts({
     void import('../imessage/imessage-host')
       .then(({ installIMessageHost }) => {
         if (!stopped && !isFenced() && imessageConnectorOn()) {
-          runtime.imessageHost = installIMessageHost({
+          runtime.parts.bots.imessageHost = installIMessageHost({
             runtime,
             store,
             userDataPath,
@@ -93,8 +94,8 @@ export function installLocalMessagingHosts({
       .catch(() => {})
     stops.push(() => {
       stopped = true
-      runtime.imessageHost?.stop()
-      runtime.imessageHost = null
+      runtime.parts.bots.imessageHost?.stop()
+      runtime.parts.bots.imessageHost = null
     })
   }
   for (const source of ['telegram', 'lark'] as const) {
@@ -104,33 +105,40 @@ export function installLocalMessagingHosts({
     installLocalThreadMute('telegram', null)
     installLocalThreadMute('lark', null)
   })
+  const messageTriggers: LocalMessageTriggers = {
+    automations: () => store.listAutomations(),
+    run: (automationId, event, gate) =>
+      runtime.parts.commands.automations.runForEvent(automationId, event, gate)
+  }
   const telegramInstall = installTelegramHost({
     deps: {
       userDataPath,
       getBots: () => store.getBots(),
-      seam: () => runtime.getExternalConversationSeam(),
+      seam: () => runtime.parts.bots.getExternalConversationSeam(),
       host: () => runtimeConversationHost(runtime),
-      updateBot: (id, updater) => runtime.bots.update(id, updater),
-      onStateChanged: () => runtime.notifyBotsChanged({ kinds: ['settings'] })
+      updateBot: (id, updater) => runtime.parts.bots.records.update(id, updater),
+      messageTriggers,
+      onStateChanged: () => runtime.parts.bots.notifyBotsChanged({ kinds: ['settings'] })
     },
     onInstance: (service) => {
-      runtime.telegramHost = service
+      runtime.parts.bots.telegramHost = service
     }
   })
-  runtime.telegramHostLifecycle = telegramInstall
+  runtime.parts.bots.telegramHostLifecycle = telegramInstall
   stops.push(() => {
-    runtime.telegramHostLifecycle = null
+    runtime.parts.bots.telegramHostLifecycle = null
     telegramInstall.stop()
   })
   const larkInstall = installLarkHost({
     deps: {
       userDataPath,
       getBots: () => store.getBots(),
-      seam: () => runtime.getExternalConversationSeam(),
+      seam: () => runtime.parts.bots.getExternalConversationSeam(),
       host: () => runtimeConversationHost(runtime),
-      onStateChanged: () => runtime.notifyBotsChanged({ kinds: ['settings'] }),
+      messageTriggers,
+      onStateChanged: () => runtime.parts.bots.notifyBotsChanged({ kinds: ['settings'] }),
       onOwnerPaired: async (botId, appId, ownerOpenId, metadata) => {
-        await runtime.bots
+        await runtime.parts.bots.records
           .update(botId, (saved) => ({
             larkApps: (saved.larkApps ?? []).map((entry) =>
               entry.appId === appId
@@ -146,12 +154,12 @@ export function installLocalMessagingHosts({
       }
     },
     onInstance: (service) => {
-      runtime.larkHost = service
+      runtime.parts.bots.larkHost = service
     }
   })
-  runtime.larkHostLifecycle = larkInstall
+  runtime.parts.bots.larkHostLifecycle = larkInstall
   stops.push(() => {
-    runtime.larkHostLifecycle = null
+    runtime.parts.bots.larkHostLifecycle = null
     larkInstall.stop()
   })
 }

@@ -6,8 +6,8 @@ import {
 import { quoteStartupArg } from '../../shared/agent-launch/startup/tui-agent-startup-shell'
 
 const POWERSHELL_STARTUP_COMMAND_TEXT_MAX_CHARS = 6000
-// Leaves ~950 chars for executable path + flags under CreateProcess's 32,767-char limit.
-const POWERSHELL_ENCODED_COMMAND_ARG_MAX_CHARS = 31_800
+// CreateProcess takes 32,766 chars: the other switches need 35, leaving 731 for the exe path. cwd is already in the payload.
+const POWERSHELL_ENCODED_COMMAND_ARG_MAX_CHARS = 32_000
 
 export const POWERSHELL_STARTUP_COMMAND_ENV = 'ORCA_POWERSHELL_STARTUP_COMMAND'
 
@@ -46,9 +46,9 @@ export function buildWindowsShellStartupEnvironment(
  * Short commands are inline; long commands arrive through a one-shot environment value.
  */
 function getPowerShellRestoreCwdCommand(cwd: string): string {
+  // Profiles may change directory; restore requested PTY cwd afterward.
   return [
     '',
-    '# Profiles can change location; restore the PTY cwd after profile loading.',
     `try { Set-Location -LiteralPath ${quoteStartupArg(cwd, 'powershell')} -ErrorAction Stop } catch { Write-Warning "Failed to restore working directory: $_" }`
   ].join('\n')
 }

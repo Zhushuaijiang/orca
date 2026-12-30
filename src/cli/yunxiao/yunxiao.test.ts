@@ -7,7 +7,8 @@ import { normalizeCommandPositionals, parseArgs, validateCommandAndFlags } from 
 import { buildAgentContext } from '../discovery/agent-context'
 import { specPaths } from '../discovery/command-spec'
 import { formatCommandHelp, formatGroupHelp } from '../discovery/help'
-import { dispatch, HANDLER_COMMAND_KEYS } from '../dispatch/dispatch'
+import { dispatch } from '../dispatch/dispatch'
+import { HANDLER_GROUPS } from '../dispatch/handler-group-manifest'
 import type { RuntimeClient } from '../runtime/client'
 import { RuntimeClientError } from '../runtime/connection/types'
 import { COMMAND_SPECS } from '../specs'
@@ -195,11 +196,12 @@ describe('orca yunxiao CLI registration and discovery', () => {
   it('registers specs, handlers, agent-context, startup names, and help', () => {
     expect(CLI_COMMAND_NAMES).toContain('yunxiao')
 
+    const handlerCommandKeys = new Set(HANDLER_GROUPS.flatMap((group) => group.keys))
     const agentContext = buildAgentContext(COMMAND_SPECS)
     const contextCommands = new Set(agentContext.commands.map((entry) => entry.command))
     for (const spec of YUNXIAO_COMMAND_SPECS) {
       const key = spec.path.join(' ')
-      expect(HANDLER_COMMAND_KEYS.has(key), key).toBe(true)
+      expect(handlerCommandKeys.has(key), key).toBe(true)
       expect(contextCommands.has(key), key).toBe(true)
     }
 

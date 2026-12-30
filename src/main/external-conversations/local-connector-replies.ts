@@ -11,17 +11,30 @@ import { outcomeSentence } from '../connector-cloud/connector-reply-outcome-sent
 import { capAnswer } from '../connector-cloud/connector-snapshot'
 import type { ConversationEvent } from './external-conversation-events'
 import { connectorFailureSentence } from '../../shared/connectors/connector-failure-copy'
+import { redactPostText } from '#shared/connectors/connector-post-redaction'
 import { unwrapLocalLinks } from '../../shared/markdown/unwrap-local-links'
 import { connectorPostAttempts } from './connector-post-attempts'
-import { parseTelegramConversationExternalId } from '../telegram/telegram-addressing'
+import { botLarkApps, botTelegramBots, type Bot } from '#shared/bot-types'
+import { parseTelegramRef } from '../telegram/telegram-action-refs'
+import {
+  parseTelegramConversationExternalId,
+  telegramConversationExternalId
+} from '../telegram/telegram-addressing'
 import { telegramReplyAccount } from '../telegram/telegram-bridge-delivery'
-import { larkReplyAccount, parseLarkConversationExternalId } from '../lark/lark-message-text'
+import { parseLarkRef } from '../lark/lark-action-refs'
+import {
+  larkConversationExternalId,
+  larkReplyAccount,
+  parseLarkConversationExternalId
+} from '../lark/lark-message-text'
 import { enqueueLocalFilledReply } from '../local-connectors/disconnect-replies'
 
 type Filled = JournalConnectorReplyRow & { fill: NonNullable<JournalConnectorReplyRow['fill']> }
 
 export const LOCAL_REPORT_DELIVERY_PREFIX = 'report:'
 export const LOCAL_POST_DELIVERY_PREFIX = 'post:'
+/** A post that says the bot left its thread; kept within the post prefix, which older builds know. */
+const LOCAL_LEAVE_LINE_DELIVERY_PREFIX = `${LOCAL_POST_DELIVERY_PREFIX}left-`
 
 /** True for outbox rows not tied to an inbound platform message (reports, mid-turn replies, post-first). */
 export function isLocalDirectDeliveryId(deliveryId: string): boolean {
@@ -40,6 +53,21 @@ export function localPostDeliveryId(postId: string, account: string, externalId:
   return `${LOCAL_POST_DELIVERY_PREFIX}${hash}`
 }
 
+/** `localPostDeliveryId` for a leave line, so a drain can tell it from a bot's own post (42 chars). */
+export function localLeaveLineDeliveryId(
+  postId: string,
+  account: string,
+  externalId: string
+): string {
+  return localPostDeliveryId(postId, account, externalId).replace(
+    LOCAL_POST_DELIVERY_PREFIX,
+    LOCAL_LEAVE_LINE_DELIVERY_PREFIX
+  )
+}
+
+export const isLocalLeaveLineDeliveryId = (deliveryId: string): boolean =>
+  deliveryId.startsWith(LOCAL_LEAVE_LINE_DELIVERY_PREFIX)
+
 /** Writes one pre-filled proactive post row to the shared durable reply outbox; idempotent per postId. */
 export async function enqueueLocalPostRow(
   journal: ConnectorReplyJournal | null | undefined,
@@ -49,17 +77,39 @@ export async function enqueueLocalPostRow(
     conversation: ConversationKey
     sessionId: string
     text: string
+    leaveLine?: true
   }
 ): Promise<boolean> {
+  const deliveryIdOf = input.leaveLine ? localLeaveLineDeliveryId : localPostDeliveryId
   return enqueueLocalFilledReply(journal, {
     account: input.account,
-    deliveryId: localPostDeliveryId(input.postId, input.account, input.conversation.externalId),
+    deliveryId: deliveryIdOf(input.postId, input.account, input.conversation.externalId),
     conversation: input.conversation,
     sessionId: input.sessionId,
     prose: capAnswer(input.text, JOURNAL_CONNECTOR_REPLY_PROSE_BYTES),
     filledAt: Date.now()
   })
 }
+
+// Whoever waits on a post, by its delivery id.
+const awaited = new Map<string, (refusal: string | null) => void>()
+// Without an answer by then, the outbox goes on trying alone.
+const OUTCOME_WAIT_MS = 15_000
+
+/** Why its app refused a post for good, or null once it is posted or still waits for its app. */
+export const localPostRefusal = (deliveryId: string): Promise<string | null> =>
+  new Promise((resolve) => {
+    const settle = (refusal: string | null) => {
+      clearTimeout(timer)
+      awaited.delete(deliveryId)
+      resolve(refusal)
+    }
+    const timer = setTimeout(settle, OUTCOME_WAIT_MS, null)
+    awaited.set(deliveryId, settle)
+  })
+
+export const localPostsSettled = (deliveryIds: readonly string[], refusal: string | null): void =>
+  deliveryIds.forEach((id) => awaited.get(id)?.(refusal))
 
 // Led by a time, so report rows (not inbound answers) drain in delivery id order oldest first.
 function reportDeliveryId(at: number, ...parts: unknown[]): string {
@@ -99,6 +149,24 @@ const queueing = new Map<string, Promise<void>>()
 export function localReplyAccount(key: ConversationKey): string | null {
   return Object.hasOwn(LOCAL_REPLY_ACCOUNTS, key.source)
     ? LOCAL_REPLY_ACCOUNTS[key.source](key.externalId)
+    : null
+}
+
+/** Where the outbox posts a new message in a saved group, while the bot still has that connection. */
+export function localGroupConversation(bot: Bot, ref: string) {
+  const telegram = parseTelegramRef(ref)
+  if (telegram?.kind === 'chat') {
+    const { telegramBotId, chatId } = telegram
+    return botTelegramBots(bot).some((link) => link.telegramBotId === telegramBotId)
+      ? {
+          source: 'telegram',
+          externalId: telegramConversationExternalId({ telegramBotId, chatId, kind: 'dm' })
+        }
+      : null
+  }
+  const lark = parseLarkRef(ref)
+  return lark?.kind === 'chat' && botLarkApps(bot).some(({ appId }) => appId === lark.appId)
+    ? { source: 'lark', externalId: larkConversationExternalId(lark.appId, lark.chatId) }
     : null
 }
 
@@ -163,7 +231,7 @@ export function localOwnedTurnReplyProse(
   event: Extract<ConversationEvent, { kind: 'turn-ended' }>
 ): string | undefined {
   const prose = rawOwnedTurnReplyProse(event)
-  return prose ? unwrapLocalLinks(prose) : undefined
+  return prose ? redactPostText(unwrapLocalLinks(prose)) : undefined
 }
 
 /** Builds the filled outbox row for a desktop owned turn-ended event, or null if not applicable. */
@@ -213,9 +281,10 @@ export function localReplyText(
   }
   const trimmed = prose?.trim()
   if (outcome === 'answered' && trimmed) {
-    return unwrapLocalLinks(trimmed)
+    return redactPostText(unwrapLocalLinks(trimmed))
   }
-  return localFailureText(fill, botName) ?? outcomeSentence(outcome, hostName, toolsRan)
+  const sentence = localFailureText(fill, botName) ?? outcomeSentence(outcome, hostName, toolsRan)
+  return redactPostText(sentence)
 }
 
 export async function drainLocalReplies(
@@ -224,7 +293,7 @@ export async function drainLocalReplies(
   source: string,
   page: JournalConnectorReplyRow[],
   deliver: (first: Filled, ids: string[]) => Promise<boolean>,
-  onFailure?: (error: unknown) => void,
+  onFailure?: (error: unknown, first: Filled) => void,
   afterSent?: (first: Filled, ids: string[]) => void
 ): Promise<void> {
   const groups = new Map<string, Filled[]>()
@@ -241,12 +310,13 @@ export async function drainLocalReplies(
       if (await deliver(group[0], ids)) {
         await journal.sent(ids.map((deliveryId) => ({ account, deliveryId })))
         afterSent?.(group[0], ids)
+        localPostsSettled(ids, null)
       }
     } catch (error) {
       if (!onFailure) {
         throw error
       }
-      onFailure(error)
+      onFailure(error, group[0])
     }
   }
 }
@@ -275,7 +345,8 @@ export function localLeaveLineJournalDeps(
         postId: replyIdOf(link, turnId),
         conversation: { source: link.source, externalId: link.externalId },
         sessionId: link.sessionId,
-        text
+        text,
+        leaveLine: true
       })
       if (saved) {
         wake()

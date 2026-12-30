@@ -1,4 +1,5 @@
-import type { TaskPageComposerActionsModel } from '../../use-task-page-composer-actions'
+import type { TaskPageGroups } from '../../task-page-groups'
+import { appStoreActions } from '@/store/actions'
 import { useId, useRef, useState } from 'react'
 import { getGitHubRuntimeRepoId } from '@/lib/work-items/github/github-source-runtime-context'
 import {
@@ -37,18 +38,20 @@ function isNewIssueProvider(value: string): value is NewIssueProvider {
 }
 
 export function TaskPageGitHubIssueDialog({
-  model
+  groups
 }: {
-  model: TaskPageComposerActionsModel
+  groups: Pick<
+    TaskPageGroups,
+    'taskPage' | 'repoScope' | 'githubSources' | 'newGitHubIssue' | 'githubIssueActions'
+  >
 }): React.JSX.Element | null {
   const t = useTranslate()
   const projectSelectId = useId()
   const titleInputId = useId()
+  const { submitShortcutLabel } = groups.taskPage
+  const { selectedRepos } = groups.repoScope
+  const { githubSourceDisplayState } = groups.githubSources
   const {
-    setIssueSourcePreference,
-    submitShortcutLabel,
-    selectedRepos,
-    githubSourceDisplayState,
     newIssueOpen,
     setNewIssueOpen,
     newIssueTitle,
@@ -73,9 +76,10 @@ export function TaskPageGitHubIssueDialog({
     newIssueLinkYunxiao,
     setNewIssueLinkYunxiao,
     newIssueArchiveYunxiao,
-    setNewIssueArchiveYunxiao,
-    handleCreateNewIssue
-  } = model
+    setNewIssueArchiveYunxiao
+  } = groups.newGitHubIssue
+  const { handleCreateNewIssue } = groups.githubIssueActions
+  const { setIssueSourcePreference } = appStoreActions
   const [uploading, setUploading] = useState(false)
   const uploadPending = useRef(false)
   const submit = () => {
@@ -284,6 +288,8 @@ export function TaskPageGitHubIssueDialog({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   e.preventDefault()
+                  // The dialog submits on Ctrl/Cmd+Enter, which this Enter can be.
+                  e.stopPropagation()
                   submit()
                 }
               }}

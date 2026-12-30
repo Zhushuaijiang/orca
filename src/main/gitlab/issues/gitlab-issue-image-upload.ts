@@ -208,7 +208,12 @@ async function uploadGitLabIssueBodyImage(args: {
       const { stdout } = await glabExecFileAsync(
         [
           'api',
-          ...glabHostnameArgs(args.projectRef, args.connectionId),
+          ...glabHostnameArgs(
+            args.projectRef,
+            args.repoPath,
+            args.connectionId,
+            args.localGitOptions
+          ),
           '-X',
           'POST',
           `projects/${encodedProject(args.projectRef.path)}/uploads`,

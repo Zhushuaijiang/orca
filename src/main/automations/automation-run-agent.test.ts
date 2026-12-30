@@ -152,6 +152,7 @@ async function dispatchThroughLauncher(agentId: TuiAgent): Promise<Automation | 
       botDispatcher: null,
       resolveTarget: () => target,
       runPrecheck: async () => null,
+      finishPrecheck: async () => {},
       markDispatchResult: async () => run,
       watchRun: () => {}
     },

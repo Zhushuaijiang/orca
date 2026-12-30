@@ -1,6 +1,4 @@
 import React from 'react'
-import type { AiVaultSession } from '../../../../../../shared/ai-vault/contracts/ai-vault-types'
-import { translate } from '@/i18n/i18n'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 export function WorktreePathHint({
@@ -30,22 +28,4 @@ export function SessionDetailEmptyState({ message }: { message: string }): React
       {message}
     </div>
   )
-}
-
-export function conversationRoleLabel(
-  role: AiVaultSession['previewMessages'][number]['role'],
-  t: typeof translate = translate
-): string {
-  switch (role) {
-    case 'user':
-      return t('auto.components.right.sidebar.AiVaultSessionDetails.userRole', 'You')
-    case 'assistant':
-      return t('auto.components.right.sidebar.AiVaultSessionDetails.agentRole', 'Agent')
-    case 'tool':
-      return t('auto.components.right.sidebar.AiVaultSessionDetails.toolRole', 'Tool')
-    case 'system':
-      return t('auto.components.right.sidebar.AiVaultSessionDetails.systemRole', 'System')
-    case 'unknown':
-      return t('auto.components.right.sidebar.AiVaultSessionDetails.sessionRole', 'Session')
-  }
 }

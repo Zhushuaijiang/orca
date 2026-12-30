@@ -3,7 +3,7 @@ import type { Translate } from '@/i18n/use-translate'
 import type { BotDingTalkView } from '@/lib/bot-dingtalk-state'
 import type { BotDingTalk } from '../../../../../shared/bot-types'
 import { maskDingTalkClientId } from '../../../../../shared/dingtalk/dingtalk-connector-types'
-import type { BotConnectorStatus } from '../bot-connector-row-parts'
+import type { BotConnectorStatus } from '../connectors/bot-connector-row-parts'
 
 export type DingTalkCardNextAction = 'retry' | 'reconnect' | 'update' | 'connect' | null
 

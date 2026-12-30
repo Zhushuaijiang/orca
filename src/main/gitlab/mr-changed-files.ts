@@ -96,7 +96,7 @@ async function fetchMRDiffFiles(
   const { stdout } = await glabExecFileAsync(
     [
       'api',
-      ...glabHostnameArgs(projectRef, connectionId),
+      ...glabHostnameArgs(projectRef, repoPath, connectionId, localGitOptions),
       // Why: GitLab deprecated the all-in-one `changes` endpoint in favor of
       // the paginated diffs endpoint; cap the file snapshot at one visible page.
       `projects/${encodedProject(projectRef.path)}/merge_requests/${iid}/diffs?per_page=100`
@@ -120,7 +120,7 @@ async function fetchMRLegacyChangeFiles(
   const { stdout } = await glabExecFileAsync(
     [
       'api',
-      ...glabHostnameArgs(projectRef, connectionId),
+      ...glabHostnameArgs(projectRef, repoPath, connectionId, localGitOptions),
       // Why: older self-managed GitLab can lack `/diffs`; keep the deprecated
       // endpoint as a compatibility fallback until GitLab API v5 removes it.
       `projects/${encodedProject(projectRef.path)}/merge_requests/${iid}/changes`

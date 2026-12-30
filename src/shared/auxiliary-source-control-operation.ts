@@ -1,5 +1,6 @@
 import { resolveAuxiliaryGenerationParams } from './auxiliary-generation-routing'
 import { resolveAuxiliaryModelRoute } from './auxiliary-model-settings'
+import { isGlobalAiTextAction } from './source-control/ai/recipes/source-control-ai-actions'
 import { normalizeSourceControlAiSettings as normalizeSettings } from './source-control/ai/settings/source-control-ai-settings'
 import { normalizeRepoSourceControlAiOverrides as normalizeRepoOverrides } from './source-control/ai/settings/source-control-ai-repo-settings'
 import type { ResolveSourceControlAiInput, ResolveSourceControlAiResult } from './source-control-ai'
@@ -44,16 +45,15 @@ export function resolveAuxiliarySourceControlOperation(
   if (!baseline.ok) {
     return baseline
   }
-  const repoOverrides =
-    input.operation === 'conversationName'
-      ? null
-      : normalizeRepoOverrides(input.repo?.sourceControlAi)
-  if (
-    repoOverrides?.actionOverrides?.[input.operation]?.agentId !== undefined ||
-    repoOverrides?.actionOverrides?.[input.operation]?.agentArgs !== undefined ||
-    repoOverrides?.modelOverridesByOperation?.[input.operation]
-  ) {
-    return baseline
+  if (!isGlobalAiTextAction(input.operation)) {
+    const repoOverrides = normalizeRepoOverrides(input.repo?.sourceControlAi)
+    if (
+      repoOverrides?.actionOverrides?.[input.operation]?.agentId !== undefined ||
+      repoOverrides?.actionOverrides?.[input.operation]?.agentArgs !== undefined ||
+      repoOverrides?.modelOverridesByOperation?.[input.operation]
+    ) {
+      return baseline
+    }
   }
   const resolved = resolveAuxiliaryGenerationParams(
     input.settings,

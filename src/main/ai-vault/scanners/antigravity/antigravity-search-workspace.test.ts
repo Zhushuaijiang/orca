@@ -18,6 +18,7 @@ import SyncDatabase from '../../../sqlite/sync-database'
 import { SessionSearchEngine } from '../../../ai-vault-search/query/session-search-engine'
 import { registerSessionSearchIndexConsumer } from '../../../ai-vault-search/indexing/session-search-index-consumer'
 import { runSessionSearchIndexPass } from '../../../ai-vault-search/indexing/session-search-index-pass'
+import { SessionSearchDirectoryListings } from '../../../ai-vault-search/discovery/session-search-directory-listings'
 import { discoverSessionSearchCandidates } from '../../../ai-vault-search/discovery/session-search-scan-roots'
 import {
   SessionSearchStore,
@@ -144,7 +145,8 @@ describe('Antigravity workspace-scoped session search', () => {
       limitPerAgent: Number.POSITIVE_INFINITY
     })
     await runSessionSearchIndexPass(activeStore, discovery.candidates, {
-      rows: storeRowsMap(activeStore)
+      rows: storeRowsMap(activeStore),
+      listings: new SessionSearchDirectoryListings()
     })
 
     const engine = new SessionSearchEngine(activeStore.connection)
@@ -192,7 +194,8 @@ describe('Antigravity workspace-scoped session search', () => {
       limitPerAgent: Number.POSITIVE_INFINITY
     })
     await runSessionSearchIndexPass(activeStore, initialDiscovery.candidates, {
-      rows: storeRowsMap(activeStore)
+      rows: storeRowsMap(activeStore),
+      listings: new SessionSearchDirectoryListings()
     })
     const engine = new SessionSearchEngine(activeStore.connection)
     expect(
@@ -238,7 +241,8 @@ describe('Antigravity workspace-scoped session search', () => {
       limitPerAgent: Number.POSITIVE_INFINITY
     })
     await runSessionSearchIndexPass(activeStore, beforeDiscovery.candidates, {
-      rows: storeRowsMap(activeStore)
+      rows: storeRowsMap(activeStore),
+      listings: new SessionSearchDirectoryListings()
     })
     // Simulate a pre-fix index where history existed later and antigravity_cwd_backfill_v1 had not run.
     activeStore.connection
@@ -266,7 +270,8 @@ describe('Antigravity workspace-scoped session search', () => {
       limitPerAgent: Number.POSITIVE_INFINITY
     })
     await runSessionSearchIndexPass(activeStore, afterDiscovery.candidates, {
-      rows: storeRowsMap(activeStore)
+      rows: storeRowsMap(activeStore),
+      listings: new SessionSearchDirectoryListings()
     })
     expect(activeStore.files().map((row) => row.state)).toEqual(['current'])
 

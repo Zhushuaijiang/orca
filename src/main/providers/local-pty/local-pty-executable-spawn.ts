@@ -1,17 +1,15 @@
 import { windowsPtyShellArgs } from '../windows-cmd-startup-command'
-import { buildWindowsShellStartupEnvironment } from '../windows-powershell-startup-command'
 import { basename, isAbsolute, join } from 'node:path'
 import { existsSync, accessSync, statSync, chmodSync, constants as fsConstants } from 'node:fs'
 import type * as pty from 'node-pty'
-import {
-  nodePtyNativeBuildEntryDir,
-  usesNodePtySpawnHelper
-} from '../../orcad/native-runtime/node-pty-spawn-helper'
+import { nodePtyNativeBuildEntryDir, usesNodePtySpawnHelper } from '../../pty/node-pty-spawn-helper'
 import { TERMINAL_SPAWN_ISSUE_REQUEST } from '../../../shared/terminal/pty/lifecycle/terminal-spawn-error-copy'
+import { errorMessage } from '../../../shared/errors/error-message'
 import {
   hostReportsChildExitStatus,
   wrapShellSpawnForMacosTccAttribution
 } from '../shell-launch/macos/tcc-login-shell'
+import { windowsAttemptEnv } from '../shell-launch/windows/shell-fallback-chain'
 import { formatLocalPtyEnvironmentDiag } from '../working-directory/validation'
 import { spawnWithSystemConptyFallback } from '../../windows/bundled-conpty-fallback'
 
@@ -92,7 +90,7 @@ export function ensureNodePtySpawnHelperExecutable(): void {
     }
   } catch (error) {
     console.warn(
-      `[pty] Failed to ensure node-pty spawn-helper is executable: ${error instanceof Error ? error.message : String(error)}`
+      `[pty] Failed to ensure node-pty spawn-helper is executable: ${errorMessage(error)}`
     )
   }
 }
@@ -105,6 +103,8 @@ export type WindowsShellSpawnAttempt = {
   validationCwd: string
   startupCommandDeliveredInShellArgs: boolean
   startupCommandEnv?: string
+  /** Extra variables shellArgs reads; add them to this shell's spawn only. */
+  spawnEnv?: Record<string, string>
 }
 
 export type ShellSpawnParams = {
@@ -172,7 +172,7 @@ function spawnWindowsFallbackChain(
           cols,
           rows,
           cwd: attempt.effectiveCwd,
-          env: buildWindowsShellStartupEnvironment(env, attempt.startupCommandEnv)
+          env: windowsAttemptEnv(env, attempt)
         }
       )
       console.warn(
@@ -237,20 +237,14 @@ export function spawnShellWithFallback(params: ShellSpawnParams): ShellSpawnResu
           cols,
           rows,
           cwd,
-          env:
-            process.platform === 'win32'
-              ? buildWindowsShellStartupEnvironment(
-                  env,
-                  params.windowsFallbackAttempts?.[0]?.startupCommandEnv
-                )
-              : env,
+          env: windowsAttemptEnv(env, params.windowsFallbackAttempts?.[0]),
           ptySpawn
         }),
         shellPath,
         reportsChildExitStatus: hostReportsChildExitStatus(wrapped.file)
       }
     } catch (err) {
-      primaryError = err instanceof Error ? err.message : String(err)
+      primaryError = errorMessage(err)
     }
   }
 

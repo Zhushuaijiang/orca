@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Bot, BotDingTalk } from '../../../../../shared/bot-types'
 import type { BotDingTalkStateView } from '../../../../../shared/dingtalk/dingtalk-connector-types'
-import { botConnectorEntries } from '../bot-connector-entries'
+import { botConnectorEntries } from '../connectors/bot-connector-entries'
 import { connectorSummary } from '../../settings/bots/BotSettingsGroups'
 import { dingTalkCardFace } from './bot-dingtalk-card-face'
 import {

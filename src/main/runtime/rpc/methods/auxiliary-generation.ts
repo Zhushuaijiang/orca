@@ -13,6 +13,7 @@ export const AUXILIARY_GENERATION_METHODS = [
     name: 'auxiliary.resolveLaunch',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: AuxiliaryResolveLaunch,
     handler: (params, { runtime }) =>
       runtime.resolveRuntimeAuxiliaryLaunch(
@@ -26,6 +27,7 @@ export const AUXILIARY_GENERATION_METHODS = [
     name: 'auxiliary.auto',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: AuxiliaryAuto,
     handler: (params, { runtime }) =>
       runtime.runRuntimeAuxiliaryAuto(
@@ -40,6 +42,7 @@ export const AUXILIARY_GENERATION_METHODS = [
     name: 'auxiliary.route',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: AuxiliaryRoute,
     handler: (params, { runtime }) =>
       runtime.routeRuntimeAuxiliaryTask(
@@ -54,6 +57,7 @@ export const AUXILIARY_GENERATION_METHODS = [
     name: 'auxiliary.history',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: AuxiliaryHistory,
     handler: (params, { runtime }) => runtime.listRuntimeAuxiliaryRoutes(params.worktree)
   }),
@@ -61,6 +65,7 @@ export const AUXILIARY_GENERATION_METHODS = [
     name: 'auxiliary.generate',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: AuxiliaryGenerate,
     handler: (params, { runtime }) =>
       runtime.generateRuntimeAuxiliaryTask(
@@ -76,6 +81,7 @@ export const AUXILIARY_GENERATION_METHODS = [
     name: 'auxiliary.cancel',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: AuxiliaryCancel,
     handler: (params, { runtime }) =>
       runtime.cancelRuntimeAuxiliaryTask(params.worktree, params.task)

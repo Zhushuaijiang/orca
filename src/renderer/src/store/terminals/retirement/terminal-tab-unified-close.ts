@@ -1,8 +1,8 @@
-import type { TerminalStoreGet } from '../terminal-state'
+import type { AppStoreGet } from '../../types'
 import { runAsAutomaticDeselection } from '../../workspaces/selection/active-worktree-deselection-intent'
 
 export function closeRetiredTerminalUnifiedTabs(
-  get: TerminalStoreGet,
+  get: AppStoreGet,
   tabId: string,
   closeReason: string,
   opts?: { recordInteraction?: boolean; preserveWorktreeSelection?: boolean }

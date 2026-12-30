@@ -1,5 +1,8 @@
 import { planWindowsCmdStartupCommand } from '../../windows-cmd-startup-command'
-import { getPowerShellEncodedStartupCommand } from '../../windows-powershell-startup-command'
+import {
+  getPowerShellEncodedStartupCommand,
+  POWERSHELL_STARTUP_COMMAND_ENV
+} from '../../windows-powershell-startup-command'
 import { win32 as pathWin32 } from 'node:path'
 import { isWindowsGitBashShellPath } from '../../../pty/shell-startup/git-bash'
 import { parseWslPath } from '../../../wsl/filesystem/unc-path-access'
@@ -43,6 +46,8 @@ export type WindowsShellLaunchArgs = {
   startupCommandDeliveredInShellArgs?: boolean
   /** Command read by the shell bootstrap instead of typed into the terminal. */
   startupCommandEnv?: string
+  /** Extra variables shellArgs reads; add them to this shell's spawn only. */
+  spawnEnv?: Record<string, string>
   /** Native node-pty cwd; WSL launches from Windows home and performs guest cd through argv. */
   effectiveCwd: string
   /** Requested path to validate even when WSL launches from a different native cwd. */
@@ -108,7 +113,10 @@ export function resolveWindowsShellLaunchArgs(
         ? { startupCommandDeliveredInShellArgs: true }
         : {}),
       ...(powerShellCommand.startupCommandEnv !== undefined
-        ? { startupCommandEnv: powerShellCommand.startupCommandEnv }
+        ? {
+            startupCommandEnv: powerShellCommand.startupCommandEnv,
+            spawnEnv: { [POWERSHELL_STARTUP_COMMAND_ENV]: powerShellCommand.startupCommandEnv }
+          }
         : {}),
       effectiveCwd: nativeCwd,
       validationCwd: nativeCwd

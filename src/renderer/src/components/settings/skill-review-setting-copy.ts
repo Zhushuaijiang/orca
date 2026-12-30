@@ -17,11 +17,11 @@ export function getSkillReviewDescription(): string {
 
 export function getSkillReviewSearchKeywords(): string[] {
   return searchKeywords([
-    { key: 'auto.components.settings.skill-review-setting-copy.92892a51e6', fallback: 'skill' },
-    { key: 'auto.components.settings.skill-review-setting-copy.be772d6d7f', fallback: 'memory' },
-    { key: 'auto.components.settings.skill-review-setting-copy.35f3db57a2', fallback: 'distill' },
-    { key: 'auto.components.settings.skill-review-setting-copy.79e42a4d16', fallback: 'review' },
-    { key: 'auto.components.settings.skill-review-setting-copy.fefaef908d', fallback: 'session' },
-    { key: 'auto.components.settings.skill-review-setting-copy.f86a4e229d', fallback: 'lesson' }
+    ['auto.components.settings.skill-review-setting-copy.92892a51e6', 'skill'],
+    ['auto.components.settings.skill-review-setting-copy.be772d6d7f', 'memory'],
+    ['auto.components.settings.skill-review-setting-copy.35f3db57a2', 'distill'],
+    ['auto.components.settings.skill-review-setting-copy.79e42a4d16', 'review'],
+    ['auto.components.settings.skill-review-setting-copy.fefaef908d', 'session'],
+    ['auto.components.settings.skill-review-setting-copy.f86a4e229d', 'lesson']
   ])
 }

@@ -13,6 +13,7 @@ import type { UsageCopyTranslate } from './usage-copy-translate'
 import {
   getDelegatedCliRefreshLabel,
   getDelegatedCliRefreshProvider,
+  getMuseUsageNotReportedLabel,
   getMistralVibeRefreshMessage
 } from './delegated-cli-refresh-copy'
 import {
@@ -110,6 +111,9 @@ export function getProviderUsageStatusLabel(
   if (isCodexUsageWaitingForCodex(p)) {
     return t('auto.components.status.bar.tooltip.codex.waiting.label', 'Updates when Codex runs')
   }
+  if (p.usageMetadata?.failureKind === 'usage-not-reported') {
+    return getMuseUsageNotReportedLabel(t)
+  }
   if (p.provider === 'claude') {
     switch (p.usageMetadata?.failureKind) {
       // Why: only an older host, which still defers a refresh for a live session, reports this.
@@ -150,9 +154,12 @@ export function getProviderUsageStatusLabel(
   if (isCodexUsageSignInRequired(p)) {
     return t('accounts.codex.usageSignInLabel', 'Signed out')
   }
-  // MiniMax and DeepSeek signal invalid/expired keys; generic refresh-failure copy is misleading.
+  // Rejected or expired keys/logins are auth failures; generic refresh-failure copy is misleading.
   if (
-    (p.provider === 'minimax' || p.provider === 'deepseek') &&
+    (p.provider === 'minimax' ||
+      p.provider === 'deepseek' ||
+      p.provider === 'mistral-vibe' ||
+      p.provider === 'opencode-go') &&
     p.usageMetadata?.failureKind === 'stale-token'
   ) {
     return t('auto.components.status.bar.tooltip.minimax.expired.label', 'Sign-in expired')
@@ -186,6 +193,7 @@ export function isUsageStatusNotice(p: UsageStatusCopySource): boolean {
   return (
     Boolean(p.usageMetadata?.ownerNotSetUp || p.usageMetadata?.unverifiableOwner) ||
     kind === 'no-subscription' ||
+    kind === 'usage-not-reported' ||
     isCodexUsageUnavailable(p) ||
     (p.provider === 'claude' && kind !== undefined && CLAUDE_NOTICE_FAILURE_KINDS.has(kind))
   )

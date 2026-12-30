@@ -1,23 +1,29 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
-import { useAppStore } from '@/store/index'
+import { appStoreActions } from '@/store/actions'
 import { useNow } from '@/lib/window-activity/use-now'
 import { useAgentPresentation } from './useWorktreeAgentRows'
 import { useHostRootKeys } from './use-worktree-agent-host-roots'
+import { useUnarchivedAgentKeys } from '../../threads/unified/unarchived-agent-rows'
 import { KeyedSummary } from './worktree-card-agent-keyed-summary'
 import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { useWorktreeAgentDisplay } from './use-worktree-agent-display'
 import { cn } from '@/lib/class-names'
 import { useFocusedAgentPaneKey } from './focused-agent-row-highlight'
 import { CompactAgentExpansion } from './worktree-card-compact-agents'
+import type { ThreadRowLook } from './worktree-card-thread-row'
 import { revealCompactAgentCard } from '../../worktree-list/navigation/worktree-sidebar-reveal'
 import { useWorktreeAgentExpansionState } from './worktree-card-agents-expansion-state'
 import { useTranslate } from '@/i18n/use-translate'
-import { useWorktreeAgentActivation } from './use-worktree-agent-activation'
+import { useWorktreeAgentActivation } from '@/lib/agent-session/open/use-worktree-agent-activation'
 import { AgentBranches } from './WorktreeCardAgentBranches'
 import {
   useIsWorktreePickingSendTarget,
   useWorktreeAgentSendTargets
 } from './use-worktree-agent-send-targets'
+import { closeAgentRow } from './close-agent-row'
+import { useBotForChatTab } from '@/lib/bots/workspaces/bot-workspace'
+import { workspaceHomeSessionId } from '#shared/bots/work/workspace-agent-resolution'
+import { chatPaneKey } from '#shared/agent-session/view/structured-agent-session-projection'
 
 const stopBubble = (event: React.SyntheticEvent) => event.stopPropagation()
 type Props = {
@@ -35,24 +41,53 @@ export default React.memo(function WorktreeCardAgents({
   newCardStyle = false,
   className
 }: Props) {
-  const allRoots = useAgentPresentation(
-    `roots\0${worktreeId}`,
-    useCallback((p) => p.display.roots(worktreeId), [worktreeId])
-  )
-  const roots = useHostRootKeys(worktreeId, executionHostId, allRoots)
+  const { roots, hostFiltered } = useCardAgentRoots(worktreeId, executionHostId)
   return roots.length ? (
     <WorktreeCardAgentsGate
       worktreeId={worktreeId}
       executionHostId={executionHostId}
       newCardStyle={newCardStyle}
       roots={roots}
-      hostFiltered={roots !== allRoots}
+      hostFiltered={hostFiltered}
       className={className}
     />
   ) : null
 })
 
-const getAppStoreState = (): ReturnType<typeof useAppStore.getState> => useAppStore.getState()
+/** The agents a card lists, without the ones they started. */
+export function useCardAgentRoots(worktreeId: string, executionHostId?: ExecutionHostId) {
+  const allRoots = useAgentPresentation(
+    `roots\0${worktreeId}`,
+    useCallback((p) => p.display.roots(worktreeId), [worktreeId])
+  )
+  const roots = useUnarchivedAgentKeys(
+    worktreeId,
+    useHostRootKeys(worktreeId, executionHostId, allRoots)
+  )
+  return { roots, hostFiltered: roots !== allRoots }
+}
+
+/** The same agents as cards of their own, for a shared folder that has no card. */
+export function ThreadAgentRows({
+  look,
+  roots
+}: {
+  look: ThreadRowLook
+  roots: readonly string[]
+}): React.JSX.Element {
+  const { id, hostId } = look.card.worktree
+  return (
+    <WorktreeCardAgentsBody
+      worktreeId={id}
+      executionHostId={hostId}
+      display={useWorktreeAgentDisplay()}
+      expansion={useWorktreeAgentExpansionState(id, hostId)}
+      roots={roots}
+      hostFiltered={false}
+      threads={look}
+    />
+  )
+}
 
 function WorktreeCardAgentsGate({
   worktreeId,
@@ -107,18 +142,25 @@ function WorktreeCardAgentsBody({
   rootRef,
   roots,
   hostFiltered,
+  threads,
   className
 }: Props & {
   display: ReturnType<typeof useWorktreeAgentDisplay>
   expansion: ReturnType<typeof useWorktreeAgentExpansionState>
-  rootRef: React.RefObject<HTMLDivElement | null>
+  rootRef?: React.RefObject<HTMLDivElement | null>
   roots: readonly string[]
   hostFiltered: boolean
+  threads?: ThreadRowLook
 }) {
   const t = useTranslate()
   const focusedPaneKey = useFocusedAgentPaneKey(worktreeId)
+  const homeSessionId = workspaceHomeSessionId(
+    useBotForChatTab(worktreeId, executionHostId),
+    worktreeId
+  )
+  const homePaneKey = homeSessionId ? chatPaneKey(homeSessionId) : null
   const onActivate = useWorktreeAgentActivation(worktreeId, executionHostId)
-  const { dropAgentStatus: onDismiss, sendPromptToSidebarAgentTarget: send } = getAppStoreState()
+  const { sendPromptToSidebarAgentTarget: send } = appStoreActions
   const targets = useWorktreeAgentSendTargets(worktreeId)
   const onSend = useCallback(
     (key: string) => {
@@ -136,13 +178,15 @@ function WorktreeCardAgentsBody({
       showAgentModels: display.showAgentModels,
       expansion,
       focusedPaneKey,
+      homePaneKey,
       onActivate,
-      onDismiss,
+      onDismiss: (paneKey: string) => closeAgentRow(worktreeId, paneKey),
       targets,
       onSend,
       toggleLineage,
       toggleIdle,
-      now
+      now,
+      threads
     }),
     [
       worktreeId,
@@ -150,27 +194,32 @@ function WorktreeCardAgentsBody({
       display.showAgentModels,
       expansion,
       focusedPaneKey,
+      homePaneKey,
       onActivate,
-      onDismiss,
       targets,
       onSend,
       toggleLineage,
       toggleIdle,
-      now
+      now,
+      threads
     ]
   )
-  const summary = !newCardStyle && compact && roots.length > 1 && !targets
+  const summary = !threads && !newCardStyle && compact && roots.length > 1 && !targets
   return (
     <div
       ref={rootRef}
-      className={cn(compact ? 'flex flex-col mt-1 gap-0.5' : 'flex flex-col mt-1', className)}
+      className={cn(
+        'flex flex-col',
+        threads ? 'gap-1.5' : compact ? 'mt-1 gap-0.5' : 'mt-1',
+        className
+      )}
       onClick={stopBubble}
       onDoubleClick={stopBubble}
       onMouseDown={stopBubble}
       onPointerDown={stopBubble}
       role="tree"
       aria-label={t('auto.components.sidebar.WorktreeCardAgents.1b0a156717', 'Agents')}
-      data-compact-agent-list={compact || undefined}
+      data-compact-agent-list={(compact && !threads) || undefined}
     >
       {summary ? (
         <div

@@ -87,6 +87,9 @@ export function buildConversationSnapshot(input: {
           promptId: live?.promptId ?? restated?.promptId ?? null,
           heard: chats.heardBy(link),
           prompt: live ? 'live' : restated?.prompt ? 'restated' : 'none',
+          ...(prompt && !isAsyncQuestionPrompt(prompt) && deps.willAskAgain?.(link, prompt.promptId)
+            ? { waitsForAgent: true as const }
+            : {}),
           ...(restated ? { standing: restated.standing } : {})
         }
       }

@@ -25,11 +25,7 @@ import {
 
 export {
   conversationWorkerActivities,
-  type ConversationWorkerActivity,
-  type ConversationWorkerAnswer,
-  type ConversationWorkerReadOptions,
   type ConversationWorkersHost,
-  type WorkersCounts,
   type WorkersSnapshot
 } from './external-conversation-worker-activities'
 export {

@@ -4,7 +4,7 @@ import { botReplyRefusal } from '../../../external-conversations/external-conver
 import type { ExternalConversationSeam } from '../../../external-conversations/external-conversation-seam'
 import { connectorPostAttempts } from '../../../external-conversations/connector-post-attempts'
 import type { RpcContext } from '../core'
-import { ConnectorActError } from './connector-act-error'
+import { ConnectorActError } from './connectors/connector-act-error'
 
 type ReplyTarget = NonNullable<ReturnType<ExternalConversationSeam['replyTarget']>>
 
@@ -18,7 +18,10 @@ export async function actDingTalkReply(input: {
 }): Promise<{ ok: true; result: Record<string, unknown> }> {
   const { sessionId, paneKey, bot, target, args, context } = input
   const { runtime } = context
-  const botRefusal = botReplyRefusal(target, runtime.bots.enabled() ? runtime.bots.list() : [])
+  const botRefusal = botReplyRefusal(
+    target,
+    runtime.parts.bots.records.enabled() ? runtime.parts.bots.records.list() : []
+  )
   if (botRefusal) {
     throw new ConnectorActError('connector_refused', botRefusal)
   }

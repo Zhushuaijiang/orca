@@ -51,11 +51,7 @@ export type {
   GitDiffResult,
   GitDiffTextResult
 } from './git/diff/git-diff-compare-types'
-export type {
-  ForkSyncMode,
-  GitForkSyncExpectedUpstream,
-  GitForkSyncResult
-} from './git/remotes/git-fork-sync'
+export type { GitForkSyncExpectedUpstream, GitForkSyncResult } from './git/remotes/git-fork-sync'
 export type {
   GitBranchChangeStatus,
   GitConflictKind,
@@ -157,7 +153,6 @@ export type {
   ProjectHostSetupExistingFolderArgs,
   ProjectHostSetupMethod,
   ProjectHostSetupResult,
-  ProjectHostSetupState,
   ProjectHostSetupUpdateArgs,
   ProjectHostSetupUpdateResult,
   ProjectProviderIdentity,
@@ -168,6 +163,7 @@ export type {
   BaseRefDefaultResult,
   BaseRefSearchResult,
   ExternalWorktreeVisibility,
+  ForkSyncMode,
   IssueSourcePreference,
   Repo,
   RepoKind

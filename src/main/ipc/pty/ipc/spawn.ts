@@ -1,10 +1,10 @@
 import { formatTerminalStartFailure } from '../../../../shared/terminal/pty/lifecycle/terminal-start-failure'
-import { getPtyIpc } from '../pty-host-bindings'
+import { getPtyIpc } from '../../../runtime/terminal/pty/pty-host-bindings'
 import { resolvePersistedStablePaneOwner } from '../pane/stable-owner'
 import { resolveEarlyPaneKey } from './spawn-begin'
 import { runPtyIpcSpawn } from './spawn-run'
 import { applyYunxiaoRequirementSpawnGate } from './yunxiao-requirement-gate'
-import type { PtySpawnIpcArgs, PtySpawnIpcDeps } from './spawn-types'
+import type { PtySpawnIpcArgs, PtySpawnIpcDeps } from '../spawn/spawn-types'
 import {
   getConnectionExecutionHostId,
   LOCAL_EXECUTION_HOST_ID
@@ -14,7 +14,7 @@ import { normalizePtySpawnSessionId } from '../spawn/spawn-operation'
 import { attachPaneView, mayAttachPty } from './attach-pane'
 import { isActiveManagedAuthBlocked } from '../../../orca-profiles/cloud-auth/active-team-capabilities'
 import { isDeferredDaemonInitPending } from '../../../daemon/providers/lifecycle/daemon-provider-state'
-import { isHostStoppingOrShuttingDown } from '../../../startup/quit/host-shutdown-state'
+import { isHostStoppingOrShuttingDown } from '../../../host/host-shutdown-state'
 import { LocalPtyHostShuttingDownError } from '../provider/local-startup-promises'
 
 function hasSavedOwner(deps: PtySpawnIpcDeps, args: PtySpawnIpcArgs): boolean {

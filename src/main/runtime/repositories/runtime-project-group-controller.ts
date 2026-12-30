@@ -3,6 +3,8 @@ import type {
   FolderWorkspaceUpdates
 } from './runtime-project-group-contract'
 export type { RuntimeProjectGroupDependencies } from './runtime-project-group-contract'
+import { getProjectGroupSubtreeIds } from '../../../shared/project/groups/project-groups'
+import { folderWorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
 import { projectGroupHookOwner } from '../../../shared/workspace-setup/hooks/workspace-hook-owner'
 import { getEffectiveSetupRunPolicy } from '../../workspace-hooks/effective-hook-config'
 import { getSetupConfig } from '../../../shared/workspace-setup/hooks/orca-hook-setup-config'
@@ -48,11 +50,11 @@ export class RuntimeProjectGroupController {
   constructor(private readonly deps: RuntimeProjectGroupDependencies) {}
 
   listGroups(): ProjectGroup[] {
-    return this.deps.getStore()?.getProjectGroups?.() ?? []
+    return this.deps.getStore()?.getProjectGroups() ?? []
   }
 
   listFolderWorkspaces(): FolderWorkspace[] {
-    return this.deps.getStore()?.getFolderWorkspaces?.() ?? []
+    return this.deps.getStore()?.getFolderWorkspaces() ?? []
   }
 
   /** What a client may list; `listGroups`/`listFolderWorkspaces` keep the full store. */
@@ -95,7 +97,7 @@ export class RuntimeProjectGroupController {
     createdFrom?: ProjectGroup['createdFrom']
   }): Promise<ProjectGroup> {
     const store = this.deps.getStore()
-    if (!store?.createProjectGroup) {
+    if (!store) {
       throw new Error('runtime_unavailable')
     }
     const group = store.createProjectGroup({
@@ -111,7 +113,7 @@ export class RuntimeProjectGroupController {
 
   async updateGroup(groupId: string, updates: ProjectGroupUpdate): Promise<ProjectGroup | null> {
     const store = this.deps.getStore()
-    if (!store?.updateProjectGroup) {
+    if (!store) {
       throw new Error('runtime_unavailable')
     }
     const updated = store.updateProjectGroup(groupId, updates)
@@ -121,9 +123,21 @@ export class RuntimeProjectGroupController {
     return updated
   }
 
+  /** Refuses while a live worker still belongs to one of the folders that go with the group. */
+  assertGroupHasNoLiveChildWorker(groupId: string): void {
+    const deleted = getProjectGroupSubtreeIds(this.listGroups(), groupId)
+    const ids = this.listFolderWorkspaces()
+      .filter((folder) => deleted.has(folder.projectGroupId))
+      .map((folder) => folderWorkspaceKey(folder.id))
+    if (ids.length > 0) {
+      this.deps.assertNoLiveChildWorker(ids)
+    }
+  }
+
   async deleteGroup(groupId: string): Promise<{ deleted: boolean }> {
+    this.assertGroupHasNoLiveChildWorker(groupId)
     const store = this.deps.getStore()
-    if (!store?.deleteProjectGroup) {
+    if (!store) {
       throw new Error('runtime_unavailable')
     }
     const deleted = store.deleteProjectGroup(groupId)
@@ -135,7 +149,7 @@ export class RuntimeProjectGroupController {
 
   async updateGroups(mutations: readonly ProjectGroupMutation[]): Promise<ProjectGroup[] | null> {
     const store = this.deps.getStore()
-    if (!store?.updateProjectGroups) {
+    if (!store) {
       throw new Error('runtime_unavailable')
     }
     const updated = store.updateProjectGroups(mutations)
@@ -152,7 +166,7 @@ export class RuntimeProjectGroupController {
     connectionId?: string | null
   ): Promise<Repo> {
     const store = this.deps.getStore()
-    if (!store?.moveProjectToGroup) {
+    if (!store) {
       throw new Error('runtime_unavailable')
     }
     const repo = await this.deps.resolveRepo(repoSelector, connectionId)
@@ -168,9 +182,7 @@ export class RuntimeProjectGroupController {
   async createFolderWorkspace(
     input: RuntimeGroupFolderCreateInput
   ): Promise<FolderWorkspaceCreateResult> {
-    return createFolderWorkspaceRow(this.deps, input, (nextInput) =>
-      this.createFolderWorkspace(nextInput)
-    )
+    return createFolderWorkspaceRow(this.deps, input)
   }
 
   async getFolderPathStatus(
@@ -189,11 +201,11 @@ export class RuntimeProjectGroupController {
     options: FolderWorkspaceMutationOptions = {}
   ): Promise<FolderWorkspace | null> {
     const store = this.deps.getStore()
-    if (!store?.updateFolderWorkspace) {
+    if (!store) {
       throw new Error('runtime_unavailable')
     }
     assertUniqueIdWhenRequired(store, folderWorkspaceId, options)
-    const existing = store.getFolderWorkspaces?.().find((entry) => entry.id === folderWorkspaceId)
+    const existing = store.getFolderWorkspaces().find((entry) => entry.id === folderWorkspaceId)
     if (
       existing &&
       isLocalWslMoveRow(existing) &&
@@ -202,13 +214,11 @@ export class RuntimeProjectGroupController {
       return existing
     }
     if (typeof updates.folderPath === 'string' && updates.folderPath.trim().length > 0) {
-      const workspace = store
-        .getFolderWorkspaces?.()
-        .find((entry) => entry.id === folderWorkspaceId)
+      const workspace = store.getFolderWorkspaces().find((entry) => entry.id === folderWorkspaceId)
       if (!workspace) {
         return null
       }
-      const projectGroups = store.getProjectGroups?.() ?? []
+      const projectGroups = store.getProjectGroups()
       const status = await getFolderWorkspacePathStatusForPath({
         folderPath: updates.folderPath,
         projectGroupId: workspace.projectGroupId,

@@ -24,8 +24,8 @@ afterAll(() => rmSync(sandbox.home, { recursive: true, force: true }))
 describe('CodeBuddy managed hooks', () => {
   // Why (fork): CodeBuddy events must attribute to the CodeBuddy agent row, so the
   // managed script posts to /hook/codebuddy via the shared settings' hookSource.
-  it('writes a managed script that posts to the codebuddy hook source', () => {
-    codebuddyHookService.install()
+  it('writes a managed script that posts to the codebuddy hook source', async () => {
+    await codebuddyHookService.install()
 
     const scriptFileName = process.platform === 'win32' ? 'codebuddy-hook.cmd' : 'codebuddy-hook.sh'
     const script = readFileSync(join(sandbox.home, '.orca', 'agent-hooks', scriptFileName), 'utf8')
@@ -39,7 +39,7 @@ describe('CodeBuddy managed hooks on Windows', () => {
   afterEach(() => Object.defineProperty(process, 'platform', platform))
 
   // CodeBuddy spawns `shell: 'powershell'` hooks as bare `pwsh`, which stock Windows lacks (#27182).
-  it('registers a shell-free command and replaces the legacy pwsh registration', () => {
+  it('registers a shell-free command and replaces the legacy pwsh registration', async () => {
     Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' })
     const path = join(sandbox.home, '.codebuddy', 'settings.json')
     const userHook = { type: 'command', command: 'echo user-hook' }
@@ -57,7 +57,7 @@ describe('CodeBuddy managed hooks on Windows', () => {
     )
     expect(codebuddyHookService.getStatus().state).not.toBe('installed')
 
-    expect(codebuddyHookService.install().state).toBe('installed')
+    expect((await codebuddyHookService.install()).state).toBe('installed')
     const installed = JSON.parse(readFileSync(path, 'utf8'))
     const expected = getWindowsManagedLifecycleHook(scriptPath)
     for (const event of CODEBUDDY_HOOK_EVENTS) {

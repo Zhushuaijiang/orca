@@ -1,19 +1,22 @@
 import React, { useCallback } from 'react'
-import { agentAttentionTurnAt } from '@/attention/agent-attention-acknowledgement'
+import { Collapse } from '@/components/ui/collapse'
 import DashboardAgentRow from '@/components/dashboard/DashboardAgentRow'
-import type { DashboardAgentRow as AgentRow } from '@/components/dashboard/rows/dashboard-agent-row'
+import type { DashboardAgentRow as AgentRow } from '@/lib/agent-status/presentation/dashboard-agent-row'
 import { useTranslate } from '@/i18n/use-translate'
 import { opensClaudeParentConversation } from '@/lib/agent-session/navigation/claude-agent-row-view'
 import { cn } from '@/lib/class-names'
-import { useAppStore } from '@/store/index'
+import { useAppStoreEntry } from '@/store/use-app-store-keys'
 import type { AgentChildren } from '@/store/slices/agent-status/projection/agent-row-display-model'
+import { useRowArchive } from '../../threads/unified/use-row-archive'
 import { useAgentPresentation, useWorktreeAgentRow } from './useWorktreeAgentRows'
+import { isAgentRowUnvisited } from './worktree-card-agent-ack-inputs'
 import type { BranchContext } from './worktree-agent-branch-context'
 import { WorktreeAgentSessionContextMenu } from './worktree-agent-session-context-menu'
 import { shouldShowAgentSessionContextMenu } from './worktree-agent-session-resolution'
 import { CompactAgentRow } from './worktree-card-compact-agent-row'
 import { CompactAgentExpansion } from './worktree-card-compact-agents'
 import { IdleChildAgentGroupRow } from './worktree-card-idle-child-agents'
+import { ThreadAgentRow } from './worktree-card-thread-row'
 
 export const AgentBranches = React.memo(function AgentBranches({
   keysToRender,
@@ -77,27 +80,30 @@ const AgentBranch = React.memo(function AgentBranch({
       [context.focusedPaneKey, paneKey]
     )
   )
-  const acknowledgedAt = useAppStore((s) => s.acknowledgedAgentsByPaneKey[paneKey] ?? 0)
+  const acknowledgedAt = useAppStoreEntry('acknowledgedAgentsByPaneKey', paneKey) ?? 0
+  const archive = useRowArchive(paneKey)
   const t = useTranslate()
   if (!row) {
     return null
   }
   const compact = context.agentActivityDisplayMode === 'compact',
-    expanded = Boolean(context.targets) || context.expansion.expandedLineageParents.has(paneKey),
-    hasChildren = children.keys.length > 0,
-    idleExpanded = context.expansion.expandedIdleChildGroups.has(paneKey),
-    unavailable = t(
-      'auto.components.sidebar.WorktreeCardAgents.agentUnavailable',
-      'Agent is not available'
-    )
+    expanded = Boolean(context.targets) || context.expansion.expandedLineageParents.has(paneKey)
+  const hasChildren = children.keys.length > 0,
+    idleExpanded = context.expansion.expandedIdleChildGroups.has(paneKey)
   const target = context.targets
-    ? (context.targets.get(paneKey) ?? { status: 'disabled' as const, disabledReason: unavailable })
+    ? (context.targets.get(paneKey) ?? {
+        status: 'disabled' as const,
+        disabledReason: t(
+          'auto.components.sidebar.WorktreeCardAgents.agentUnavailable',
+          'Agent is not available'
+        )
+      })
     : undefined
+  const threads = root ? context.threads : undefined
   const common = {
     agent: row,
     showModel: context.showAgentModels,
-    now: context.now,
-    isUnvisited: row.rowSource === 'live' && acknowledgedAt < agentAttentionTurnAt(row.entry),
+    isUnvisited: isAgentRowUnvisited(row, acknowledgedAt),
     onActivate: context.onActivate,
     childAgentCount: hasChildren ? children.keys.length : undefined,
     childAgentsExpanded: expanded,
@@ -118,28 +124,54 @@ const AgentBranch = React.memo(function AgentBranch({
       idleExpanded={idleExpanded}
     />
   )
-  const agentRow = compact ? (
+  const parentConversationDescription = opensClaudeParentConversation(row)
+    ? t('auto.lib.claudeAgentRowView.openParentConversation', 'Open parent conversation')
+    : undefined
+  const childBranches = compact ? (
+    <CompactAgentExpansion expanded={expanded}>
+      <div className="worktree-agent-lineage-children flex flex-col gap-0.5">{childList}</div>
+    </CompactAgentExpansion>
+  ) : (
+    <Collapse open={expanded}>
+      <div className="worktree-agent-lineage-children">{childList}</div>
+    </Collapse>
+  )
+  const agentRow = threads ? (
+    <ThreadAgentRow
+      {...common}
+      look={threads}
+      // The row stands for its sub-agents too, as the folder's card did.
+      isFocusedPane={paneKey === context.focusedPaneKey || focusedDescendant}
+      parentConversationDescription={parentConversationDescription}
+      onArchive={archive.onArchive}
+      archiveRunning={archive.dismissAs === 'running'}
+    />
+  ) : compact ? (
     <CompactAgentRow
       {...common}
-      parentConversationDescription={
-        opensClaudeParentConversation(row)
-          ? t('auto.lib.claudeAgentRowView.openParentConversation', 'Open parent conversation')
-          : undefined
-      }
+      parentConversationDescription={parentConversationDescription}
       cacheTimerActive={timerActive}
+      onArchive={archive.onArchive}
+      archiveRunning={archive.dismissAs === 'running'}
     />
   ) : (
     <DashboardAgentRow
       {...common}
-      onDismiss={context.onDismiss}
+      now={context.now}
+      onDismiss={archive.onArchive ?? context.onDismiss}
+      dismissAs={
+        archive.dismissAs === 'dismiss' && paneKey === context.homePaneKey
+          ? 'none'
+          : archive.dismissAs
+      }
       stateDotSize="sm"
       hideExpand
       hideLineageConnectors
     />
   )
   return (
-    <div className={compact ? cn('min-w-0', root && 'ms-2') : undefined}>
-      {shouldShowAgentSessionContextMenu(row) ? (
+    <div className={threads ? 'min-w-0' : compact ? cn('min-w-0', root && 'ms-2') : undefined}>
+      {!threads && shouldShowAgentSessionContextMenu(row) ? (
         <WorktreeAgentSessionContextMenu
           agent={row}
           worktreeId={context.worktreeId}
@@ -151,13 +183,13 @@ const AgentBranch = React.memo(function AgentBranch({
         agentRow
       )}
       {hasChildren ? (
-        compact ? (
-          <CompactAgentExpansion expanded={expanded}>
-            <div className="worktree-agent-lineage-children flex flex-col gap-0.5">{childList}</div>
-          </CompactAgentExpansion>
-        ) : expanded ? (
-          <div className="worktree-agent-lineage-children">{childList}</div>
-        ) : null
+        threads ? (
+          <div className="ps-5 pe-1">
+            <div data-compact-agent-list={compact || undefined}>{childBranches}</div>
+          </div>
+        ) : (
+          childBranches
+        )
       ) : null}
     </div>
   )
@@ -200,9 +232,15 @@ const AgentBranchChildren = React.memo(
                   timerActive={timerActive && idleExpanded}
                 />
               </CompactAgentExpansion>
-            ) : idleExpanded ? (
-              <AgentBranches keysToRender={idle} context={context} timerActive={timerActive} />
-            ) : null}
+            ) : (
+              <Collapse open={idleExpanded}>
+                <AgentBranches
+                  keysToRender={idle}
+                  context={context}
+                  timerActive={timerActive && idleExpanded}
+                />
+              </Collapse>
+            )}
           </>
         ) : null}
       </>

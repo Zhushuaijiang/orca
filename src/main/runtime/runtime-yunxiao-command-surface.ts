@@ -23,7 +23,14 @@ type YunxiaoTodoPoolStore = Pick<
   | 'removeYunxiaoTodoPoolItem'
 >
 
-type YunxiaoTodoPoolStoreHost = { store?: YunxiaoTodoPoolStore | null }
+type YunxiaoTodoPoolStoreHost = {
+  store?: YunxiaoTodoPoolStore | null
+  parts?: { host: { store: YunxiaoTodoPoolStore | null } }
+}
+
+function getYunxiaoTodoPoolStore(host: YunxiaoTodoPoolStoreHost): YunxiaoTodoPoolStore | null {
+  return host.parts?.host.store ?? host.store ?? null
+}
 
 function defineStoreDelegator<K extends keyof RuntimeYunxiaoCommandSurface>(
   target: RuntimeYunxiaoCommandSurface,
@@ -43,7 +50,7 @@ function defineStoreDelegator<K extends keyof RuntimeYunxiaoCommandSurface>(
 
 export function installRuntimeYunxiaoCommandSurface(target: RuntimeYunxiaoCommandSurface): void {
   defineStoreDelegator(target, 'listYunxiaoTodoPool', function listYunxiaoTodoPool() {
-    const { store } = this
+    const store = getYunxiaoTodoPoolStore(this)
     if (!store?.getYunxiaoTodoPool) {
       throw new Error('runtime_unavailable')
     }
@@ -53,7 +60,7 @@ export function installRuntimeYunxiaoCommandSurface(target: RuntimeYunxiaoComman
     target,
     'addYunxiaoTodoPoolItems',
     function addYunxiaoTodoPoolItems(items: readonly YunxiaoWorkItem[]) {
-      const { store } = this
+      const store = getYunxiaoTodoPoolStore(this)
       if (!store?.addYunxiaoTodoPoolItems) {
         throw new Error('runtime_unavailable')
       }
@@ -64,7 +71,7 @@ export function installRuntimeYunxiaoCommandSurface(target: RuntimeYunxiaoComman
     target,
     'updateYunxiaoTodoPoolItem',
     function updateYunxiaoTodoPoolItem(id: string, updates: YunxiaoTodoPoolUpdateArgs['updates']) {
-      const { store } = this
+      const store = getYunxiaoTodoPoolStore(this)
       if (!store?.updateYunxiaoTodoPoolItem) {
         throw new Error('runtime_unavailable')
       }
@@ -75,7 +82,7 @@ export function installRuntimeYunxiaoCommandSurface(target: RuntimeYunxiaoComman
     target,
     'removeYunxiaoTodoPoolItem',
     function removeYunxiaoTodoPoolItem(id: string) {
-      const { store } = this
+      const store = getYunxiaoTodoPoolStore(this)
       if (!store?.removeYunxiaoTodoPoolItem) {
         throw new Error('runtime_unavailable')
       }

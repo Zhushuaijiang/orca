@@ -7,7 +7,7 @@ const MODAL_DATA_SOURCE = readFileSync(
   'utf8'
 )
 const MODAL_SOURCE = readFileSync(
-  join(__dirname, 'new-workspace/composer/NewWorkspaceComposerModal.tsx'),
+  join(__dirname, 'start-page/NewWorkspaceComposerBody.tsx'),
   'utf8'
 )
 
@@ -26,7 +26,7 @@ describe('NewWorkspaceComposerModal initial prompt', () => {
       'export type ComposerModalData = {',
       '\n}'
     )
-    const composerStateArgs = sourceBetween(MODAL_SOURCE, 'useComposerState({', 'persistDraft:')
+    const composerStateArgs = sourceBetween(MODAL_SOURCE, 'useComposerState({', 'onCreated:')
 
     expect(modalDataType).toContain('initialPrompt?: string')
     expect(composerStateArgs).toContain('initialPrompt: modalData.initialPrompt ??')

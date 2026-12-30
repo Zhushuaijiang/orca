@@ -1,3 +1,4 @@
+import { errorMessage } from '../../../../shared/errors/error-message'
 import { formatTerminalStartFailure } from '../../../../shared/terminal/pty/lifecycle/terminal-start-failure'
 import { readableWslDistroHoldText } from '../../../../shared/remote-runtime/wsl-hosts/wsl-distro-stopped-hold'
 import { paneIdentity } from '../../terminal/identity/runtime-terminal-pane-identity'
@@ -42,6 +43,7 @@ export async function startRuntimeFolderWorktreeTerminals(args: {
         command: args.startup.command,
         ...(request.startupCwd ? { cwd: request.startupCwd } : {}),
         ...paneIdentity(request.startupPaneKey),
+        ...(request.startupTitle ? { title: request.startupTitle } : {}),
         env: args.startup.env,
         ...(args.startup.launchConfig ? { launchConfig: args.startup.launchConfig } : {}),
         appliedSessionOptions: args.startup.sessionOptions,
@@ -76,8 +78,7 @@ export async function startRuntimeFolderWorktreeTerminals(args: {
       }
     } catch (error) {
       const message = readableWslDistroHoldText(
-        formatTerminalStartFailure(error) ??
-          (error instanceof Error ? error.message : String(error))
+        formatTerminalStartFailure(error) ?? errorMessage(error)
       )
       warning = `Failed to create the startup terminal for ${worktree.path}: ${message}`
       console.warn(`[worktree-create] ${warning}`)
@@ -99,8 +100,7 @@ export async function startRuntimeFolderWorktreeTerminals(args: {
       await terminals.createTerminal(`id:${worktree.id}`, { surfaceOwner: false })
     } catch (error) {
       const message = readableWslDistroHoldText(
-        formatTerminalStartFailure(error) ??
-          (error instanceof Error ? error.message : String(error))
+        formatTerminalStartFailure(error) ?? errorMessage(error)
       )
       const initialWarning = `Failed to create the initial terminal for ${worktree.path}: ${message}`
       warning = warning

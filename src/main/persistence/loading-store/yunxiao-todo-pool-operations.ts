@@ -18,7 +18,6 @@ import {
 } from '../scheduling-automations/yunxiao-field-value-normalization'
 import type { StoreRuntimeState } from './store-runtime-state'
 import type { WriteSchedulingOperations } from './profile-writing/write-scheduling'
-import { scheduleSave } from './profile-writing/write-scheduling'
 
 const YUNXIAO_TODO_POOL_DOMAINS = ['yunxiaoTodoPool'] as const
 
@@ -106,7 +105,7 @@ export class YunxiaoTodoPoolOperations {
       return this.getYunxiaoTodoPool()
     }
     state.yunxiaoTodoPool = sortYunxiaoTodoPoolItems([...poolByIdentity.values()])
-    scheduleSave(this[yunxiaoTodoPoolContext].scheduling, YUNXIAO_TODO_POOL_DOMAINS)
+    this[yunxiaoTodoPoolContext].scheduling.scheduleSave(YUNXIAO_TODO_POOL_DOMAINS)
     return this.getYunxiaoTodoPool()
   }
 
@@ -184,7 +183,7 @@ export class YunxiaoTodoPoolOperations {
       updates.poolOrder === undefined
         ? nextPool
         : moveYunxiaoTodoPoolItemToOrder(nextPool, item.id, item.poolOrder)
-    scheduleSave(this[yunxiaoTodoPoolContext].scheduling, YUNXIAO_TODO_POOL_DOMAINS)
+    this[yunxiaoTodoPoolContext].scheduling.scheduleSave(YUNXIAO_TODO_POOL_DOMAINS)
     return (
       state.yunxiaoTodoPool.find((entry) => matchesYunxiaoTodoPoolIdentity(entry, item.id)) ?? item
     )
@@ -199,7 +198,7 @@ export class YunxiaoTodoPoolOperations {
     if (state.yunxiaoTodoPool.length === before) {
       return false
     }
-    scheduleSave(this[yunxiaoTodoPoolContext].scheduling, YUNXIAO_TODO_POOL_DOMAINS)
+    this[yunxiaoTodoPoolContext].scheduling.scheduleSave(YUNXIAO_TODO_POOL_DOMAINS)
     return true
   }
 }

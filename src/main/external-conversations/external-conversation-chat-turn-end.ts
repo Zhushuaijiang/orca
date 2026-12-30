@@ -75,7 +75,7 @@ export function dispatchChatTurnEnd(input: {
     startedAt.delete(paneKey)
     dates.endedTurn(paneKey)
     const heard = told.get(paneKey) === true || origin === 'delivery'
-    told.delete(paneKey)
+    const wasTold = told.delete(paneKey)
     const adopted = prompts.adopted.delete(paneKey)
     const persistedAdopted = linked.link.adoptedTurn
     if (persistedAdopted) {
@@ -104,7 +104,7 @@ export function dispatchChatTurnEnd(input: {
       return settle.track(endAdoptedTurn(end, deps.promptsAudience))
     }
     // A turn begun in Orca never reached the conversation, so its end doesn't either.
-    if (shared && !heard && !persistedAdopted) {
+    if (shared && !wasTold && !heard && !persistedAdopted) {
       end.leave.settle()
       return settle.finish()
     }

@@ -1,8 +1,12 @@
 import { mkdir } from 'node:fs/promises'
 import { readDfHisEnvironmentConfig } from '../../dfhis-environment/config'
 import { getYunxiaoRequirementDirectory } from '../../dfhis-environment/terminal-env'
-import { THREAD_HOME_REQUEST } from '../../../shared/folder-workspaces/thread-home'
-import { ensureThreadHome, isThreadHomeAllocation } from './thread-home'
+import {
+  THREAD_HOME_REQUEST,
+  UNNAMED_THREAD_HOME
+} from '../../../shared/folder-workspaces/thread-home'
+import { createThreadWorkspace, isThreadHomeAllocation } from './thread-home'
+import type { RuntimeStore } from '../construction/runtime-store-contract'
 import type { RuntimeProjectGroupDependencies } from './runtime-project-group-contract'
 import type { FolderWorkspaceCreateResult } from '../../../shared/folder-workspaces/folder-workspace-create'
 import type { RuntimeGroupFolderCreateInput } from '../workspaces/creation/runtime-group-folder-setup'
@@ -11,34 +15,43 @@ import {
   folderWorkspacePathRefusal,
   getFolderWorkspacePathStatusForPath
 } from '../../project-groups/folder-workspace-path-status'
+import { offlineWslFolderRefusal } from '../../wsl/host-lifecycle/wsl-offline-project-admission'
 import { FolderWorkspaceCreateRefusedError } from '../../project-groups/folder-workspace-create-refusal'
 
 export async function createFolderWorkspaceRow(
   deps: RuntimeProjectGroupDependencies,
-  input: RuntimeGroupFolderCreateInput,
-  createNested: (nextInput: RuntimeGroupFolderCreateInput) => Promise<FolderWorkspaceCreateResult>
+  input: RuntimeGroupFolderCreateInput
 ): Promise<FolderWorkspaceCreateResult> {
   // Every refusal below comes before the store write, so it proves nothing was created.
   const store = deps.getStore()
-  if (!store?.createFolderWorkspace) {
+  if (!store) {
     throw new FolderWorkspaceCreateRefusedError('runtime_unavailable')
   }
   if (input.projectGroupId === THREAD_HOME_REQUEST) {
     if (!isThreadHomeAllocation(input)) {
       throw new FolderWorkspaceCreateRefusedError('invalid_thread_home_request')
     }
-    return ensureThreadHome(store, (projectGroupId) =>
-      createNested({
-        projectGroupId,
-        name: 'Home',
+    // No signal: a dropped connection must not undo a thread whose reply the client can still ask for.
+    return createThreadWorkspace(store, (thread) =>
+      createFolderWorkspaceInGroup(deps, store, {
+        ...thread,
+        name: UNNAMED_THREAD_HOME,
+        pendingFirstAgentMessageRename: true,
         agentLaunchMode: 'structured',
         setupDecision: 'skip',
         creatorProvenance: input.creatorProvenance
       })
     )
   }
-  const createFolder = store.createFolderWorkspace.bind(store)
-  const projectGroups = store.getProjectGroups?.() ?? []
+  return createFolderWorkspaceInGroup(deps, store, input)
+}
+
+async function createFolderWorkspaceInGroup(
+  deps: RuntimeProjectGroupDependencies,
+  store: RuntimeStore,
+  input: RuntimeGroupFolderCreateInput & { workspaceId?: string }
+): Promise<FolderWorkspaceCreateResult> {
+  const projectGroups = store.getProjectGroups()
   const group = projectGroups.find((entry) => entry.id === input.projectGroupId)
   const explicitFolderPath =
     typeof input.folderPath === 'string' && input.folderPath.trim().length > 0
@@ -69,6 +82,10 @@ export async function createFolderWorkspaceRow(
     // An explicit folder on a WSL host must not be a Windows drive; refused before any store write.
     await refuseWslHostWindowsDrivePath(folderPath)
   }
+  const offlineRefusal = connectionId ? null : offlineWslFolderRefusal(folderPath)
+  if (offlineRefusal) {
+    throw new FolderWorkspaceCreateRefusedError(offlineRefusal)
+  }
   const status = await getFolderWorkspacePathStatusForPath({
     folderPath,
     projectGroupId: group.id,
@@ -80,16 +97,23 @@ export async function createFolderWorkspaceRow(
   if (pathRefusal) {
     throw new FolderWorkspaceCreateRefusedError(pathRefusal)
   }
+  const { refuseGroupFolderWindowsOnlyAgent } =
+    await import('../workspaces/creation/group-folder-agent-refusal')
+  await refuseGroupFolderWindowsOnlyAgent(input, group, folderPath, store.getSettings())
   const { terminalImageViewerSupported: _viewer, ...createInput } = input
   const { createFolderWorkspaceWithPluginHooks } =
     await import('../../plugins/hooks/workspace-create-plugin-hook')
   const workspace = await createFolderWorkspaceWithPluginHooks(
     { ...createInput, folderPath, connectionId },
-    (request) =>
-      createFolder({
+    (request) => {
+      if (store !== deps.getStore()) {
+        throw new FolderWorkspaceCreateRefusedError('runtime_unavailable')
+      }
+      return store.createFolderWorkspace({
         ...request,
         creatorProvenance: request.creatorProvenance ?? { kind: 'host' }
       })
+    }
   )
   input.onWorkspaceCreated?.(`folder:${workspace.id}`)
   deps.notifyReposChanged()

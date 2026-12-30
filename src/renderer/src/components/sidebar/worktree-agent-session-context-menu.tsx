@@ -13,7 +13,7 @@ import type {
   AiVaultAgent,
   AiVaultSession
 } from '../../../../shared/ai-vault/contracts/ai-vault-types'
-import type { DashboardAgentRow as DashboardAgentRowData } from '@/components/dashboard/rows/dashboard-agent-row'
+import type { DashboardAgentRow as DashboardAgentRowData } from '@/lib/agent-status/presentation/dashboard-agent-row'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import { SessionActionMenuItems } from '../right-sidebar/ai-vault/session-list/AiVaultSessionActionMenuItems'
@@ -23,14 +23,14 @@ import {
   resolveAiVaultSessionResumeState,
   type AiVaultSessionResumeState,
   type AiVaultSessionResumeTargetState
-} from '../right-sidebar/ai-vault/session-actions/ai-vault-session-resume'
+} from '@/lib/agent-session/resume/history/ai-vault-session-resume'
 import { useAiVaultSessionLaunchActions } from '../right-sidebar/ai-vault/session-actions/ai-vault-session-launch-actions'
 import { canContinueAiVaultSessionInNewSession } from '../../../../shared/ai-vault/resume/ai-vault-session-continuation'
 import {
   canOpenAiVaultSessionLogInOrca,
   canUseLocalAiVaultSessionPathActions
-} from '../right-sidebar/ai-vault/session-actions/ai-vault-session-path-actions'
-import { openAiVaultSessionLogInOrca } from '../right-sidebar/ai-vault/session-actions/ai-vault-session-log-open'
+} from '@/lib/agent-session/history/ai-vault-session-path-actions'
+import { openAiVaultSessionLogInOrca } from '@/lib/agent-session/history/ai-vault-session-log-open'
 import { AgentSessionContinuationDialog } from '@/components/agent-session-continuation/AgentSessionContinuationDialog'
 import { CLOSE_ALL_CONTEXT_MENUS_EVENT } from '@/lib/overlay-interaction/close-all-context-menus'
 import {

@@ -6,6 +6,7 @@ import type { SubprocessHandle } from '../sessions/session-subprocess-handle'
 import { normalizePtySize } from '../protocol/daemon-pty-size'
 import { TerminalAttachCanceledError } from '../protocol/daemon-errors'
 import { createDaemonPtyEnvironment } from './spawn-environment'
+import { isInheritedVsCodeGitAskpassDead } from '../../pty/shell-startup/vscode-git-askpass-env'
 import { createPtyShellLaunchPlan } from './shell-launch-plan'
 import { spawnNativeDaemonPty, type SpawnedDaemonPty } from './native-pty-spawn'
 import {
@@ -76,7 +77,7 @@ export async function createPtySubprocess(opts: PtySubprocessOptions): Promise<S
   const work = new TerminalCreationWork()
   try {
     const size = normalizePtySize(opts.cols, opts.rows)
-    const env = createDaemonPtyEnvironment(opts)
+    const env = createDaemonPtyEnvironment(opts, await isInheritedVsCodeGitAskpassDead())
     const launch = createPtyShellLaunchPlan(opts, env)
 
     await preflightPtySpawn({
@@ -133,6 +134,7 @@ export async function createPtySubprocess(opts: PtySubprocessOptions): Promise<S
         reportsChildExitStatus: spawned.reportsChildExitStatus,
         requestedCwd: opts.cwd,
         sessionId: opts.sessionId,
+        isAgent: Boolean(opts.launchAgent || launch.startupAgentRecognition),
         startupAgentRecognition: launch.startupAgentRecognition,
         // Claimed here, synchronously with the handle's own subscription, so no event falls between.
         ...(spawned.claimStartupEvents ? { startupEvents: spawned.claimStartupEvents() } : {})

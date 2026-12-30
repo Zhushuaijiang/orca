@@ -91,7 +91,6 @@ export type {
   GitLabWorkItem,
   GitLabWorkItemDetails,
   ListMergeRequestsResult,
-  MRCheckDetail,
   MRComment,
   MRInfo,
   MRListState,
@@ -153,8 +152,7 @@ export type {
   LinearWorkflowState,
   LinearWorkspace,
   LinearWorkspaceError,
-  LinearWorkspaceSelection,
-  LinearWorkspaceSelector
+  LinearWorkspaceSelection
 } from './linear/workspace-types'
 export type {
   YunxiaoRequirementCompletionGate,
@@ -237,7 +235,6 @@ export type {
   CliWorkspaceProvenance,
   DetectedWorktree,
   DetectedWorktreeListResult,
-  DetectedWorktreeListSource,
   GitHubPrStartPoint,
   GitPushTarget,
   GitWorktreeInfo,

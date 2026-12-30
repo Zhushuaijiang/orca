@@ -27,8 +27,8 @@ export type ConversationPane = {
   conversation: ConversationKey
   worktreeId: string
   paneKey: string
-  /** The requests the event's turn answers, as its journal names them (Feishu/Lark only, never sent);
-   *  [] for a turn opened elsewhere, absent when the journal can't be read. */
+  /** The requests the event's turn answers, as its journal names them (Feishu/Lark, and Telegram at a
+   *  turn's end; never sent); [] for a turn opened elsewhere, absent when the journal can't be read. */
   answers?: readonly string[]
 }
 
@@ -174,6 +174,8 @@ export type ConnectorMessage = {
   images?: readonly string[]
   /** Async question id this delivery answers; refused if closed before admission. */
   answerAsyncQuestionId?: string
+  /** Forwarded words or a tag alone: a question it closes was not answered. */
+  notAnAnswer?: true
   /** DingTalk inbound image download descriptors fetched inside `deliverToChat` after Stream ACK. */
   dingtalkImages?: readonly DingTalkImageDownload[]
   /** DingTalk inbound file download descriptors fetched inside `deliverToChat` after Stream ACK. */
@@ -197,6 +199,7 @@ export type ConnectorStartInput = Pick<
   | 'reply'
   | 'choice'
   | 'images'
+  | 'notAnAnswer'
   | 'dingtalkImages'
   | 'dingtalkFiles'
 > & {
@@ -207,7 +210,9 @@ export type ConnectorStartInput = Pick<
 
 export type ConversationStart = { conversation: ConversationKey; initial: Delivery }
 
-export function refused(reason: ConnectorRefusal, failure?: ConnectorFailure): Delivery {
+export type Refused = Extract<Delivery, { outcome: 'refused' }>
+
+export function refused(reason: ConnectorRefusal, failure?: ConnectorFailure): Refused {
   return { outcome: 'refused', reason, ...(failure ? { failure } : {}) }
 }
 

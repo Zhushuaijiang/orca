@@ -9,8 +9,8 @@ import {
   type BotMember
 } from '../../../../../shared/bot-types'
 import type { DingTalkUnauthorizedAttempt } from '../../../../../shared/dingtalk/dingtalk-connector-types'
-import type { BotPeopleFound } from '../../../../../shared/bots/bot-people-found'
-import type { BotWhoCanAskService } from '../BotWhoCanAskList'
+import type { BotPeopleFound } from '../../../../../shared/bots/access/bot-people-found'
+import type { BotWhoCanAskService } from '../access/BotWhoCanAskList'
 
 /** Parses manual input like `"012345 张三"`, `"012345, 张三"`, or `"012345"` into a member candidate. */
 export function parseDingTalkMemberQuery(
@@ -40,18 +40,17 @@ function buildSearchMatches(
   for (const attempt of recentUnauthorized) {
     const label = attempt.nick || attempt.staffId
     if (
-      !needle ||
-      attempt.staffId.toLowerCase().includes(needle) ||
-      label.toLowerCase().includes(needle)
+      !seen.has(attempt.staffId) &&
+      (!needle ||
+        attempt.staffId.toLowerCase().includes(needle) ||
+        label.toLowerCase().includes(needle))
     ) {
-      if (!seen.has(attempt.staffId)) {
-        seen.add(attempt.staffId)
-        members.push({
-          id: attempt.staffId,
-          name: label,
-          handle: attempt.staffId
-        })
-      }
+      seen.add(attempt.staffId)
+      members.push({
+        id: attempt.staffId,
+        name: label,
+        handle: attempt.staffId
+      })
     }
   }
 

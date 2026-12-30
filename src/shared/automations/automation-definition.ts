@@ -1,4 +1,5 @@
 import type { TuiAgent } from '../agent-launch/catalog/tui-agent'
+import type { BotAgent } from '../bot-types'
 import type { SetupDecision } from '../worktree/create-types'
 import type { TaskSourceContext, WorkspaceRunContext } from '../work-items/task-source-context'
 import type { AutomationYunxiaoTodoPoolSource } from '../automations-types'
@@ -49,8 +50,9 @@ export type Automation = {
   creationKey?: string
   name: string
   prompt: string
-  precheck: AutomationPrecheck | null
-  agentId: TuiAgent
+  /** Hosts before v1.4.36 omit it. */
+  precheck?: AutomationPrecheck | null
+  agentId: TuiAgent | BotAgent
   surface?: 'chat' | 'terminal'
   launchSetup?: AutomationLaunchSetup
   launchPreferences?: AutomationLaunchPreferences
@@ -88,7 +90,8 @@ export type Automation = {
   setupDecision?: SetupDecision
   /** Hash of the setup content approved with `run`; a run whose branch content differs skips setup. Older automations omit it. */
   setupTrustHash?: string
-  reuseSession: boolean
+  /** Hosts before v1.4.11 omit it. */
+  reuseSession?: boolean
   timezone: string
   /**
    * The owner named the zone (`--timezone`), so it holds on every host. Otherwise it is the zone
@@ -107,13 +110,16 @@ export type Automation = {
   createdBy?: AutomationCreator
 }
 
+/** What this version stores and sends, with the fields older hosts omit. */
+export type SentAutomation = Automation & Required<Pick<Automation, 'precheck' | 'reuseSession'>>
+
 export type AutomationCreateInput = {
   /** Optional idempotency key; repeated creates return the original record. */
   creationKey?: string
   name: string
   prompt: string
   precheck?: AutomationPrecheck | null
-  agentId: TuiAgent
+  agentId: TuiAgent | BotAgent
   /** Why (fork): a Yunxiao todo-pool schedule claims queued work items before dispatch. */
   yunxiaoTodoPool?: AutomationYunxiaoTodoPoolSource | null
   launchSetupPatch?: AutomationLaunchSetupPatch

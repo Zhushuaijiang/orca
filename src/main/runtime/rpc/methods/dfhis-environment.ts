@@ -253,6 +253,7 @@ export const DFHIS_ENVIRONMENT_METHODS = [
     name: 'dfhisEnvironment.getConfig',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: null,
     handler: async () => ({ config: await loadDfHisEnvironmentConfigSnapshot() })
   }),
@@ -260,6 +261,7 @@ export const DFHIS_ENVIRONMENT_METHODS = [
     name: 'dfhisEnvironment.check',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: null,
     handler: async () => ({ check: await checkDfHisEnvironment() })
   }),
@@ -267,6 +269,7 @@ export const DFHIS_ENVIRONMENT_METHODS = [
     name: 'dfhisEnvironment.install',
     permission: 'host-admin',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: DfHisEnvironmentConfigInputSchema,
     handler: async (params) => ({ result: await installDfHisEnvironment(params) })
   })

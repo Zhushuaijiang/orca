@@ -1,6 +1,6 @@
 import { chmod, stat } from 'node:fs/promises'
 import type * as pty from 'node-pty'
-import { usesNodePtySpawnHelper } from '../../orcad/native-runtime/node-pty-spawn-helper'
+import { usesNodePtySpawnHelper } from '../node-pty-spawn-helper'
 import { getNodePtySpawnHelperCandidates } from '../../providers/local-pty/local-pty-executable-spawn'
 import { windowsPtyShellArgs } from '../../providers/windows-cmd-startup-command'
 import { spawnWithSystemConptyFallback } from '../../windows/bundled-conpty-fallback'
@@ -11,6 +11,7 @@ import {
   type DetachedRustPtyHostOptions,
   type RustPtyHostEndpoint
 } from './rust-pty-host-endpoint'
+import { errorMessage } from '../../../shared/errors/error-message'
 
 let ensureSpawnHelperPromise: Promise<void> | null = null
 
@@ -38,11 +39,16 @@ async function ensureNodePtySpawnHelperExecutableAsync(): Promise<void> {
   await ensureSpawnHelperPromise
 }
 
+declare const __ORCA_BUN_AOT__: boolean | undefined
+
 export async function spawnNodePtyFallback(
   file: string,
   args: string[],
   options: RustPtySpawnOptions & { name?: string }
 ): Promise<pty.IPty> {
+  if (typeof __ORCA_BUN_AOT__ === 'boolean' && __ORCA_BUN_AOT__) {
+    throw new Error('node-pty fallback is unavailable in Bun AOT builds')
+  }
   await ensureNodePtySpawnHelperExecutableAsync()
   const nodePty = await import('node-pty')
   return spawnWithSystemConptyFallback(
@@ -108,7 +114,7 @@ export async function connectCandidateRustPtyHost(params: {
     if (!(error instanceof Error) || !error.message.includes('controller_already_connected')) {
       console.warn(
         '[rust-pty-host] Detached host unavailable; falling back to private Rust host:',
-        error instanceof Error ? error.message : String(error)
+        errorMessage(error)
       )
     }
     client = new RustPtyHostClient(params.binaryPath, handleClosed)

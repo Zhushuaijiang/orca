@@ -34,14 +34,28 @@ function errorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error)
 }
 
+type BotDingTalkRpcMethod =
+  | 'bots.dingtalk.state'
+  | 'bots.dingtalk.test'
+  | 'bots.dingtalk.save'
+  | 'bots.dingtalk.connect'
+  | 'bots.dingtalk.disconnect'
+  | 'bots.dingtalk.remove'
+  | 'bots.dingtalk.approveSender'
+
 async function rpcCall<T>(
   hostId: ExecutionHostId,
-  method: string,
+  method: BotDingTalkRpcMethod,
   params?: unknown,
   timeoutMs = 20_000
 ): Promise<BotDingTalkResult<T>> {
   try {
-    const value = await callRuntimeRpc<T>(botHostTarget(hostId), method, params, { timeoutMs })
+    const value = await callRuntimeRpc<T, BotDingTalkRpcMethod>(
+      botHostTarget(hostId),
+      method,
+      params,
+      { timeoutMs }
+    )
     return { ok: true, value }
   } catch (error) {
     return { ok: false, error: errorMessage(error) }

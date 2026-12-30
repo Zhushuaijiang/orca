@@ -1,10 +1,15 @@
-import type { TaskPageJiraListEffectsModel } from './jira/listing/use-task-page-jira-list-effects'
+import type { TaskPageGroups } from './task-page-groups'
+import { appStoreActions } from '@/store/actions'
 import { useCallback } from 'react'
 import type { LinearIssue } from '../../../../shared/linear/issue-types'
-import type { LinearWorkspaceSelection } from '../../../../shared/linear/workspace-types'
+import type {
+  LinearTeam,
+  LinearWorkspaceSelection
+} from '../../../../shared/linear/workspace-types'
 import { buildLinearWorkspaceSource } from '../../../../shared/new-workspace/workspace-source'
 import { getLinearIssueWorkspaceName } from '../../../../shared/workspace/naming/workspace-name'
 import { useAppStore } from '@/store'
+import { useLatestHandler } from '@/lib/use-latest-handler'
 import { openLinearIssueWorkspaceOrStart } from '@/lib/work-items/linear/linear-issue-workspace-open'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
@@ -13,51 +18,35 @@ import { useTaskPageGitLabFilesDialog } from '../use-task-page-gitlab-files-dial
 import { useTaskPageJiraComposerActions } from './use-task-page-jira-composer-actions'
 import { useTaskPageYunxiaoActions } from '../use-task-page-yunxiao-actions'
 import { resolveNewIssueOpenSeed } from './task-page-new-issue-draft'
-export function useTaskPageComposerActions(model: TaskPageJiraListEffectsModel) {
+export function useTaskPageComposerActions(
+  groups: Pick<
+    TaskPageGroups,
+    | 'repoCatalog'
+    | 'repoScope'
+    | 'accountScope'
+    | 'sourceState'
+    | 'sourceHosts'
+    | 'gitlabPage'
+    | 'codeHostDetail'
+    | 'newGitHubIssue'
+    | 'jiraDetail'
+    | 'linearDetail'
+    | 'linearIssueList'
+    | 'linearProjectList'
+    | 'linearView'
+    | 'linearProject'
+    | 'linearRequests'
+    | 'linearCustomViews'
+    | 'linearTeams'
+    | 'linearTeamPicker'
+  >
+) {
+  const { eligibleRepos, selectedRepos, primaryRepo } = groups.repoScope
+  const { selectedLinearWorkspaceId } = groups.accountScope
+  const { taskSource } = groups.sourceState
+  const { linearTaskSourceContext, yunxiaoTaskSourceContext } = groups.sourceHosts
+  const { dialogWorkItem } = groups.codeHostDetail
   const {
-    setTaskResumeState,
-    openModal,
-    updateSettings,
-    selectLinearWorkspace,
-    listLinearTeams,
-    checkLinearConnection,
-    selectedLinearWorkspaceId,
-    taskSource,
-    linearTaskSourceContext,
-    gitlabDialogItem,
-    dialogWorkItem,
-    selectedLinearIssue,
-    clearSelectedLinearIssue,
-    selectedJiraIssue,
-    linearMode,
-    setLinearIssues,
-    setLinearLoading,
-    setLinearError,
-    setLinearRefreshNonce,
-    setLinearProjectsResult,
-    setLinearProjectsError,
-    selectedLinearProject,
-    setSelectedLinearProject,
-    setSelectedLinearProjectDetail,
-    setLinearProjectDetailError,
-    setLinearProjectTab,
-    setLinearProjectIssuesResult,
-    setLinearCustomViewsResult,
-    setLinearCustomViewsError,
-    selectedLinearCustomView,
-    setSelectedLinearCustomView,
-    setLinearProjectParentView,
-    setLinearCustomViewIssuesResult,
-    setLinearCustomViewProjectsResult,
-    setLinearCustomViewContentsError,
-    linearContextResumeAttemptedRef,
-    setAvailableTeams,
-    setLinearTeamRefreshNonce,
-    setLinearTeamSelection,
-    eligibleRepos,
-    selectedRepos,
-    primaryRepo,
-    yunxiaoTaskSourceContext,
     setNewIssueOpen,
     setNewIssueTitle,
     setNewIssueBody,
@@ -67,7 +56,41 @@ export function useTaskPageComposerActions(model: TaskPageJiraListEffectsModel) 
     setNewIssueProvider,
     setNewIssueLinkYunxiao,
     setNewIssueArchiveYunxiao
-  } = model
+  } = groups.newGitHubIssue
+  const { selectedJiraIssue } = groups.jiraDetail
+  const { selectedLinearIssue, clearSelectedLinearIssue } = groups.linearDetail
+  const { setLinearIssues, setLinearLoading, setLinearError } = groups.linearIssueList
+  const { setLinearProjectsResult, setLinearProjectsError } = groups.linearProjectList
+  const { linearMode, setLinearRefreshNonce } = groups.linearView
+  const {
+    selectedLinearProject,
+    setSelectedLinearProject,
+    setSelectedLinearProjectDetail,
+    setLinearProjectDetailError,
+    setLinearProjectTab,
+    setLinearProjectIssuesResult
+  } = groups.linearProject
+  const { linearContextResumeAttemptedRef } = groups.linearRequests
+  const {
+    setLinearCustomViewsResult,
+    setLinearCustomViewsError,
+    selectedLinearCustomView,
+    setSelectedLinearCustomView,
+    setLinearProjectParentView,
+    setLinearCustomViewIssuesResult,
+    setLinearCustomViewProjectsResult,
+    setLinearCustomViewContentsError
+  } = groups.linearCustomViews
+  const { setAvailableTeams, setLinearTeamRefreshNonce } = groups.linearTeams
+  const { setLinearTeamSelection } = groups.linearTeamPicker
+  const {
+    setTaskResumeState,
+    openModal,
+    updateSettings,
+    selectLinearWorkspace,
+    listLinearTeams,
+    checkLinearConnection
+  } = appStoreActions
   // Linear string IDs need the provider-generic numeric placeholder 0.
   const openComposerForLinearItem = useCallback(
     (issue: LinearIssue): void => {
@@ -182,27 +205,45 @@ export function useTaskPageComposerActions(model: TaskPageJiraListEffectsModel) 
     },
     [updateSettings, setLinearTeamSelection]
   )
+  // The menu that starts this refresh also switches workspace, so a late reply can be for the old one.
+  const showRefreshedTeams = useLatestHandler(
+    (
+      workspaceId: typeof selectedLinearWorkspaceId,
+      sourceContext: typeof linearTaskSourceContext,
+      teams: LinearTeam[]
+    ) => {
+      if (workspaceId === selectedLinearWorkspaceId && sourceContext === linearTaskSourceContext) {
+        setAvailableTeams(teams)
+      }
+    }
+  )
   const handleLinearScopeOpen = useCallback((): void => {
     void checkLinearConnection(true)
     void listLinearTeams(selectedLinearWorkspaceId, {
-      force: true
+      force: true,
+      sourceContext: linearTaskSourceContext
     })
       .then((teams) => {
-        setAvailableTeams(teams)
+        showRefreshedTeams(selectedLinearWorkspaceId, linearTaskSourceContext, teams)
       })
       .catch(() => {
         console.warn('[TaskPage] Failed to refresh Linear teams')
       })
-  }, [checkLinearConnection, listLinearTeams, selectedLinearWorkspaceId, setAvailableTeams])
+  }, [
+    checkLinearConnection,
+    linearTaskSourceContext,
+    listLinearTeams,
+    selectedLinearWorkspaceId,
+    showRefreshedTeams
+  ])
   const handleLinearAccessConnected = useCallback((): void => {
     setLinearTeamRefreshNonce((n) => n + 1)
     setLinearRefreshNonce((n) => n + 1)
   }, [setLinearTeamRefreshNonce, setLinearRefreshNonce])
-  const { openComposerForJiraItem, handleUseJiraItem } = useTaskPageJiraComposerActions(model)
+  const { handleUseJiraItem } = useTaskPageJiraComposerActions(groups)
   const taskPageListChromeHidden = shouldHideTaskPageListChrome({
     taskSource,
     hasGitHubDetail: Boolean(dialogWorkItem),
-    hasGitLabDetail: Boolean(gitlabDialogItem),
     hasJiraDetail: Boolean(selectedJiraIssue),
     hasLinearIssueDetail: Boolean(selectedLinearIssue),
     hasLinearProjectContext: Boolean(selectedLinearProject),
@@ -253,26 +294,24 @@ export function useTaskPageComposerActions(model: TaskPageJiraListEffectsModel) 
     setNewIssueTitle
   ])
   return {
-    ...model,
-    openComposerForLinearItem,
-    handleUseLinearItem,
-    handleOpenOrUseLinearItem,
-    handleLinearWorkspaceChange,
-    handleLinearTeamSelectionChange,
-    handleLinearScopeOpen,
-    handleLinearAccessConnected,
-    openComposerForJiraItem,
-    handleUseJiraItem,
-    taskPageListChromeHidden,
-    handleUseYunxiaoItem,
-    openComposerForCodeMerge,
-    gitlabFilesDialogItem,
-    setGitlabFilesDialogItem,
-    onOpenFiles: setGitlabFilesDialogItem,
-    gitlabFilesDialogRepo,
-    gitlabFilesDialogSourceContext,
-    resetNewIssueProviderToGithub,
-    onCreateGitLabIssue
+    listChrome: { taskPageListChromeHidden },
+    composerActions: {
+      handleUseLinearItem,
+      handleOpenOrUseLinearItem,
+      handleLinearWorkspaceChange,
+      handleLinearTeamSelectionChange,
+      handleLinearScopeOpen,
+      handleLinearAccessConnected,
+      handleUseJiraItem,
+      handleUseYunxiaoItem,
+      openComposerForCodeMerge,
+      gitlabFilesDialogItem,
+      setGitlabFilesDialogItem,
+      onOpenFiles: setGitlabFilesDialogItem,
+      gitlabFilesDialogRepo,
+      gitlabFilesDialogSourceContext,
+      resetNewIssueProviderToGithub,
+      onCreateGitLabIssue
+    }
   }
 }
-export type TaskPageComposerActionsModel = ReturnType<typeof useTaskPageComposerActions>

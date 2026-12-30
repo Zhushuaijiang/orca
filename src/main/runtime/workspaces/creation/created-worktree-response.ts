@@ -58,6 +58,7 @@ export function buildCreatedManagedWorktreeResult<
     ...(defaultTabs ? { defaultTabs } : {}),
     ...(setupTrustMismatch ? { setupTrustMismatch } : {}),
     ...(warning ? { warning } : {}),
+    ...(localCreate.staleBase ? { staleBase: localCreate.staleBase } : {}),
     ...(localCreate.baseFallback ? { baseFallback: localCreate.baseFallback } : {}),
     ...(addResult.localBaseRefRefresh
       ? { localBaseRefRefresh: addResult.localBaseRefRefresh }

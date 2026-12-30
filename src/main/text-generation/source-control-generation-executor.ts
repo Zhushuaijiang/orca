@@ -6,7 +6,7 @@ import type { CommandTemplateBackslash } from '../../shared/source-control/ai/ge
 import { isCustomAgentId } from '../../shared/source-control/ai/generation/commit-message-agent-spec'
 import type { CommitMessagePlan } from '../../shared/source-control/ai/generation/commit-message-plan'
 import type { ResolvedSourceControlAiGenerationParams } from '../../shared/source-control-ai'
-import { openCodeVariantRetryPlan } from '../../shared/text-generation/launch/opencode-generation-command'
+import { openCodeVariantRetryPlan } from '../../shared/source-control/ai/generation/opencode-generation-command'
 import { runLocalPlanForAgent } from './execution/source-control-local-generation'
 import { runRemoteSourceControlPlan } from './execution/source-control-remote-generation'
 import {

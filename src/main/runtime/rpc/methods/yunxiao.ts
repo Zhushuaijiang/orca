@@ -120,6 +120,7 @@ export const YUNXIAO_METHODS = [
     name: 'yunxiao.listWorkItems',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: YunxiaoListWorkItems,
     handler: (params) => listYunxiaoWorkItems(params)
   }),
@@ -127,6 +128,7 @@ export const YUNXIAO_METHODS = [
     name: 'yunxiao.createRequirement',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: YunxiaoCreateRequirement,
     handler: (params) => createYunxiaoRequirement(params)
   }),
@@ -134,6 +136,7 @@ export const YUNXIAO_METHODS = [
     name: 'yunxiao.listRequirementFieldOptions',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: null,
     handler: () => listYunxiaoRequirementFieldOptions()
   }),
@@ -141,6 +144,7 @@ export const YUNXIAO_METHODS = [
     name: 'yunxiao.archiveRequirement',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: YunxiaoArchiveRequirement,
     handler: (params) => archiveYunxiaoRequirement(params)
   }),
@@ -148,6 +152,7 @@ export const YUNXIAO_METHODS = [
     name: 'yunxiao.getWorkItemDetail',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: YunxiaoWorkItemDetail,
     handler: (params) => getYunxiaoWorkItemDetail(params)
   }),
@@ -155,6 +160,7 @@ export const YUNXIAO_METHODS = [
     name: 'yunxiao.updateWorkItemDescription',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: YunxiaoUpdateWorkItemDescription,
     handler: (params) => updateYunxiaoWorkItemDescription(params)
   }),
@@ -162,6 +168,7 @@ export const YUNXIAO_METHODS = [
     name: 'yunxiao.listTodoPool',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: null,
     handler: (_params, { runtime }) => runtime.listYunxiaoTodoPool()
   }),
@@ -169,6 +176,7 @@ export const YUNXIAO_METHODS = [
     name: 'yunxiao.addTodoPoolItems',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: YunxiaoTodoPoolAdd,
     handler: (params, { runtime }) => runtime.addYunxiaoTodoPoolItems(params.items)
   }),
@@ -176,6 +184,7 @@ export const YUNXIAO_METHODS = [
     name: 'yunxiao.updateTodoPoolItem',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: YunxiaoTodoPoolUpdate,
     handler: (params, { runtime }) => {
       const { requirementContract, ...rest } = params.updates
@@ -192,6 +201,7 @@ export const YUNXIAO_METHODS = [
     name: 'yunxiao.removeTodoPoolItem',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
     params: requiredString('Missing Yunxiao todo pool item id'),
     handler: (params, { runtime }) => runtime.removeYunxiaoTodoPoolItem(params)
   })

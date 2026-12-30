@@ -12,8 +12,8 @@ import {
   parseWorkspaceKey
 } from '../../../../shared/workspace/identity/workspace-scope'
 import type { AiVaultSession } from '../../../../shared/ai-vault/contracts/ai-vault-types'
-import type { AiVaultSessionResumeTargetState } from '../right-sidebar/ai-vault/session-actions/ai-vault-session-resume'
-import type { DashboardAgentRow as DashboardAgentRowData } from '@/components/dashboard/rows/dashboard-agent-row'
+import type { AiVaultSessionResumeTargetState } from '@/lib/agent-session/resume/history/ai-vault-session-resume'
+import type { DashboardAgentRow as DashboardAgentRowData } from '@/lib/agent-status/presentation/dashboard-agent-row'
 import {
   resolveFolderWorkspaceYunxiaoRequirementId,
   resolveWorktreeYunxiaoRequirementId

@@ -14,8 +14,9 @@ const FOLDER_SUBMIT_SOURCE = readFileSync(
 
 describe('useComposerState quick prompt delivery', () => {
   it('sends composer prompt text through quick-create and folder-create startup paths', () => {
+    expect(QUICK_CREATION_SOURCE).toContain("const typedPrompt = agent === null ? '' : agentPrompt")
     expect(QUICK_CREATION_SOURCE).toContain(
-      'resolveQuickCreateLinkedWorkItemPrompt(promptLinkedWorkItem, trimmedNote, agentPrompt)'
+      'resolveQuickCreateLinkedWorkItemPrompt(promptLinkedWorkItem, trimmedNote, typedPrompt)'
     )
     expect(FOLDER_SUBMIT_SOURCE).toContain('promptSeed: agentPrompt')
   })

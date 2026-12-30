@@ -3,6 +3,7 @@ import {
   TerminalInputPausedError,
   type TerminalInputSource
 } from '../../../terminal/input/terminal-input-admission'
+import { isComposerOccupiedRefusal } from '../../../terminal/input/occupied-agent-composer'
 import type { RpcContext } from '../../core'
 import type { TerminalSend } from '../../../../../shared/rpc-contract/terminal/terminal-unary-params'
 import type { RuntimeTerminalSend } from '../../../../../shared/terminal/runtime/runtime-terminal-send-contract'
@@ -58,10 +59,11 @@ export async function dispatchTerminalSendWrite(args: {
   let acceptedPromptCheckpoint: { send: RuntimeTerminalSend } | undefined
   try {
     const result = useSettledAgentPrompt
-      ? await runtime.sendTerminalAgentPrompt(params.terminal, text!, {
+      ? await runtime.parts.input.sendTerminalAgentPrompt(params.terminal, text!, {
           inputKind: 'driving',
           inputSource,
           beforeWrite,
+          refuseComposerDraft: 'person-typed',
           ...(afterWrite ? { afterWrite } : {}),
           observationSignal: signal,
           ...(orchestrationMutation
@@ -76,7 +78,7 @@ export async function dispatchTerminalSendWrite(args: {
               }
             : {})
         })
-      : await runtime.sendTerminal(
+      : await runtime.parts.input.sendTerminal(
           params.terminal,
           {
             text,
@@ -93,6 +95,10 @@ export async function dispatchTerminalSendWrite(args: {
               ? { requireWriteSettlement: true as const }
               : {}),
             ...(params.enter === true ? { waitForLaunchComposer: true as const } : {}),
+            ...(params.submitsPrompt || params.requireAgentStatus === 'sendable'
+              ? { submitsPrompt: true as const }
+              : {}),
+            ...(params.clientWriteId ? { finishOnceTyping: true as const } : {}),
             ...(reserveWrite ? { reserveWrite } : {}),
             ...(afterWrite ? { afterWrite } : {})
           }
@@ -107,7 +113,11 @@ export async function dispatchTerminalSendWrite(args: {
     if (refusedReason) {
       return { kind: 'response', response: refusedTerminalSend(params.terminal, refusedReason) }
     }
-    if (error instanceof TerminalInputPausedError || isTerminalSendGuardNotWritable(error)) {
+    if (
+      error instanceof TerminalInputPausedError ||
+      isTerminalSendGuardNotWritable(error) ||
+      isComposerOccupiedRefusal(error)
+    ) {
       return { kind: 'response', response: refusedTerminalSend(params.terminal) }
     }
     throw error

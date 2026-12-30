@@ -11,7 +11,7 @@ import { answerConversation, type AnswerMeta } from './external-conversation-ans
 import * as aq from './external-conversation-async-questions'
 import { ChatDeliveries, type LinkableChat } from './external-conversation-chat-delivery'
 import { cancelConversation } from './external-conversation-cancel'
-import { ConversationChain, type QueuedWork } from './external-conversation-chain'
+import { ConversationChain, type QueuedWork, type ReadyAsker } from './external-conversation-chain'
 import { GoneChats, unlinkedByRelink, unlinkedOf } from './external-conversation-gone-chats'
 import type {
   ConversationEvents,
@@ -33,6 +33,7 @@ import {
   type LinkedConversation
 } from './external-conversation-links'
 import {
+  claimLinks,
   noteOpaqueSlackPlace,
   readSlackPlace,
   writeChatLink
@@ -71,7 +72,10 @@ export class ExternalConversationSeam {
   )
   /** Built by the first watcher, so an unwatched seam subscribes to nothing. */
   private events: ConversationEvents | null = null
-  private readonly audiences = new WatchAudiences(() => this.deps.promptsAudience?.() === true)
+  private readonly audiences = new WatchAudiences(
+    () => this.deps.promptsAudience(),
+    (key) => findLink(this.deps.store, key)?.link.account
+  )
   private readonly releaseRemovals: () => void
   /** Links whose chat was deleted: dropped, and the cloud told the thread is free. */
   readonly goneChats: GoneChats
@@ -84,25 +88,19 @@ export class ExternalConversationSeam {
         if (linkedTo === worktreeId && !findLink(this.deps.store, key)) {
           this.linked.delete(id)
           this.chain.cancel(id, 'agent_not_reachable')
-          this.deps.onUnlinked?.(unlinkedOf(key))
+          this.deps.onUnlinked(unlinkedOf(key))
         }
       }
     })
-    if (deps.unwatchedChatHost) {
-      followUnwatchedSeam(deps, this.chatDeliveries, deps.unwatchedChatHost, this.abort.signal)
-    }
+    followUnwatchedSeam(deps, this.chatDeliveries, deps.unwatchedChatHost, this.abort.signal)
   }
 
   dispose(reason: 'connectors_disabled'): void {
     this.releaseRemovals()
-    this.resetAll()
+    this.events?.reset()
+    this.chatDeliveries.clear()
     this.chatDeliveries.stopFollowing()
     this.abort.abort(reason)
-  }
-
-  private resetAll(): void {
-    this.audiences.reset(this.events)
-    this.chatDeliveries.clear()
   }
 
   private isCloudSession(sessionId: string): boolean {
@@ -117,6 +115,7 @@ export class ExternalConversationSeam {
 
   /** Orca Cloud sign-out or account switch: clear cloud watchers and cloud sessions while preserving local connectors. */
   resetCloudAccount(): void {
+    this.audiences.dropCloud()
     this.events?.resetCloud()
     this.chatDeliveries.clearWhere((sessionId) => this.isCloudSession(sessionId))
   }
@@ -188,7 +187,7 @@ export class ExternalConversationSeam {
     return Boolean(
       linked &&
       (conversationOwnsTurn(linked.link, this.turnFacts(chats)) ||
-        this.deps.slackMirror?.()?.turnPosted(sessionId))
+        this.deps.slackMirror()?.turnPosted(sessionId))
     )
   }
 
@@ -219,6 +218,9 @@ export class ExternalConversationSeam {
       this.audiences.any
     ))
     this.chatDeliveries.stopFollowing()
+    if (host.account) {
+      claimLinks(this.deps.store, host.account)
+    }
     const watchOptions = options?.scope
       ? options
       : host.localBridge
@@ -232,27 +234,30 @@ export class ExternalConversationSeam {
     )
   }
 
-  /** A turn end held for the owner's Slack posts, told now; false while nothing watches. */
+  /** A turn end held for the owner's Slack posts, told now; false while no watch takes it. */
   tellTurnEnd = (event: Parameters<ConversationEvents['tell']>[0]): boolean =>
-    this.events?.tell(event) ?? false
+    this.audiences.takes(event.conversation) && (this.events?.tell(event) ?? false)
 
-  /** A bot's conversation is a native chat, which starts whether or not status hooks are on. */
+  /** A bot's conversation is a native chat, which starts whether or not status hooks are on.
+   *  `prepare` runs in the conversation's queue, just before the message goes to the chat. */
   start(
     host: ExternalConversationHost,
     key: ConversationKey,
     deliveryId: string,
-    input: ConnectorStartInput
+    input: ConnectorStartInput,
+    prepare?: ReadyAsker
   ): Promise<ConversationStart> {
-    return startSeamConversation(this.deliveryContext(), host, key, deliveryId, input)
+    return startSeamConversation(this.deliveryContext(), host, key, deliveryId, input, prepare)
   }
 
   send(
     host: ExternalConversationHost,
     key: ConversationKey,
     deliveryId: string,
-    message: ConnectorMessage
+    message: ConnectorMessage,
+    prepare?: ReadyAsker
   ): Promise<Delivery> {
-    return sendSeamConversation(this.deliveryContext(), host, key, deliveryId, message)
+    return sendSeamConversation(this.deliveryContext(), host, key, deliveryId, message, prepare)
   }
 
   /** Its delivery receipts: what an earlier process's received delivery came to (never run again),
@@ -295,14 +300,16 @@ export class ExternalConversationSeam {
     const fresh = findLink(this.deps.store, key) === null
     const dropped = unlinkedByRelink(this.deps.store, key, chat)
     const written = writeChatLink(this.deps.store, key, chat, text)
-    dropped.forEach((d) => this.deps.onUnlinked?.(d))
-    const linked = (asker && this.deps.slackMirror?.()?.opened(written, asker, fresh)) || written
+    dropped.forEach((d) => this.deps.onUnlinked(d))
+    const linked = (asker && this.deps.slackMirror()?.opened(written, asker, fresh)) || written
     const kept = !linked ? findLink(this.deps.store, key) : null
     if (linked) {
-      this.events?.linked(linked, this.deps.actsForOf?.(chat.sessionId))
-      this.deps.onLinked?.()
+      this.events?.linked(linked, this.deps.actsForOf(chat.sessionId))
+      this.deps.onLinked()
     } else if (kept) {
-      this.events?.delivered(kept.link)
+      // One an automation began, or an older Orca, may learn only now that it is in a Teams channel.
+      const known = (asker && this.deps.slackMirror()?.opened(kept, asker, false)) || kept
+      this.events?.delivered(known.link)
     }
     const place = asker?.place ?? slackChannelPlaceOf(key, chat.slackPlace)
     if (place && chat.bot) {
@@ -313,15 +320,15 @@ export class ExternalConversationSeam {
   /** Which side began the chat's latest turn, as its host admitted the message. */
   messageAdmitted(message: AdmittedMessage): void {
     if (recordAdmittedTurn(this.deps, message, this.abort.signal)) {
-      this.deps.slackMirror?.()?.admitted(message)
+      this.deps.slackMirror()?.admitted(message)
     }
   }
 
   private unlinked(dropped: LinkedConversation): void {
     this.linked.delete(conversationId(dropped.link))
     this.events?.unlinked(dropped)
-    this.deps.onUnlinked?.(unlinkedOf(dropped.link, dropped.link.bot))
-    this.deps.onLinked?.()
+    this.deps.onUnlinked(unlinkedOf(dropped.link, dropped.link.bot))
+    this.deps.onLinked()
   }
 
   private deliveryContext(): SeamDeliveryContext {

@@ -8,19 +8,26 @@ import { ConnectorBotGoogle } from './connector-bot-google'
 import { getGoogleConnect, onGoogleAccountWritten } from '../google/google-connect-slot'
 import type { ConnectorRuntimeKind } from './connector-machine'
 import { connectorAccount, connectorAccountCloudCall } from './connector-token-mint'
-import { botAccessHost } from '../bots/bot-access-host'
-import { botAccessSeenFile, createBotAccessRequestWatch } from '../bots/bot-access-request-watch'
-import { notifyBotCouldNotFinish, runtimeBotOwnerNotice } from '../bots/bot-could-not-finish'
+import { botAccessHost } from '../bots/access/bot-access-host'
+import {
+  botAccessSeenFile,
+  createBotAccessRequestWatch
+} from '../bots/access/bot-access-request-watch'
+import {
+  notifyBotCouldNotFinish,
+  runtimeBotOwnerNotice
+} from '../bots/automations/bot-could-not-finish'
 import { WebhookHostService } from '../webhooks/webhook-host-service'
-import { installComposioUpkeep } from '../runtime/rpc/methods/bots-composio-upkeep'
+import { installComposioUpkeep } from '../runtime/rpc/methods/bots/composio/composio-upkeep'
 import { getOrcaCloudAuthConfig } from '../orca-profiles/cloud-auth/profile-cloud-auth-config'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import { withGitHubMembersTagged } from '../../shared/bot-types'
-import { splitBotsByOlderBuildSupport } from '../../shared/bots/bot-older-build-support'
+import { splitBotsByOlderBuildSupport } from '../../shared/bots/sharing/bot-older-build-support'
 import { createPhoneAccountAccess } from '../phone-account-access/phone-account-access-install'
 import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../shared/orca-profiles/orca-cloud-team-policy'
 import { onTeamFeatureBlockChanged } from '../orca-profiles/cloud-auth/active-team-capabilities'
+import { onOrcaCloudSessionInvalidated } from '../orca-profiles/cloud-session/profile-cloud-session-invalidation'
 import {
   installDingTalkConnectorHost,
   installLocalMessagingHosts
@@ -69,13 +76,13 @@ export function installConnectorHost({
   const account = () => connectorAccount(userDataPath)
   // The connector's own account sends a share's invite email too, so every host kind emails it.
   const authConfig = getOrcaCloudAuthConfig()
-  runtime.botCloudAuth = authConfig.configured
+  runtime.parts.bots.botCloudAuth = authConfig.configured
     ? connectorAccountCloudCall(authConfig.config, userDataPath)
     : null
   const gitHubInstallations = new ConnectorGitHubInstallations({
     account,
     fetchState: () =>
-      withBotsCloudClient(runtime.getConnectorCloud(), (client) => client.githubState())
+      withBotsCloudClient(runtime.parts.bots.getConnectorCloud(), (client) => client.githubState())
   })
   const google = new ConnectorBotGoogle({
     bots: () => store.getBots(),
@@ -92,15 +99,15 @@ export function installConnectorHost({
   const webhooks = new WebhookHostService({
     userDataPath,
     account,
-    cloud: () => runtime.getConnectorCloud(),
+    cloud: () => runtime.parts.bots.getConnectorCloud(),
     automations: {
       list: () => store.listAutomations(),
       runs: (automationId) => store.listAutomationRuns(automationId),
       setTriggers: (id, on) => {
-        runtime.updateAutomation(id, { on }).catch(warnDropped)
+        runtime.parts.commands.automations.update(id, { on }).catch(warnDropped)
       },
       remove: (id) => {
-        runtime.deleteAutomation(id).catch(warnDropped)
+        runtime.parts.commands.automations.delete(id).catch(warnDropped)
       }
     },
     botFolder,
@@ -116,13 +123,13 @@ export function installConnectorHost({
     notifyOwner: (bot, automation, notice) =>
       notifyBotCouldNotFinish(runtimeBotOwnerNotice(runtime), bot, automation, notice),
     runForEvent: (automationId, event, gate) =>
-      runtime.runAutomationForEvent(automationId, event, gate)
+      runtime.parts.commands.automations.runForEvent(automationId, event, gate)
   })
   const avatars = new BotAvatarSync({
-    bots: runtime.bots,
-    cloud: () => runtime.getConnectorCloud()
+    bots: runtime.parts.bots.records,
+    cloud: () => runtime.parts.bots.getConnectorCloud()
   })
-  runtime.setConnectorCloud(
+  runtime.parts.bots.setConnectorCloud(
     createConnectorCloud({
       runtime,
       store,
@@ -139,24 +146,26 @@ export function installConnectorHost({
   const localHosts = { runtime, store, userDataPath, kind, isFenced, stops }
   const dingtalk = installDingTalkConnectorHost(localHosts)
   // Only a host with Orca Cloud makes webhooks, as it alone hosts the connector.
-  const connector = runtime.getConnectorCloud()
+  const connector = runtime.parts.bots.getConnectorCloud()
   const phoneAccess = createPhoneAccountAccess(runtime, kind, authConfig, userDataPath, account)
-  runtime.phoneAccess = phoneAccess
+  runtime.parts.bots.phoneAccess = phoneAccess
   stops.push(() => phoneAccess?.stop())
   if (connector) {
-    runtime.setWebhooks(webhooks)
+    runtime.parts.commands.automations.setWebhooks(webhooks)
     const composio = installComposioUpkeep(runtime, webhooks)
     stops.push(
       () => webhooks.stop(),
       () => composio.stop(),
       // A sign-in or sign-out writes an account; Google on, its accounts or a share is a bot write.
       onGoogleAccountWritten(() => void google.refresh()),
+      // A revoked sign-in runs no account hook, so clients would keep showing this host signed in.
+      onOrcaCloudSessionInvalidated(() => runtime.parts.bots.notifyConnectorStatusChanged()),
       onTeamFeatureBlockChanged(ORCA_CLOUD_TEAM_POLICY_FLAGS.bots, () => {
         connector.helloInputsChanged()
-        runtime.notifyBotsChanged({ kinds: ['settings', 'bot'] })
+        runtime.parts.bots.notifyBotsChanged({ kinds: ['settings', 'bot'] })
       })
     )
-    runtime.onClientEvent(
+    runtime.parts.events.clientEvents.on(
       (event) => {
         if (event.type === 'automationsChanged' || event.type === 'reposChanged') {
           webhooks.changed()
@@ -168,7 +177,7 @@ export function installConnectorHost({
       },
       { consumesTerminalSideEffects: false }
     )
-    runtime.onBotsWritten(() => webhooks.botsWritten())
+    runtime.parts.bots.onBotsWritten(() => webhooks.botsWritten())
     void webhooks.start()
   }
   // Once the account's orgs are known, people saved before orgs had rows go in each of them.
@@ -176,14 +185,14 @@ export function installConnectorHost({
     const ids = gitHubInstallations.ids()
     for (const bot of store.getBots()) {
       if (withGitHubMembersTagged(bot, ids) !== bot) {
-        runtime.bots
+        runtime.parts.bots.records
           .update(bot.id, (saved) => ({ members: withGitHubMembersTagged(saved, ids).members }))
           .catch((error: unknown) => console.warn('[bots] could not tag GitHub people', error))
       }
     }
   })
-  runtime.onBotsWritten(() => avatars.changed())
-  stops.push(runtime.bots.slackIcons.onStored((botId) => avatars.iconStored(botId)))
+  runtime.parts.bots.onBotsWritten(() => avatars.changed())
+  stops.push(runtime.parts.bots.records.slackIcons.onStored((botId) => avatars.iconStored(botId)))
   // Turning bots on or off runs a pass of the pictures.
   stops.push(
     store.onSettingsChanged((updates) => {
@@ -191,7 +200,7 @@ export function installConnectorHost({
       // window that this host told its bots were off asks for their drawings again.
       if (updates.botsEnabled !== undefined) {
         avatars.changed()
-        runtime.notifyBotsChanged({ kinds: ['settings'] })
+        runtime.parts.bots.notifyBotsChanged({ kinds: ['settings'] })
       }
     })
   )
@@ -205,14 +214,14 @@ export function installConnectorHost({
   // The host's store of Request access asks for its bots: their list, and the phones' push of new ones.
   const accessWatch = createBotAccessRequestWatch({
     ...botAccessHost(runtime),
-    botsEnabled: () => runtime.bots.enabled(),
+    botsEnabled: () => runtime.parts.bots.records.enabled(),
     notify: runtimeBotOwnerNotice(runtime).notify,
-    changed: () => runtime.notifyBotAccessRequestsChanged(),
+    changed: () => runtime.parts.bots.notifyBotAccessRequestsChanged(),
     seen: botAccessSeenFile(userDataPath),
     now: () => Date.now()
   })
-  runtime.botAccessWatch = accessWatch
-  runtime.connectorGitHubInstallations = gitHubInstallations
+  runtime.parts.bots.botAccessWatch = accessWatch
+  runtime.parts.bots.connectorGitHubInstallations = gitHubInstallations
   stops.push(accessWatch.start())
   installLocalMessagingHosts(localHosts)
   // Connect Linear's login lasts a day: refresh it after startup's rush, and on wake where the host says.

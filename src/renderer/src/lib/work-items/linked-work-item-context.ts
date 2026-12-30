@@ -184,10 +184,9 @@ export function resolveQuickCreateLinkedWorkItemPrompt(
     | null
     | undefined,
   note: string,
-  promptSeed = ''
+  typedPrompt = ''
 ): { prompt: string; draftPrompt: string | null } {
   const trimmedNote = note.trim()
-  const trustedPrompt = [promptSeed.trim(), trimmedNote].filter(Boolean).join('\n\n')
   const linearBlock = isLinearWorkItemReference(linkedWorkItem)
     ? buildLinearLaunchContextBlock({
         provider: linkedWorkItem?.provider,
@@ -198,13 +197,21 @@ export function resolveQuickCreateLinkedWorkItemPrompt(
     : null
   const linearDraft = linearBlock ? formatDraftContextBlock(linearBlock) : null
   const linkedUrl = linkedWorkItem?.url?.trim() || null
+  const task = typedPrompt.trim()
+  if (task) {
+    // Sent without review, so the item goes along as identity and link, never as provider prose.
+    return {
+      prompt: [task, linearBlock ?? linkedUrl].filter(Boolean).join('\n\n'),
+      draftPrompt: null
+    }
+  }
   const draftPrompt = linearDraft
-    ? [trustedPrompt, linearDraft].filter(Boolean).join('\n\n')
+    ? [trimmedNote, linearDraft].filter(Boolean).join('\n\n')
     : linkedUrl
-      ? [trustedPrompt, linkedUrl].filter(Boolean).join('\n\n')
+      ? [trimmedNote, linkedUrl].filter(Boolean).join('\n\n')
       : null
   return {
-    prompt: draftPrompt ? '' : trustedPrompt,
+    prompt: draftPrompt ? '' : trimmedNote,
     draftPrompt
   }
 }

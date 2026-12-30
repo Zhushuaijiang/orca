@@ -7,7 +7,7 @@ import {
 } from '../ui/app-rail-preview-preferences'
 import { normalizeNativeChatAppearanceSettings } from '../../../../../shared/native-chat/settings/native-chat-appearance-settings'
 import type { StateCreator } from 'zustand'
-import type { AppState } from '../../types'
+import type { AppState, AppStoreSet } from '../../types'
 import { runtimeStatusSubscriptionsFor } from '../runtime-status/views/runtime-status-subscriptions'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import { toast } from 'sonner'
@@ -141,7 +141,7 @@ function normalizeSettingsUpdates(
 }
 
 async function persistSettingsUpdates(
-  set: ownerHydration.SettingsStateSetter,
+  set: AppStoreSet,
   updates: Partial<GlobalSettings>,
   get: () => AppState,
   shouldPublish: () => boolean,
@@ -193,7 +193,7 @@ async function verifyRuntimeEnvironmentReachable(environmentId: string | null): 
     force: true
   })
   const status = unwrapRuntimeRpcResult<RuntimeStatus>(response)
-  assertRuntimeStatusCompatible(status)
+  assertRuntimeStatusCompatible(status, environmentId)
   // Switch already proved compatibility; avoid the heavier generic RPC re-probe during hydration.
   markRuntimeEnvironmentCompatible(environmentId, status)
 }

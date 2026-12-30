@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PLUGIN_DECLARATIVE_LIMITS } from './plugin-declarative-limits'
 import {
   parsePluginDeclarativeRender,
-  pluginDeclarativeEventPayloadSchema
+  pluginDeclarativeEventArgSchema
 } from './plugin-declarative-messages'
 import { parsePluginDeclarativeTree } from './plugin-declarative-tree'
 
@@ -158,17 +158,13 @@ describe('ui.* payloads', () => {
   })
 
   it('accepts plain JSON event args: scalars, scalar lists and one flat object', () => {
-    const base = { document: 'd1', revision: 1, callback: '1.0' }
     const accepts = (args: unknown[]): boolean =>
-      pluginDeclarativeEventPayloadSchema.safeParse({ ...base, args }).success
+      args.every((arg) => pluginDeclarativeEventArgSchema.safeParse(arg).success)
     expect(accepts(['a', 1, true, null])).toBe(true)
     expect(accepts([['a', 'b'], { keys: ['a'] }, { column: 'name', direction: 'asc' }])).toBe(true)
     expect(accepts([{ nested: { deeper: 1 } }])).toBe(false)
     expect(accepts([[['nested']]])).toBe(false)
     expect(accepts([Number.NaN])).toBe(false)
-    expect(
-      pluginDeclarativeEventPayloadSchema.safeParse({ ...base, args: [], extra: 1 }).success
-    ).toBe(false)
   })
 
   it('counts text children toward the node cap and charges each one', () => {

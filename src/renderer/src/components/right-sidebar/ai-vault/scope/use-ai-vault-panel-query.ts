@@ -14,9 +14,12 @@ export function useAiVaultPanelQuery(
     activeProjectKey: string | null
   }
 ) {
-  const subject = { workspace: activeWorktreeId, project: activeProjectKey, all: null }[
-    preferredScope
-  ]
+  const subject = {
+    workspace: activeWorktreeId,
+    project: activeProjectKey,
+    all: null,
+    yunxiao: null
+  }[preferredScope]
   const [input, setInput] = useState({ text: initialQuery, submitted: initialQuery !== '' })
   const setQuery = useCallback((text: string) => setInput({ text, submitted: false }), [])
   const [typedFor, setTypedFor] = useState({ scope: preferredScope, subject })

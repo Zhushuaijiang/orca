@@ -5,7 +5,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import { refreshBotDingTalk, useBotDingTalk } from '@/lib/bot-dingtalk-state'
 import type { Bot } from '../../../../shared/bot-types'
 import { BotAppBrandLogo } from '../bots/apps/BotAppBrandLogo'
-import { connectorDescription } from '../bots/bot-connector-descriptions'
+import { connectorDescription } from '../bots/connectors/bot-connector-descriptions'
 import { BotDingTalkSetupDialog } from '../bots/dingtalk/BotDingTalkSetupDialog'
 import {
   NativeChatCardActions,

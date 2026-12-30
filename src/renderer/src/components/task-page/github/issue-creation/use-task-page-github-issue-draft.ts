@@ -1,5 +1,5 @@
 import { getTaskWorkspaceRepoForSourceRepo } from '../../../../../../shared/work-items/task-repo-selection'
-import type { TaskPageGitHubCacheReconciliationModel } from '../cache/use-task-page-github-cache-reconciliation'
+import type { TaskPageGroups } from '../../task-page-groups'
 import { useState, useMemo, useEffect } from 'react'
 import type { GitHubAssignableUser } from '../../../../../../shared/github/pull-requests/pull-request-types'
 import type { Repo } from '../../../../../../shared/repository/repo-types'
@@ -12,7 +12,6 @@ import {
 import { effectiveIssueSource } from '@/components/github/IssueSourceSelector'
 import { getTaskPageRepoSourceContext } from '../../../../lib/work-items/task-repo-source-context'
 import { appStoreActions } from '@/store/actions'
-
 export type NewIssueProvider = 'github' | 'gitlab' | 'yunxiao'
 
 export function getNewIssueProviderLabel(provider: NewIssueProvider): string {
@@ -52,9 +51,12 @@ export function buildGitLabIssueBodyWithWorkspaceContext(
   return trimmedBody ? `${trimmedBody}\n\n---\n\n${details}` : details
 }
 
-export function useTaskPageGitHubIssueDraft(model: TaskPageGitHubCacheReconciliationModel) {
-  const { settings, repos, selectedRepos, selectedWorkspaceRepos, eligibleRepos, repoSelection } =
-    model
+export function useTaskPageGitHubIssueDraft(
+  groups: Pick<TaskPageGroups, 'taskPage' | 'repoCatalog' | 'repoScope'>
+) {
+  const { settings } = groups.taskPage
+  const { repos } = groups.repoCatalog
+  const { selectedRepos, selectedWorkspaceRepos, eligibleRepos, repoSelection } = groups.repoScope
   const [newIssueOpen, setNewIssueOpen] = useState(false)
   const [newIssueTitle, setNewIssueTitle] = useState('')
   const [newIssueBody, setNewIssueBody] = useState('')
@@ -119,13 +121,13 @@ export function useTaskPageGitHubIssueDraft(model: TaskPageGitHubCacheReconcilia
   const newIssueRepoLabels = useRepoLabels(
     newIssueOpen ? (newIssueTargetRepo?.path ?? null) : null,
     newIssueOpen ? (newIssueTargetRepo?.id ?? null) : null,
-    // Mounted by the New issue click: a user act (E9).
+    // Mounted by the New issue click, so it may start a stopped WSL distro.
     { target: newIssueOpen ? newIssueRuntimeTarget : null, wakeWslDistro: true }
   )
   const newIssueRepoAssignees = useRepoAssignees(
     newIssueOpen ? (newIssueTargetRepo?.path ?? null) : null,
     newIssueOpen ? (newIssueTargetRepo?.id ?? null) : null,
-    // Mounted by the New issue click: a user act (E9).
+    // Mounted by the New issue click, so it may start a stopped WSL distro.
     { target: newIssueOpen ? newIssueRuntimeTarget : null, wakeWslDistro: true }
   )
 
@@ -180,7 +182,6 @@ export function useTaskPageGitHubIssueDraft(model: TaskPageGitHubCacheReconcilia
     clearNewIssueDraft
   ])
   return {
-    ...model,
     newIssueOpen,
     setNewIssueOpen,
     newIssueTitle,
@@ -212,4 +213,3 @@ export function useTaskPageGitHubIssueDraft(model: TaskPageGitHubCacheReconcilia
     newIssueRepoAssignees
   }
 }
-export type TaskPageGitHubIssueDraftModel = ReturnType<typeof useTaskPageGitHubIssueDraft>
