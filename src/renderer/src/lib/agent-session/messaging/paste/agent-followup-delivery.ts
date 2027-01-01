@@ -1,12 +1,12 @@
 import { applyYunxiaoRequirementPromptGate } from '../../../../../../shared/yunxiao-requirement-prompt-gate'
 import { inspectRuntimeTerminalProcess } from '@/runtime/hosted-terminals/inspection/runtime-terminal-process-inspection'
 import { pasteDraftToAgentPtyWhenReady } from '@/lib/agent-session/messaging/paste/agent-paste-draft'
-import type { TuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent'
+import type { TuiAgent } from '#shared/agent-launch/catalog/tui-agent'
 import {
   isAgentForegroundProcess,
   isAgentForegroundWrapperProcess
-} from '../../../../../../shared/agent-status/process/agent-process-recognition'
-import { isShellProcess } from '../../../../../../shared/agent-status/process/shell-process-detection'
+} from '#shared/agent-status/process/agent-process-recognition'
+import { isShellProcess } from '#shared/agent-status/process/shell-process-detection'
 
 export async function sendFollowupPromptWhenAgentReady(args: {
   ptyId: string

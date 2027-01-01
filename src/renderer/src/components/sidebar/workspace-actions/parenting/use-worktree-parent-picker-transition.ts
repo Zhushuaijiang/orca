@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from 'react'
-import type { Worktree } from '../../../../../../shared/worktree/types'
+import type { Worktree } from '#shared/worktree/types'
 import {
   getWorktreeParentPickerAnchor,
   PARENT_PICKER_EXIT_ANIMATION_MS

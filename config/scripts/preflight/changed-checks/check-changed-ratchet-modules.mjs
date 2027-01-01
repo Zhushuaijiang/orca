@@ -2,6 +2,7 @@ import { MAIN_BLOCKING_RATCHETS } from '../../static-analysis/ratchet-runner/run
 
 const FILE_COUNT_RATCHETS = [
   'check-layout-writer-ratchets.mjs',
+  'check-recurring-timer-ratchet.mjs',
   'check-render-path-translate-ratchet.mjs'
 ]
 

@@ -1,4 +1,5 @@
 import type { NativeChatBlock } from './native-chat/native-chat-types'
+import { pluginTagsPlainText } from './connectors/plugin-chat-tags'
 import { slackMarkupShownText } from './connectors/slack-message-markup'
 
 export const CONNECTOR_PROMPT_NOTE =
@@ -69,11 +70,11 @@ export function connectorMessageShown(message: ShownMessage): {
   if (shown === null || !only) {
     return { blocks }
   }
+  // Slack's markup stays in what the agent reads; the chat shows it as Slack does.
   const slack = message.asker?.source === 'slack' ? slackMarkupShownText(shown) : null
-  return {
-    blocks: blocks.map((b) => (b === only ? { ...b, text: slack ? slack.text : shown } : b)),
-    ...(slack ? { drawnMarkdown: slack.markdown } : {})
-  }
+  const plain = message.asker?.source === 'plugin' ? pluginTagsPlainText(shown) : shown
+  const updated = blocks.map((b) => (b === only ? { ...b, text: slack ? slack.text : plain } : b))
+  return slack ? { blocks: updated, drawnMarkdown: slack.markdown } : { blocks: updated }
 }
 
 /** A message's blocks as the chat shows them; see `connectorMessageShown`. */

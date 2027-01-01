@@ -1,9 +1,9 @@
 import { isTerminalInputPaused } from '../../../terminal/input/terminal-input-admission'
 import { defineMethod } from '../../core'
-import { isUntypedTerminalInput } from '../../../../../shared/terminal/input/terminal-untyped-input'
-import { applyYunxiaoRequirementPromptGate } from '../../../../../shared/yunxiao-requirement-prompt-gate'
+import { isUntypedTerminalInput } from '#shared/terminal/input/terminal-untyped-input'
+import { applyYunxiaoRequirementPromptGate } from '#shared/yunxiao-requirement-prompt-gate'
 import { assertTerminalAgentSendable } from '../../terminal/terminal-agent-send-guard'
-import { TerminalSend } from '../../../../../shared/rpc-contract/terminal/terminal-unary-params'
+import { TerminalSend } from '#shared/rpc-contract/terminal/terminal-unary-params'
 import {
   assertTerminalSendExactPtyBinding,
   canonicalMobileViewportClient,
@@ -22,6 +22,7 @@ import {
   ensureUnsupportedTerminalPromptReceipt,
   observeReplayedTerminalPrompt
 } from './terminal-prompt-receipt'
+import { answeredPromptAssertion } from './terminal-send-answered-prompt'
 import { observeQuestionAnswerSend } from './terminal-send-question-answered'
 import {
   TERMINAL_INPUT_SESSION_METHOD,
@@ -153,31 +154,19 @@ export const TERMINAL_SEND_METHODS = [
             return refusedTerminalSend(params.terminal, refusedReason)
           }
         }
-        const { requireStartupDialog } = params
-        // Checked right before the bytes go out: the card's keys are aimed from the screen it was read off.
-        const assertStartupDialogCurrent =
-          requireStartupDialog !== undefined
-            ? (ptyId?: string): void => {
-                if (
-                  !ptyId ||
-                  !runtime.parts.agents.claimStartupDialogChoice(ptyId, requireStartupDialog)
-                ) {
-                  throw new Error('terminal_guard_not_writable')
-                }
-              }
-            : undefined
+        const assertPromptCurrent = answeredPromptAssertion(params, runtime)
         const mobileFloorClientId = resolveMobileFloorClientId(driver, canonicalClient)
         const mobileFloorClaim: MobileInputFloorClaimHolder = { current: null }
         const beforeWrite =
           assertSequenceBinding ||
           assertSendPreconditions ||
-          assertStartupDialogCurrent ||
+          assertPromptCurrent ||
           (orchestrationMutation && params.agentPrompt === true)
             ? async (ptyId?: string): Promise<void> => {
                 assertSequenceBinding?.(ptyId)
                 await assertSendPreconditions?.(ptyId)
                 assertSequenceBinding?.(ptyId)
-                assertStartupDialogCurrent?.(ptyId)
+                assertPromptCurrent?.(ptyId)
                 if (orchestrationMutation && params.agentPrompt === true) {
                   markMutationEffectPossible?.()
                 }
@@ -195,8 +184,9 @@ export const TERMINAL_SEND_METHODS = [
           params.inputKind !== 'query-reply' && leaf?.ptyId && mobileFloorClientId
             ? (ptyId: string): void => {
                 const claim = runtime.parts.views.beginMobileInputFloor(ptyId, mobileFloorClientId)
-                // A send that names no client only borrowed the floor, so it finishes after that phone leaves.
-                if (!claim && canonicalClient) {
+                // A send that names no client only borrowed the floor, and one asked for whole
+                // outlives its page, so both finish after that phone leaves.
+                if (!claim && canonicalClient && !params.clearInput && !params.precedingWrites) {
                   throw new Error('mobile_input_floor_unavailable')
                 }
                 mobileFloorClaim.current = claim

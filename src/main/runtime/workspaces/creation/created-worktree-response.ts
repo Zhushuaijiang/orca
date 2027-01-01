@@ -28,7 +28,6 @@ export function buildCreatedManagedWorktreeResult<
   const { lineage, workspaceLineage } = metadataResult
   const { defaultTabs, setupTrustMismatch } = preparedSetup
   const {
-    warning,
     returnedSetup,
     didSpawnSetup,
     didSpawnStartup,
@@ -38,6 +37,10 @@ export function buildCreatedManagedWorktreeResult<
     startupTerminalPaneKey,
     startupTerminalPtyId
   } = terminalResult
+  // Last, because a phone cuts a long text at its end.
+  const warning = [terminalResult.warning, localCreate.companionSetupWarning]
+    .filter(Boolean)
+    .join(' ')
 
   return {
     worktree: {

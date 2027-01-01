@@ -2,11 +2,14 @@ import {
   cloudConversation,
   type ConnectorAsker,
   type ConnectorAnswer
-} from '../../shared/connectors/connector-cloud-contract'
-import { slackChannelPlaceOf, type SlackPlace } from '../../shared/connectors/slack-place'
+} from '#shared/connectors/connector-cloud-contract'
+import { slackChannelPlaceOf, type SlackPlace } from '#shared/connectors/slack-place'
 import type { AdmittedMessage } from '../native-chat/agent-session-wire/host/structured-agent-session-host-types'
+import type { BotRequestAsker } from '#shared/bots/access/bot-acts-for'
 import { nameLinkedPlace } from './external-conversation-place'
 import * as chatHost from './external-conversation-chat'
+import { answersNothing } from './external-conversation-direct-command'
+import { Compactions } from './external-conversation-compact'
 import { answerConversation, type AnswerMeta } from './external-conversation-answer'
 import * as aq from './external-conversation-async-questions'
 import { ChatDeliveries, type LinkableChat } from './external-conversation-chat-delivery'
@@ -77,6 +80,7 @@ export class ExternalConversationSeam {
     (key) => findLink(this.deps.store, key)?.link.account
   )
   private readonly releaseRemovals: () => void
+  private readonly compactions: Compactions
   /** Links whose chat was deleted: dropped, and the cloud told the thread is free. */
   readonly goneChats: GoneChats
 
@@ -93,6 +97,11 @@ export class ExternalConversationSeam {
       }
     })
     followUnwatchedSeam(deps, this.chatDeliveries, deps.unwatchedChatHost, this.abort.signal)
+    this.compactions = new Compactions({ ...deps, chats: deps.unwatchedChatHost }, this.signal)
+  }
+
+  flushSlackHolds(): void {
+    this.deps.flushSlackHolds?.()
   }
 
   dispose(reason: 'connectors_disabled'): void {
@@ -125,17 +134,28 @@ export class ExternalConversationSeam {
     this.resetCloudAccount()
   }
 
-  answer(
+  async answer(
     host: ExternalConversationHost,
     key: ConversationKey,
     promptId: string,
     answer: string | ConnectorAnswer,
     meta?: AnswerMeta
   ): Promise<Delivery> {
+    const given = typeof answer === 'string' ? { optionId: answer } : answer
+    if (given.text !== undefined && meta?.asker && meta.deliveryId) {
+      const words = { ...meta, text: given.text, asker: { ...meta.asker, text: given.text } }
+      // A command answers nothing: its question stays open unless its chat was cleared.
+      const asked = this.linkedChat(key)?.sessionId
+      if (await answersNothing(host.chat, key, asked, words)) {
+        return this.send(host, key, meta.deliveryId, words).then((sent) =>
+          sent.outcome === 'accepted' && !sent.cleared ? refused('prompt_unsupported') : sent
+        )
+      }
+    }
     const seam = { ...this.deps, events: this.events, send: this.send.bind(this) }
     return answerConversation(host, seam, key, {
       promptId,
-      ...(typeof answer === 'string' ? { optionId: answer } : answer),
+      ...given,
       ...meta,
       signal: this.abort.signal
     })
@@ -192,8 +212,17 @@ export class ExternalConversationSeam {
   }
 
   /** The single connector delivery the chat's running turn answers, if any. */
-  turnAnswerDeliveryId = (chats: chatHost.ConversationChatHost | undefined, sessionId: string) =>
-    chatHost.runningTurnAnswerDeliveryId(chats, sessionId, this.linkForSession(sessionId))
+  turnAnswerDeliveryId = (
+    chats: chatHost.ConversationChatHost | undefined,
+    sessionId: string,
+    workIsFor?: readonly BotRequestAsker[]
+  ) =>
+    chatHost.runningTurnAnswerDeliveryId(
+      chats,
+      sessionId,
+      this.linkForSession(sessionId),
+      workIsFor
+    )
   linkForSession = (sessionId: string) => findLinkForSession(this.deps.store, sessionId)?.link
   private turnFacts = (chats: chatHost.ConversationChatHost | undefined) =>
     chatHost.chatTurnFacts(chats, this.deps.store, (id) => this.chatDeliveries.pending(id))
@@ -218,6 +247,7 @@ export class ExternalConversationSeam {
       this.audiences.any
     ))
     this.chatDeliveries.stopFollowing()
+    this.compactions.retry()
     if (host.account) {
       claimLinks(this.deps.store, host.account)
     }
@@ -260,6 +290,8 @@ export class ExternalConversationSeam {
     return sendSeamConversation(this.deliveryContext(), host, key, deliveryId, message, prepare)
   }
 
+  compacting = (account: string): string[] => this.compactions.pending(account)
+
   /** Its delivery receipts: what an earlier process's received delivery came to (never run again),
    *  and the receipts a batch's later sends settle through (connector-delivery-batches). */
   get receipts(): DeliveryReceipts {
@@ -299,7 +331,7 @@ export class ExternalConversationSeam {
   linkChat(key: ConversationKey, chat: LinkableChat, text?: string, asker?: ConnectorAsker): void {
     const fresh = findLink(this.deps.store, key) === null
     const dropped = unlinkedByRelink(this.deps.store, key, chat)
-    const written = writeChatLink(this.deps.store, key, chat, text)
+    const written = writeChatLink(this.deps.store, key, chat, text, asker?.appName)
     dropped.forEach((d) => this.deps.onUnlinked(d))
     const linked = (asker && this.deps.slackMirror()?.opened(written, asker, fresh)) || written
     const kept = !linked ? findLink(this.deps.store, key) : null
@@ -337,7 +369,8 @@ export class ExternalConversationSeam {
       chain: this.chain,
       linked: this.linked,
       chatDeliveries: this.chatDeliveries,
-      goneChats: this.goneChats
+      goneChats: this.goneChats,
+      compactions: this.compactions
     }
   }
 }

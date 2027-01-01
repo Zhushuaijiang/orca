@@ -3,8 +3,8 @@ import type {
   AgentLaunchResult,
   AgentLaunchTarget,
   AgentLaunchModeReceipt
-} from '../../shared/agent-launch/contracts/agent-launch-intent'
-import type { GlobalSettings } from '../../shared/settings/global-settings-types'
+} from '#shared/agent-launch/contracts/agent-launch-intent'
+import type { GlobalSettings } from '#shared/settings/global-settings-types'
 import type { RuntimeKey } from '../runtime/construction/runtime-key'
 import type { readAgentLaunchModeSettings, AgentLaunchModeVocabulary } from './agent-launch-mode'
 import type { CreateSupportRuntime } from './agent-launch-support-place'

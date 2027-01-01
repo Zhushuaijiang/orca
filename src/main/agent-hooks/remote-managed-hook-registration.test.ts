@@ -41,7 +41,7 @@ describe('remote managed hook installer registration', () => {
     const servicesByAgent = new Map<string, { installRemote?: unknown }>([
       ['claude', claudeHookService],
       ['openclaude', openClaudeHookService],
-      ['codex', codexHookService],
+      ['codex', codexHookService as { installRemote?: unknown }],
       ['gemini', geminiHookService],
       ['qoder', qoderHookService],
       ['qoder-cn', qoderCnHookService],

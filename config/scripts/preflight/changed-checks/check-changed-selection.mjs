@@ -51,6 +51,7 @@ const RATCHET_INPUTS = {
   'check-cloud-file-size-ratchet.mjs': ['cloud/', '.oxlintrc.json'],
   'check-compat-tag-ratchet.mjs': ['src/', 'mobile/', 'cloud/'],
   'check-e2e-typecheck-ratchet.mjs': ['tests/', 'config/tsconfig.e2e.json'],
+  'check-event-delivery-rule-ratchet.mjs': ['src/shared/'],
   'check-focus-read-ratchet.mjs': ['src/renderer/src/', 'src/shared/'],
   'check-host-list-render-ratchet.mjs': ['src/renderer/src/'],
   'check-id-only-store-write-ratchet.mjs': ['src/main/persistence/'],
@@ -84,7 +85,7 @@ const RATCHET_INPUTS = {
     'src/shared/',
     'src/cli/'
   ],
-  'check-relative-shared-import-ratchet.mjs': ['src/'],
+  'check-relative-shared-import-ratchet.mjs': ['src/', 'tests/', 'mobile/'],
   'check-render-write-ratchet.mjs': ['src/renderer/src/', 'mobile/src/'],
   'check-render-path-translate-ratchet.mjs': ['src/renderer/src/'],
   'check-repo-host-read-ratchet.mjs': ['src/cli/', 'src/main/', 'src/shared/'],
@@ -146,6 +147,7 @@ export const VERIFY_CHECKS = [
       'config/scripts/plugin-authoring/rpc-catalog/generate-rpc-params-catalog.mjs',
       '--check'
     ],
+    productOnly: true,
     inputs: ['src/main/runtime/rpc/', 'src/shared/']
   },
   {
@@ -489,6 +491,7 @@ const PRODUCT_RATCHETS = new Set([
   'check-bot-card-field-reader-ratchet.mjs',
   'check-compat-tag-ratchet.mjs',
   'check-direct-link-open-ratchet.mjs',
+  'check-event-delivery-rule-ratchet.mjs',
   'check-focus-read-ratchet.mjs',
   'check-folder-cycle-ratchet.mjs',
   'check-hand-typed-rpc-reply-ratchet.mjs',

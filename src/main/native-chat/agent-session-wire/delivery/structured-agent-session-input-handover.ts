@@ -3,7 +3,7 @@ import {
   createFreshInputAdmission
 } from './structured-agent-session-fresh-input-admission'
 import { StructuredAgentSessionInputNotAdmitted } from './structured-agent-session-input-admission'
-import type { AgentJournalSubmission } from '../../../../shared/agent-session/journal/agent-session-journal-types'
+import type { AgentJournalSubmission } from '#shared/agent-session/journal/agent-session-journal-types'
 import {
   launchRefreshDue,
   type StructuredAgentSessionDeliveryLoopDeps

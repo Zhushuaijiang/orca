@@ -1,19 +1,24 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { agentSessionFailureFact } from '../../shared/agent-session/failures/agent-session-failure'
-import { agentSessionFailureWords } from '../../shared/agent-session/failures/agent-session-failure-words'
-import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { connectorMessageShown } from '../../shared/connector-asker-prompt'
-import type { ConnectorAsker } from '../../shared/connectors/connector-cloud-contract'
-import { agentSessionAttachmentUploadIdOfPath } from '../../shared/agent-session/agent-session-attachments'
-import { formatNativeChatFileReference } from '../../shared/native-chat/input/composer/agent-image-paste'
+import { agentSessionFailureFact } from '#shared/agent-session/failures/agent-session-failure'
+import { agentSessionFailureWords } from '#shared/agent-session/failures/agent-session-failure-words'
+import type { AgentJournalMessageItem } from '#shared/agent-session/journal/agent-session-journal-types'
+import { connectorMessageShown } from '#shared/connector-asker-prompt'
+import type { ConnectorAsker } from '#shared/connectors/connector-cloud-contract'
+import { agentSessionAttachmentUploadIdOfPath } from '#shared/agent-session/agent-session-attachments'
+import { formatNativeChatFileReference } from '#shared/native-chat/input/composer/agent-image-paste'
 import { AgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store'
 import { agentSessionAttachmentStoreRoot } from '../native-chat/agent-session-attachments/agent-session-attachment-references'
+import { AgentSessionAttachmentExpiredError } from '../native-chat/agent-session-attachments/agent-session-attachment-claims'
 import { DINGTALK_INBOUND_FILES_NOTE } from '../dingtalk/dingtalk-inbound-files'
 import {
   createQueuedMessageTestRig,
+  QUEUED_RIG_CALLER,
   type QueuedMessageTestRig
 } from '../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig.test-fixture'
-import { HOST_TEST_SESSION as SESSION } from '../native-chat/agent-session-wire/host/testing/structured-agent-session-host-test-data.test-fixture'
+import {
+  HOST_TEST_SESSION as SESSION,
+  hostTestOperationId
+} from '../native-chat/agent-session-wire/host/testing/structured-agent-session-host-test-data.test-fixture'
 import type { StructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { ChatDeliveries, type LinkableChat } from './external-conversation-chat-delivery'
 import type { ConversationChat, ConversationChatHost } from './external-conversation-chat'
@@ -59,10 +64,16 @@ async function journal() {
 async function failedStart(
   deliveries: ChatDeliveries,
   text: string,
-  key: { source: 'slack' | 'dingtalk'; externalId: string } = KEY
+  askerOrKey?: ConnectorAsker | { source: 'slack' | 'dingtalk'; externalId: string },
+  asker?: ConnectorAsker
 ): Promise<string> {
+  const isKey = askerOrKey !== undefined && 'source' in askerOrKey
+  const key = isKey ? askerOrKey : KEY
+  const resolvedAsker = isKey ? asker : askerOrKey
   const sent = await deliveries.deliver(chatHost(rig!.host), key, CHAT, {
     text,
+    ...(resolvedAsker ? { asker: resolvedAsker } : {}),
+    reply: { account: 'a' },
     deliveryId: `d-${text}`,
     signal: new AbortController().signal
   })
@@ -115,6 +126,74 @@ it('carries the failed message into the next one through send admission, once', 
     consumedAs: next.id
   })
   expect(await (await journal()).queuedMessages.returned()).toEqual([])
+})
+
+it.each([
+  ['the same person', 'U_DANA', 0],
+  ['another person', 'U_MAYA', 1]
+])('a failed message waits for its own asker: %s', async (_, userId, waiting) => {
+  rig = await createQueuedMessageTestRig({ starting: true })
+  const deliveries = new ChatDeliveries(vi.fn())
+  const asker = (id: string, text: string): ConnectorAsker => ({
+    userId: id,
+    name: id,
+    role: 'member',
+    text,
+    place: { kind: 'public_channel', id: 'C1' },
+    context: []
+  })
+  await failedStart(deliveries, 'root', asker('U_DANA', 'root'))
+  await deliveries.deliver(chatHost(rig.host), KEY, CHAT, {
+    text: 'next',
+    asker: asker(userId, 'next'),
+    deliveryId: 'd-next',
+    signal: new AbortController().signal
+  })
+  expect((await lastSent()).body.carriedCards ?? []).toHaveLength(1 - waiting)
+  expect(await (await journal()).queuedMessages.returned()).toHaveLength(waiting)
+})
+
+/** Someone rewords a waiting message from another device. */
+async function reword(messageId: string, text: string) {
+  const edit = {
+    messageId,
+    expectedBodyFingerprint: (await (await journal()).queuedMessages.get(messageId))!.fingerprint,
+    text
+  }
+  return rig!.host.queued.queuedMessageUpdate(QUEUED_RIG_CALLER, {
+    ...edit,
+    typedBy: { by: 'device', deviceId: 'phone' },
+    envelope: rig!.envelope(edit, 'agentSession.queuedMessageUpdate', hostTestOperationId())
+  })
+}
+
+it('a waiting message stays its asker’s until a reworded one is saved', async () => {
+  rig = await createQueuedMessageTestRig({ starting: true })
+  const deliveries = new ChatDeliveries(vi.fn())
+  const id = await failedStart(deliveries, 'asked')
+  const names = () => {
+    deliveries.admit(SESSION, 'd-asked')
+    const named = deliveries.started(SESSION, AFTER_EVERY_SEND)
+    deliveries.origin(SESSION, AFTER_EVERY_SEND)
+    return named
+  }
+  const { queuedMessages } = await journal()
+  vi.spyOn(queuedMessages, 'update').mockRejectedValueOnce(
+    new AgentSessionAttachmentExpiredError([])
+  )
+  expect(await reword(id, 'other words')).toMatchObject({ ok: false })
+  expect(names()).toBe('d-asked')
+  expect(await reword(id, 'other words')).toMatchObject({ value: { status: 'updated' } })
+  expect(names()).toBeUndefined()
+})
+
+it('a message reworded after its start failed reads as the words that were sent', async () => {
+  rig = await createQueuedMessageTestRig({ starting: true })
+  const id = await failedStart(new ChatDeliveries(vi.fn()), 'before')
+  await reword(id, 'after')
+  expect(await rig.sendNow(id)).toMatchObject({ ok: true })
+  const body = await (await journal()).reads.submissionBody(id, { family: true })
+  expect(body?.typedBy).toMatchObject({ by: 'device' })
 })
 
 it('a Retry racing the send leaves the delivery its own turn, not the Retry’s', async () => {
@@ -187,10 +266,6 @@ it('injects stored DingTalk files as @path + degradation lines inside fenced ask
   const deliveries = new ChatDeliveries(link)
   const dtKey = { source: 'dingtalk' as const, externalId: 'dt:cid-1:dm:staff-owner' }
 
-  // Seed a returned card on the SAME DingTalk conversation so attempt 1 truly hits continuationSuperseded!
-  const root = await failedStart(deliveries, 'earlier-failed', dtKey)
-  link.mockClear()
-
   const asker: ConnectorAsker = {
     userId: 'staff-owner',
     name: '张三',
@@ -199,6 +274,13 @@ it('injects stored DingTalk files as @path + degradation lines inside fenced ask
     text: '[发送了文件：architecture.md]',
     context: []
   }
+
+  // Seed a returned card on the SAME DingTalk conversation and asker so attempt 1 truly hits continuationSuperseded!
+  const root = await failedStart(deliveries, 'earlier-failed', dtKey, {
+    ...asker,
+    text: 'earlier-failed'
+  })
+  link.mockClear()
 
   let sendAttempts = 0
   const chats = chatHost(rig.host, async (attempt) => {
@@ -238,8 +320,12 @@ it('injects stored DingTalk files as @path + degradation lines inside fenced ask
     await j.reads.historySourceItems(fingerprints.map((f) => f.clientMessageId))
   ).flatMap((item) => (item.body.kind === 'message' ? [item.body] : []))
   const queuedBodies = (await j.queuedMessages.list()).map((card) => card.body)
+  const refNormal = formatNativeChatFileReference(storedNormal)
+  const refSpaced = formatNativeChatFileReference(storedSpaced)
   const body = [...sentBodies, ...queuedBodies].find(
-    (candidate) => candidate.asker?.source === 'dingtalk'
+    (candidate) =>
+      candidate.asker?.source === 'dingtalk' &&
+      candidate.blocks.some((block) => block.type === 'text' && block.text.includes(refNormal))
   )
   expect(body).toBeDefined()
   if (!body) {
@@ -248,9 +334,6 @@ it('injects stored DingTalk files as @path + degradation lines inside fenced ask
   const textBlocks = body.blocks.filter((block) => block.type === 'text')
   expect(textBlocks).toHaveLength(1)
   const prompt = textBlocks[0]!.text
-
-  const refNormal = formatNativeChatFileReference(storedNormal)
-  const refSpaced = formatNativeChatFileReference(storedSpaced)
   expect(refNormal).toBe(`@${storedNormal}`)
   expect(refSpaced).toBe(`@"${storedSpaced}"`)
 

@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi, onTestFinished } from 'vitest'
-import type { BotTools, BotToolProblem } from '../../../shared/bot-tools'
-import type { ComposioConnection } from '../../../shared/composio/composio-apps'
-import { BOTS_SHARE_WORKSPACES_CAPABILITY } from '../../../shared/bot-runtime-capabilities'
+import type { BotTools, BotToolProblem } from '#shared/bot-tools'
+import type { ComposioConnection } from '#shared/composio/composio-apps'
+import { BOTS_SHARE_WORKSPACES_CAPABILITY } from '#shared/bot-runtime-capabilities'
 import { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { RpcCallerScope } from '../../runtime/rpc/callers/rpc-caller-scope'
 import { RpcDispatcher } from '../../runtime/rpc/dispatcher'
@@ -24,11 +24,8 @@ import type * as setupHomes from '../../composio/composio-setup-homes'
 import { makeTestBot } from '../core/bot.test-fixture'
 import { applyBotUpdates } from '#shared/rpc-contract/bots-params'
 import { ownerWindowProbe } from './owner-window-probe.test-support'
-import {
-  BOT_WAKE_CONNECTION_FIELDS,
-  type Bot,
-  type BotWakeConnectionField
-} from '#shared/bot-types'
+import { BOT_WAKE_CONNECTION_FIELDS, type Bot } from '#shared/bot-types'
+import { TEAMMATE_CONNECTOR_LINKS } from './teammate-connector-links.test-support'
 import { CONNECTOR_SOURCES } from '#shared/connectors/external-conversation-link'
 import { startLarkQrSession } from '../../lark/lark-setup-service'
 import type * as larkRegister from '../../lark/lark-register-client'
@@ -40,6 +37,9 @@ import { runBotsDbWorkerInProcess } from '../work/bot-work-worker.test-fixture'
 import { closeBotsDbStores } from '../db-worker/bots-db-worker-entry'
 import { withInMemorySessions } from '../../runtime/construction/test-context/in-memory-session-store-fixture'
 
+vi.hoisted(() => {
+  vi.stubGlobal('ORCA_CHAT_APP_PLUGINS', 'main')
+})
 const ALL_RPC_METHODS = await loadAllRpcMethods()
 
 // Setup Homes kept in a folder of the test's own, as a restart reads them back.
@@ -415,7 +415,7 @@ it('holds a teammate’s Slack member lookup to the shared agent’s own Slack w
   }
 })
 
-it('refuses a teammate “It’s me” in Teams, which links the owner’s account, and shows them the company by its name', async () => {
+it('refuses a teammate “Link Orca account” in Teams, which links the owner’s account, and shows them the company by its name', async () => {
   const handled = vi.spyOn(runtime.parts.bots, 'getConnectorCloud').mockReturnValue(null)
   // Called straight, whatever a screen hides.
   expect(await refusalOf('bots.teams.linkMe', { pressed: 'sealed' })).toBe('refused')
@@ -540,28 +540,6 @@ it('answers a pressed card only in the presser’s Home, and holds an app for on
   expect(reached.list).toEqual(answers('mate-home', 'account:acct-mate'))
 })
 
-// Each value the owner's record or host holds that no teammate may read says SECRET.
-const TEAMS_COMPANY = '11111111-1111-4111-8111-111111111111'
-const LINKS: { [Field in BotWakeConnectionField]-?: Bot[Field] } = {
-  slack: { appId: 'A1', teamId: 'T1', ownerUserId: 'SECRET' },
-  slackApps: [{ appId: 'A1', teamId: 'T1', ownerUserId: 'SECRET' }],
-  linear: { workspaceId: 'L1', workspaceName: 'Acme', ownerUserId: 'SECRET' },
-  linearWorkspaces: [{ workspaceId: 'L1', workspaceName: 'Acme', ownerUserId: 'SECRET' }],
-  github: {},
-  dingtalk: {
-    clientId: 'dt-1',
-    appName: 'DingBot',
-    accessMode: 'allowlist',
-    ownerStaffId: 'SECRET',
-    connectedAt: 1
-  },
-  discordServers: [{ guildId: '123456789012345678', guildName: 'Acme', ownerUserId: 'SECRET' }],
-  teamsCompanies: [
-    { companyId: TEAMS_COMPANY, state: 'installed', since: 1, ownerUserId: 'SECRET' }
-  ],
-  telegramBots: [{ telegramBotId: '7001', botUsername: 'scout_bot', ownerUserId: 'SECRET' }],
-  larkApps: [{ appId: 'cli_shared', region: 'lark', ownerUserId: 'SECRET' }]
-}
 const OTHER: Bot = makeTestBot({
   id: 'owners-other-agent',
   telegramBots: [{ telegramBotId: '7002', botUsername: 'other_bot' }],
@@ -570,7 +548,7 @@ const OTHER: Bot = makeTestBot({
     { companyId: '22222222-2222-4222-8222-222222222222', state: 'installed', since: 1 }
   ]
 })
-const LINKED: Bot = { ...AGENT, ...LINKS }
+const LINKED: Bot = { ...AGENT, ...TEAMMATE_CONNECTOR_LINKS }
 
 /** Two agents of the owner on one computer, each with its own Telegram bot and Lark app. */
 function twoLinkedAgents(): void {
@@ -623,8 +601,10 @@ it('shows a teammate every connector the shared agent has, so a new one can’t 
   for (const field of BOT_WAKE_CONNECTION_FIELDS) {
     expect([field, bots[0]?.[field]]).toEqual([field, expect.anything()])
   }
-  // iMessage answers only the owner's own phone number, so it has no teammate view.
-  for (const source of CONNECTOR_SOURCES.filter((entry) => entry !== 'imessage')) {
+  // iMessage answers only the owner's phone and DingTalk is local host-only (not shared with teammates).
+  for (const source of CONNECTOR_SOURCES.filter(
+    (entry) => entry !== 'imessage' && entry !== 'dingtalk'
+  )) {
     const method = `bots.${source}.state`
     const params = ['slack', 'teams'].includes(source) ? { botId: LINKED.id } : null
     expect([method, await refusalOf(method, params)]).toEqual([method, null])
@@ -854,5 +834,10 @@ it('never lets a teammate overwrite unreadable credentials, which every agent sh
   expect(await call(TEAMMATE, 'bots.lark.startQr', { botId: LINKED.id, region: 'lark' })).toEqual(
     refused
   )
+  runtime.parts.bots.chatAppHostLifecycle = fake(lifecycle)
+  onTestFinished(() => void (runtime.parts.bots.chatAppHostLifecycle = null))
+  const login = { pluginKey: 'acme.my-app', app: 'my-app', login: { token: 't' } }
+  const replace = { botId: LINKED.id, ...login, replaceUnreadable: true }
+  expect(await call(TEAMMATE, 'bots.plugin.connect', replace)).toEqual(refused)
   expect(recoverWith).not.toHaveBeenCalled()
 })

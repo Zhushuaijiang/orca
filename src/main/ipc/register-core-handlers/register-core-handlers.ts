@@ -36,6 +36,8 @@ import {
 } from '../../ai-vault/discovery/ai-vault-session-sources-registry'
 import { registerLazyNativeChatHandlers } from '../lazy-native-chat-handlers'
 import { registerLazyNativeChatFrameCaptureHandler } from '../../window/capture/lazy-native-chat-frame-capture'
+import { settleWithinMs } from '../../startup/quit/quit-teardown-deadline'
+import { WILL_QUIT_TEARDOWN_DEADLINE_MS } from '#shared/app-lifecycle/shutdown/quit-teardown-deadline'
 import { registerNotificationHandlers } from '../notifications/notifications'
 import { registerLazyBrowserHubHandlers } from '../browser/lazy-browser-hub-ipc'
 import { registerSessionHandlers } from '../session'
@@ -51,16 +53,19 @@ import { registerLazyKeybindingHandlers } from '../lazy-keybindings-handlers'
 import { registerTelemetryHandlers } from '../telemetry'
 import { isTrustedBrowserRenderer } from '../browser/browser-renderer-trust'
 import { registerLazyPluginHandlers } from '../plugins/lazy-plugins-ipc'
-import { registerUIHandlers } from '../ui'
+import { sendToAllFullWindows } from '../../window/app-window-routing'
+import { isFullTrustUIRenderer, isFullTrustUIRendererMainFrame, registerUIHandlers } from '../ui'
 import { registerLazyEmulatorHandlers } from '../emulator/lazy-emulator-handlers'
 import { registerLazySpeechHandlers } from '../lazy-speech-handlers'
-import { registerOrcaProfileHandlers } from '../profiles/orca-profiles'
+import { scheduleProfileRelaunch } from '../profiles/orca-profile-relaunch'
+import { registerDesktopOrcaProfileHandlers } from '../profiles/orca-profiles'
 import { registerLazyCodexAccountHandlers } from '../accounts/lazy-codex-accounts-handlers'
 import { registerAgentHookHandlers } from '../agent-hooks/agent-hooks'
 import { tagAgentStatusSnapshotForSender } from '../runtime-client/backend-core-ipc-forwarding'
 import { getPtyIdForPaneKey } from '../../pty/pane/key-state'
 import { registerLazyClaudeAccountHandlers } from '../accounts/lazy-claude-accounts-handlers'
 import { registerUpdaterHandlers } from '../../updater/lifecycle/updater-ipc-handlers'
+import { isHostWindowDocument } from '../runtime-environments/host-window-document'
 import { registerLazyClipboardHandlers } from '../../window/clipboard/lazy-clipboard-ipc-handlers'
 import type { RateLimitService } from '../../rate-limits/service/rate-limit-service'
 import type { CodexAccountService } from '../../codex-accounts/service'
@@ -82,22 +87,39 @@ import { registerLazySetupIpcHandlers } from './lazy-setup-ipc-handlers'
 
 let registration: Promise<void> | null = null
 
-export async function registerCoreHandlers(
-  store: Store,
-  runtime: OrcaRuntimeService,
-  stats: StatsCollector,
-  codexAccounts: CodexAccountService,
-  claudeAccounts: ClaudeAccountService,
-  rateLimits: RateLimitService,
-  automations?: Pick<AutomationService, 'externalProbePriority'>,
-  commitMessageAgentEnv?: CommitMessageAgentEnvironmentResolvers,
-  agentAwakeService?: AgentAwakeService,
-  crashReports?: CrashReportStore,
-  keybindings?: KeybindingService,
-  lifecycleOptions: CoreHandlerLifecycleOptions = {},
-  pluginService?: PluginService,
+type CoreHandlerServices = {
+  store: Store
+  runtime: OrcaRuntimeService
+  stats: StatsCollector
+  codexAccounts: CodexAccountService
+  claudeAccounts: ClaudeAccountService
+  rateLimits: RateLimitService
+  automations?: Pick<AutomationService, 'externalProbePriority'>
+  commitMessageAgentEnv?: CommitMessageAgentEnvironmentResolvers
+  agentAwakeService?: AgentAwakeService
+  crashReports?: CrashReportStore
+  keybindings?: KeybindingService
+  lifecycleOptions?: CoreHandlerLifecycleOptions
+  pluginService?: PluginService
   marketplaceServices?: PluginMarketplaceHandlerServicesSource
-): Promise<void> {
+}
+
+export async function registerCoreHandlers({
+  store,
+  runtime,
+  stats,
+  codexAccounts,
+  claudeAccounts,
+  rateLimits,
+  automations,
+  commitMessageAgentEnv,
+  agentAwakeService,
+  crashReports,
+  keybindings,
+  lifecycleOptions = {},
+  pluginService,
+  marketplaceServices
+}: CoreHandlerServices): Promise<void> {
   const { rendererCheckpoint } = lifecycleOptions
   if (!rendererCheckpoint) {
     throw new Error('Renderer shutdown checkpoint must be composed before core handlers')
@@ -113,14 +135,31 @@ export async function registerCoreHandlers(
         // Settle both first: a failed dismissal close must not cut the cookie save short.
         const [dismissals] = await Promise.allSettled([
           closeNotificationDismissalsBeforeRelaunch(runtime),
-          flushStartedBrowserSessionCookiesBeforeExit()
+          flushStartedBrowserSessionCookiesBeforeExit(),
+          settleWithinMs(
+            lifecycleOptions.getPluginService?.()?.closeConnections() ?? Promise.resolve(),
+            WILL_QUIT_TEARDOWN_DEADLINE_MS
+          )
         ])
         if (dismissals.status === 'rejected') {
           throw dismissals.reason
         }
       }
     })
-    registerBunAotRuntimeHandlers(store)
+    registerBunAotRuntimeHandlers(
+      store,
+      {
+        handle(channel, handler) {
+          ipcMain.handle(channel, (event) => {
+            if (!isFullTrustUIRenderer(event.sender)) {
+              throw new Error('Unauthorized renderer')
+            }
+            return handler(event)
+          })
+        }
+      },
+      sendToAllFullWindows
+    )
     registerWslDistroUnregisteredHandler(ipcMain)
     registerLazyRareIpcHandlers(store)
     registerLazySetupIpcHandlers(store, codexAccounts, keybindings)
@@ -172,6 +211,11 @@ export async function registerCoreHandlers(
     }
     if (pluginService || lifecycleOptions.ensurePluginsInitialized) {
       registerLazyPluginHandlers({
+        ipc: ipcMain,
+        getUserDataPath: () => app.getPath('userData'),
+        getAppVersion: () => app.getVersion(),
+        loadFrameHost: () =>
+          import('../../plugins/panels/guest-isolation/plugin-frame-guest-sessions'),
         store,
         getPluginService: resolvePluginService,
         isPluginInitializationInFlight: lifecycleOptions.isPluginInitializationInFlight,
@@ -197,7 +241,9 @@ export async function registerCoreHandlers(
     if (!orcaAccount) {
       throw new Error('Orca account service must be initialized before core handlers')
     }
-    registerOrcaProfileHandlers(store, orcaAccount, {
+    registerDesktopOrcaProfileHandlers(ipcMain, orcaAccount, isFullTrustUIRendererMainFrame, {
+      store,
+      scheduleProfileRelaunch,
       onBeforeRelaunch: lifecycleOptions.onBeforeRelaunch,
       onRelaunchCommitted: lifecycleOptions.onRelaunchCommitted
     })
@@ -267,18 +313,9 @@ export async function registerCoreHandlers(
       registerNonWindowsWslIpcStubs()
     }
     installProjectRuntimeGitRouter(store)
-    registerLazyEphemeralVmHandlers(store, async () => {
-      const existing = resolvePluginService()
-      if (existing) {
-        return existing
-      }
-      if (
-        store.getSettings().pluginSystemEnabled === true &&
-        lifecycleOptions.ensurePluginsInitialized
-      ) {
-        return (await lifecycleOptions.ensurePluginsInitialized()) ?? undefined
-      }
-      return undefined
+    registerLazyEphemeralVmHandlers(store, ipcMain, {
+      getPluginService: resolvePluginService,
+      ensurePluginsInitialized: lifecycleOptions.ensurePluginsInitialized
     })
     // Session history and terminal resume are not chats; skip booting an empty chat journal host.
     const ensureStructuredSessionOwnership = async () => {
@@ -299,6 +336,7 @@ export async function registerCoreHandlers(
     registerLazyNativeChatHandlers(ipcMain)
     registerLazyNativeChatFrameCaptureHandler()
     registerLazyClipboardHandlers((path) => resolveDesktopAuthorizedPath(path, store), {
+      isHostWindowDocument,
       localChatAttachmentStore: async () => {
         const [
           { ensureStructuredAgentSessionHostUnlessRefused },

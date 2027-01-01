@@ -75,7 +75,8 @@ export function createStructuredAgentSessionInputContinuation(input: {
   return async (signal, rebind, reason = 'auto') => {
     const failed = (cause: StartFailure['cause'], fence: number, startKey = next.clientMessageId) =>
       failedStructuredAgentSessionInputContinuation(
-        session.journal,
+        session,
+        next.clientMessageId,
         failureTextContext,
         cause,
         fence,

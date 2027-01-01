@@ -43,7 +43,6 @@ export type {
   GitHubPRStackEntry,
   GitHubViewer,
   IssueInfo,
-  IssueState,
   PRConflictSummary,
   PRInfo,
   PRMergeableState,
@@ -68,10 +67,8 @@ export type {
   GitLabCommentResult,
   GitLabDiscussionResolveResult,
   GitLabIssueInfo,
-  GitLabIssueState,
   GitLabIssueUpdate,
   GitLabJobTraceResult,
-  GitLabMRApprovalRule,
   GitLabMRApprovalState,
   GitLabMRFile,
   GitLabMRInlineCommentInput,
@@ -81,12 +78,9 @@ export type {
   GitLabPipelineJob,
   GitLabProjectRef,
   GitLabProjectSettings,
-  GitLabRateLimitBucket,
   GitLabRateLimitSnapshot,
-  GitLabReaction,
   GitLabRetryJobResult,
   GitLabTodo,
-  GitLabTodoTargetType,
   GitLabViewer,
   GitLabWorkItem,
   GitLabWorkItemDetails,
@@ -94,7 +88,6 @@ export type {
   MRComment,
   MRInfo,
   MRListState,
-  MRMergeableState,
   MRState
 } from './gitlab/gitlab-types'
 export type {
@@ -135,11 +128,7 @@ export type {
   LinearCustomViewSummary,
   LinearProjectDetail,
   LinearProjectMemberSummary,
-  LinearProjectMilestoneSummary,
-  LinearProjectResourceSummary,
-  LinearProjectStatusSummary,
   LinearProjectSummary,
-  LinearProjectUpdateSummary
 } from './linear/project-types'
 export type {
   LinearCollectionResult,
@@ -197,7 +186,6 @@ export type {
   LocalBaseRefRefreshResult,
   LocalBaseRefUpdateSuggestion,
   WorktreeBaseStatusEvent,
-  WorktreeBaseStatusKind,
   WorktreeRemoteBranchConflictEvent
 } from './worktree/base-refs/base-ref-drift-types'
 export type {

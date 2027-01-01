@@ -66,7 +66,7 @@ describe('Yunxiao todo pool automation service', () => {
       agentId: 'codex',
       projectId: 'r1',
       workspaceMode: 'existing',
-      workspaceId: 'wt1',
+      workspaceId: 'r1::/repo',
       timezone: 'UTC',
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
@@ -76,7 +76,7 @@ describe('Yunxiao todo pool automation service', () => {
       finishDelivery = resolve
     })
     const launch = vi.fn<AutomationLauncher>(async () => ({
-      workspaceId: 'wt1',
+      workspaceId: 'r1::/repo',
       terminalSessionId: 'tab-1',
       delivery
     }))
@@ -114,7 +114,7 @@ describe('Yunxiao todo pool automation service', () => {
     await service.markDispatchResult({
       runId: run.id,
       status: 'completed',
-      workspaceId: 'wt1'
+      workspaceId: 'r1::/repo'
     })
     finishDelivery({ error: null })
     await service.runInAutomationLane(automation.id, async () => undefined)
@@ -144,13 +144,13 @@ describe('Yunxiao todo pool automation service', () => {
       agentId: 'codex',
       projectId: 'r1',
       workspaceMode: 'existing',
-      workspaceId: 'wt1',
+      workspaceId: 'r1::/repo',
       timezone: 'UTC',
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
     })
     const launch = vi.fn<AutomationLauncher>(async () => ({
-      workspaceId: 'wt1',
+      workspaceId: 'r1::/repo',
       terminalSessionId: 'tab-1'
     }))
     const service = new AutomationService(store, {
@@ -188,7 +188,7 @@ describe('Yunxiao todo pool automation service', () => {
       agentId: 'codex',
       projectId: 'r1',
       workspaceMode: 'existing',
-      workspaceId: 'wt1',
+      workspaceId: 'r1::/repo',
       timezone: 'UTC',
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
@@ -208,7 +208,7 @@ describe('Yunxiao todo pool automation service', () => {
     store.updateAutomationRun({
       runId: run.id,
       status: 'dispatched',
-      workspaceId: 'wt1',
+      workspaceId: 'r1::/repo',
       terminalSessionId: 'tab-1',
       terminalPaneKey: 'tab-1:pane-1',
       error: null
@@ -218,7 +218,7 @@ describe('Yunxiao todo pool automation service', () => {
     await service.markDispatchResult({
       runId: run.id,
       status: 'completed',
-      workspaceId: 'wt1',
+      workspaceId: 'r1::/repo',
       terminalSessionId: 'tab-1',
       terminalPaneKey: 'tab-1:pane-1',
       error: null
@@ -242,13 +242,13 @@ describe('Yunxiao todo pool automation service', () => {
       agentId: 'codex',
       projectId: 'r1',
       workspaceMode: 'existing',
-      workspaceId: 'wt1',
+      workspaceId: 'r1::/repo',
       timezone: 'UTC',
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       dtstart: new Date('2026-05-14T00:00:00Z').getTime()
     })
     const launch = vi.fn<AutomationLauncher>(async () => ({
-      workspaceId: 'wt1',
+      workspaceId: 'r1::/repo',
       terminalSessionId: 'tab-1'
     }))
     const service = new AutomationService(store, {

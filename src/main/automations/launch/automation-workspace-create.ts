@@ -1,24 +1,24 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isTuiAgent } from '#shared/agent-launch/catalog/tui-agent-config'
-import type { AgentLaunchPreferences } from '../../../shared/agent-session/lifecycle/operations/agent-session-host-authority'
-import { automationTerminalLaunchInputs } from '../../../shared/automations/launch/automation-launch-setup'
+import type { AgentLaunchPreferences } from '#shared/agent-session/lifecycle/operations/agent-session-host-authority'
+import { automationTerminalLaunchInputs } from '#shared/automations/launch/automation-launch-setup'
 import { hostQualifiedRepoSelector } from '../../runtime/workspaces/catalog/runtime-repo-selector'
-import { getRepoExecutionHostId } from '../../../shared/execution-host/execution-host'
-import type { Automation } from '../../../shared/automations/automation-definition'
-import type { AutomationRun } from '../../../shared/automations/history/automation-run'
-import { buildAutomationWorkspaceProvenance } from '../../../shared/automations/ownership/automation-workspace-provenance'
-import type { Repo } from '../../../shared/repository/repo-types'
-import { tokenizeStartupCommand } from '../../../shared/agent-launch/startup/tui-agent-startup-shell'
+import { getRepoExecutionHostId } from '#shared/execution-host/execution-host'
+import type { Automation } from '#shared/automations/automation-definition'
+import type { AutomationRun } from '#shared/automations/history/automation-run'
+import { buildAutomationWorkspaceProvenance } from '#shared/automations/ownership/automation-workspace-provenance'
+import type { Repo } from '#shared/repository/repo-types'
+import { tokenizeStartupCommand } from '#shared/agent-launch/startup/tui-agent-startup-shell'
 import { getSystemCodexHomePath } from '../../codex/configuration/homes/codex-home-paths'
 import {
   readCodexTopLevelModel,
   readCodexTopLevelModelProvider
 } from '../../codex/structured/launch/codex-model-provider-config'
 import type { Store } from '../../persistence/loading-store/store'
-import { isFolderRepo } from '../../../shared/repository/repo-kind'
+import { isFolderRepo } from '#shared/repository/repo-kind'
 import type { RuntimeManagedWorktreeCreateArgs } from '../../runtime/workspaces/creation/runtime-managed-worktree-create-types'
-import { foldLatinAccents } from '../../../shared/text/latin-accent-folding'
+import { foldLatinAccents } from '#shared/text/latin-accent-folding'
 
 type HeadlessAutomationRunForWorkspace = Pick<AutomationRun, 'id' | 'title' | 'scheduledFor'>
 

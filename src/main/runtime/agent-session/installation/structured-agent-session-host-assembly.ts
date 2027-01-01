@@ -169,6 +169,7 @@ export async function installOnJournal(
   )
   const providerNaming = createStructuredAgentSessionProviderNaming({
     adapter,
+    store,
     logger: deps.logger
   })
   const isReadOnly = (sessionId: string): boolean =>

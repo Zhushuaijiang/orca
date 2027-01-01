@@ -28,8 +28,10 @@ import {
 import { resolveLocalGitUsername } from '../../../git/repositories/git-username'
 import {
   computeWorkspaceRootAsync,
-  getWorktreePathSettings
+  getWorktreePathSettings,
+  hasRepoWorktreeBasePath
 } from '../../../workspaces/paths/worktree-logic'
+import { resolveCreateWorkspaceRoot } from '../../../workspaces/creation/create-workspace-root'
 import {
   resolveLocalWorktreeCreateBase,
   type RemoteTrackingBaseProbes
@@ -127,6 +129,10 @@ async function performRuntimeLocalWorktreeCreate<T>(
   const gitExecOptions = getLocalProjectGitExecOptions(store, repo)
   const worktreeGitOptions = getLocalProjectWorktreeGitOptions(store, repo)
   args.timing.recordExecutionHost(localWorktreeCreateExecutionHost(gitExecOptions))
+  if (!hasRepoWorktreeBasePath(repo)) {
+    // Refuses an unreadable WSL home; one that was read stays cached for the roots below.
+    await resolveCreateWorkspaceRoot(repo, pathSettings)
+  }
   await assertRuntimeLocalSetupDecisionAllowed(repo, request)
   const anchorMemberPlan = resolveProjectPrimaryMembersForWorktree(store, repo, request)
   // Refused before the fetch and any Git work; only multi-member creates resolve the root this early.

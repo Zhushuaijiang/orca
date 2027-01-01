@@ -1,18 +1,18 @@
 import {
   getCommitMessageModelDiscoveryHostKey,
   getCommitMessageModelDiscoveryHostKeyForLocalRuntime
-} from '../../../../shared/source-control/ai/generation/commit-message-host-key'
-import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
-import { parseWslUncPath } from '../../../../shared/file-access/wsl-paths'
-import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
+} from '#shared/source-control/ai/generation/commit-message-host-key'
+import { LOCAL_EXECUTION_HOST_ID } from '#shared/execution-host/execution-host'
+import { parseWslUncPath } from '#shared/file-access/wsl-paths'
+import type { GlobalSettings } from '#shared/settings/global-settings-types'
 import { gitExecFileAsync } from '../../../git/command-runner/git-exec-file'
 import type { getPullRequestDraftContext } from '../../../text-generation/pull-request-context/pull-request-context'
-import { mergeLegacyCommitMessageAiIntoSourceControlAi } from '../../../../shared/source-control/ai/settings/source-control-ai-legacy-reconciliation'
+import { mergeLegacyCommitMessageAiIntoSourceControlAi } from '#shared/source-control/ai/settings/source-control-ai-legacy-reconciliation'
 import type {
   SourceControlAiSettingsInput,
   ResolvedSourceControlAiGenerationParams
-} from '../../../../shared/source-control/ai/source-control-ai-operation-resolution'
-import type { SourceControlAiOperation } from '../../../../shared/source-control/ai/settings/source-control-ai-settings-types'
+} from '#shared/source-control/ai/source-control-ai-operation-resolution'
+import type { SourceControlAiOperation } from '#shared/source-control/ai/settings/source-control-ai-settings-types'
 import {
   prepareLocalCommitMessageAgentEnv,
   type CommitMessageAgentRuntimeTarget

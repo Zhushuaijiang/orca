@@ -1,5 +1,6 @@
 // Turn-end settlement dispatch for ChatTurns once a turn-ended chat news item arrives.
-import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
+import { slackMirrorMayPost } from '#shared/connectors/slack-mirror-state'
+import type { ExternalConversationLink } from '#shared/connectors/external-conversation-link'
 import { liveLinkAgent, type ChatNews } from './external-conversation-chat'
 import type { ChatTurnsDeps } from './external-conversation-chat-turns-deps'
 import type { LinkedConversation } from './external-conversation-links'
@@ -83,6 +84,18 @@ export function dispatchChatTurnEnd(input: {
     }
     const end: ChatTurnEnd = {
       ended,
+      slackNotice: deps.slackNotice,
+      sameThread: (mirror) => {
+        const now = deps.linkedFor(paneKey)?.link
+        return (
+          now?.sessionId === news.sessionId &&
+          now.source === 'slack' &&
+          now.externalId === linked.link.externalId &&
+          now.account === linked.link.account &&
+          now.bot?.botId === linked.link.bot?.botId &&
+          (!mirror || slackMirrorMayPost({ ...now, mirrorBlocked: undefined }))
+        )
+      },
       news,
       agent: liveLinkAgent(deps.agentOf, linked.link),
       emit: deps.emit,

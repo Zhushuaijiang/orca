@@ -95,7 +95,7 @@ async function createWorkerMaintenanceFixture() {
   return { store, readState }
 }
 
-vi.mock('../telemetry/client', () => ({ track: vi.fn() }))
+vi.mock('../telemetry/client', () => ({ track: vi.fn(), recordDailyFeatureInteraction: vi.fn() }))
 vi.mock('../telemetry/cohort-classifier', () => ({
   getCohortAtEmit: () => ({ nth_repo_added: 2 })
 }))
@@ -170,7 +170,13 @@ describe('Yunxiao claim prompt and automation configuration fence', () => {
       })
       try {
         if (trigger === 'scheduled') {
-          clock.mockReturnValue(automation.nextRunAt)
+          clock.mockReturnValue(
+            automation.nextRunAt +
+              store.parts.automations.getAutomationScheduleSpreadMs(
+                automation,
+                automation.nextRunAt
+              )
+          )
           service.start()
         } else {
           await service.runNow(automation.id)

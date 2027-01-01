@@ -134,9 +134,15 @@ async function dispatchThroughLauncher(agentId: TuiAgent): Promise<Automation | 
   const storeStub = {
     listAutomationRuns: () => [run],
     listAutomations: () => [automation],
-    flushPendingOrThrowAsync: async () => {}
+    flushPendingOrThrowAsync: async () => {},
+    parts: {
+      automations: {
+        getLatestAutomationOccurrence: () => run.scheduledFor,
+        getAutomationScheduleSpreadMs: () => 0
+      }
+    }
   }
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: requestAutomationDispatch only calls listAutomationRuns, listAutomations, and flushPendingOrThrowAsync on store
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: requestAutomationDispatch only calls listAutomationRuns, listAutomations, flushPendingOrThrowAsync, and parts.automations on store
   const store = storeStub as unknown as Store
   let payload: Automation | null = null
   const target = { ok: true as const, cwd: '/repo', repo: LOCAL_REPO }

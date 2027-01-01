@@ -194,7 +194,6 @@ export type {
   TerminalCommandQuickCommand,
   TerminalQuickCommand,
   TerminalQuickCommandAction,
-  TerminalQuickCommandBase,
   TerminalQuickCommandScope
 } from './terminal/quick-commands/terminal-quick-command-types'
 export type {

@@ -1,22 +1,22 @@
 import { basename, extname } from 'node:path'
-import { generatedSessionTitle } from '../../../shared/ai-vault/contracts/ai-vault-session-title'
+import { generatedSessionTitle } from '#shared/ai-vault/contracts/ai-vault-session-title'
 import type {
   AiVaultAgent,
   AiVaultSession,
   AiVaultSessionTitleKind
-} from '../../../shared/ai-vault/contracts/ai-vault-types'
-import { buildAiVaultResumeCommand } from '../../../shared/ai-vault/resume/ai-vault-resume-command'
+} from '#shared/ai-vault/contracts/ai-vault-types'
+import { buildAiVaultResumeCommand } from '#shared/ai-vault/resume/ai-vault-resume-command'
 import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
-} from '../../../shared/execution-host/execution-host'
+} from '#shared/execution-host/execution-host'
 import type {
   FileWithMtime,
   ResumableSessionParseState,
   SessionAccumulator
 } from '../session-scanner-types'
 import { emptyTokenUsage, hasTokenUsage } from './session-scanner-token-values'
-import { extractString } from '../../../shared/text/trimmed-string'
+import { extractString } from '#shared/text/trimmed-string'
 import { timestampMs } from './session-record-time'
 import {
   NO_TRANSCRIPT_MESSAGES,
@@ -87,6 +87,7 @@ export function cloneSessionAccumulator(accumulator: SessionAccumulator): Sessio
     title: accumulator.title,
     fallbackTitle: accumulator.fallbackTitle,
     cwd: accumulator.cwd,
+    latestCwd: accumulator.latestCwd,
     branch: accumulator.branch,
     model: accumulator.model,
     filePath: accumulator.filePath,
@@ -186,6 +187,9 @@ export function finalizeSession(
     title,
     ...(options.titleKind ? { titleKind: options.titleKind } : {}),
     cwd: accumulator.cwd,
+    ...(accumulator.latestCwd && accumulator.latestCwd !== accumulator.cwd
+      ? { latestCwd: accumulator.latestCwd }
+      : {}),
     branch: accumulator.branch,
     model: accumulator.model,
     filePath: accumulator.filePath,
@@ -261,6 +265,9 @@ export function updateLatestLocation(
   const parsed = timestamp ? Date.parse(timestamp) : accumulator.latestTimestampMs
   if (!Number.isFinite(parsed) || parsed < accumulator.latestTimestampMs) {
     return
+  }
+  if (accumulator.agent === 'claude') {
+    accumulator.latestCwd = extractString(record.cwd) ?? accumulator.latestCwd
   }
   const branch = extractString(record.gitBranch)
   if (branch) {

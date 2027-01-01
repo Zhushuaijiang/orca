@@ -11,10 +11,7 @@ import {
 } from '../../../native-chat/transcript-filesystem/wsl-transcript-fs-access'
 import { WslTranscriptFsError } from '../../../native-chat/transcript-filesystem/wsl-transcript-fs-error'
 import { createInterface } from 'node:readline'
-import type {
-  AiVaultSession,
-  AiVaultTokenUsage
-} from '../../../../shared/ai-vault/contracts/ai-vault-types'
+import type { AiVaultSession, AiVaultTokenUsage } from '#shared/ai-vault/contracts/ai-vault-types'
 import {
   createAccumulator,
   finalizeSession,
@@ -34,7 +31,7 @@ import {
   extractContentText,
   normalizeTitleText
 } from '../../parsing/session-scanner-text-normalization'
-import { extractString } from '../../../../shared/text/trimmed-string'
+import { extractString } from '#shared/text/trimmed-string'
 import { parseJsonObject } from '../../parsing/session-json-object'
 import { addTokenUsage, numberValue } from '../../parsing/session-scanner-token-values'
 
@@ -169,7 +166,7 @@ async function consumeKimiWireTranscript(
   const flushAssistant = (): void => {
     const text = pendingAssistantText.join('')
     pendingAssistantText = []
-    if (text) {
+    if (text.trim()) {
       accumulator.messageCount++
       addSessionText(accumulator, { role: 'assistant', text })
     }
@@ -192,7 +189,7 @@ async function consumeKimiWireTranscript(
           consumeKimiUsageRecord(accumulator, record)
           break
         case 'context.append_message':
-          consumeKimiUserMessage(accumulator, record.message)
+          consumeKimiUserMessage(accumulator, record.message, flushAssistant)
           break
         case 'context.append_loop_event':
           consumeKimiLoopEvent(record.event, pendingAssistantText, flushAssistant)
@@ -218,12 +215,18 @@ async function consumeKimiWireTranscript(
   await waitForAiVaultScan(accumulator.messages.drain?.() ?? Promise.resolve(), signal)
 }
 
-function consumeKimiUserMessage(accumulator: SessionAccumulator, value: unknown): void {
+function consumeKimiUserMessage(
+  accumulator: SessionAccumulator,
+  value: unknown,
+  flushAssistant: () => void
+): void {
   const message = asRecord(value)
   // Kimi also labels injected reminders as user-role messages; origin.kind distinguishes real input.
   if (!message || message.role !== 'user' || asRecord(message.origin)?.kind !== 'user') {
     return
   }
+  // Flush an interrupted assistant turn before the next user prompt arrives.
+  flushAssistant()
   accumulator.messageCount++
   accumulator.title ??= extractContentText(message.content)
   addSessionContent(accumulator, 'user', message.content)

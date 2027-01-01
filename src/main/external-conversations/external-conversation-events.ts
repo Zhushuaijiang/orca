@@ -1,9 +1,9 @@
 import type { setPromptPublication } from './external-conversation-prompt-publication'
-import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
+import type { ExternalConversationLink } from '#shared/connectors/external-conversation-link'
 import {
   cloudConversation,
   type ConnectorActsFor
-} from '../../shared/connectors/connector-cloud-contract'
+} from '#shared/connectors/connector-cloud-contract'
 import { chatPaneKey, liveLinkAgent } from './external-conversation-chat'
 import { ChatTurns } from './external-conversation-chat-turns'
 import { findLinkForPane, type LinkedConversation } from './external-conversation-links'

@@ -32,7 +32,6 @@ export type PreparedLoadedProfileSettings = {
     GlobalSettings,
     'uiLanguage' | 'uiLanguagePortugueseMigrationApplied'
   >
-  migratedExperimentalActivity: GlobalSettings['experimentalActivity']
   migratedAutoRenameBranchFromWork: Pick<
     GlobalSettings,
     'autoRenameBranchFromWork' | 'autoRenameBranchFromWorkDefaultedOn'
@@ -222,17 +221,14 @@ export function prepareLoadedProfileSettings(
     mobilePairingAddressesNeedSave(settings, mobilePairingAddresses) ||
     // Persist repaired notification fields so bad disk values do not recur on launch.
     persistedNotificationSettingsRepaired(settings?.notifications, normalizedNotifications) ||
-    savedValueRepaired(settings?.sourceControlGroupOrder, normalizedSourceControlGroupOrder)
+    savedValueRepaired(settings?.sourceControlGroupOrder, normalizedSourceControlGroupOrder) ||
+    (settings?.compactWorktreeCards !== undefined &&
+      typeof settings.compactWorktreeCards !== 'boolean')
   ) {
     markNeedsSave()
   }
   return {
     migratedPortugueseUiLanguage,
-    // Preserve the pre-graduation Agents-tab rollout boundary.
-    migratedExperimentalActivity:
-      settings?.experimentalActivityDefaultedOffForAllUsers === true
-        ? (settings.experimentalActivity ?? false)
-        : false,
     // Migrate default-on once so subsequent opt-outs survive.
     migratedAutoRenameBranchFromWork: normalizeAutoRenameBranchFromWorkDefaultOn(settings),
     migratedPluginSystemEnabled: normalizePluginSystemEnabledDefaultOn(settings),
@@ -249,9 +245,11 @@ export function prepareLoadedProfileSettings(
     migratedWindowsRuntimeDefault,
     migratedLocalAccountRuntime: migrateLocalAccountRuntime(settings, defaults.settings),
     loadedCompactWorktreeCards:
-      settings?.compactWorktreeCards ??
-      settings?.experimentalCompactWorktreeCards ??
-      defaults.settings.compactWorktreeCards,
+      typeof settings?.compactWorktreeCards === 'boolean'
+        ? settings.compactWorktreeCards
+        : typeof settings?.experimentalCompactWorktreeCards === 'boolean'
+          ? settings.experimentalCompactWorktreeCards
+          : defaults.settings.compactWorktreeCards,
     ...mobilePairingAddresses,
     normalizedNotifications,
     normalizedSourceControlGroupOrder,

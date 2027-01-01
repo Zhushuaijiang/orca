@@ -32,5 +32,8 @@ export function fenceMainProcessCloudOnQuit(): void {
   stopQuitService('shared agents', () => sharedBotHosts?.stop())
   stopQuitService('connector', () => mainProcessConnectorCloud()?.fence())
   stopQuitService('dingtalk', () => state.core.runtime?.getDingTalk?.()?.fence())
+  stopQuitService('chat app accounts', () =>
+    state.core.runtime?.parts.bots.chatAppHostLifecycle?.stop()
+  )
   stopQuitService('phone relay', () => state.core.relayHost?.stop())
 }

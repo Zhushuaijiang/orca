@@ -9,7 +9,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
-import type { PluginDeclarativeProps } from '../../../../../shared/plugins/declarative/plugin-declarative-catalog'
+import type { PluginDeclarativeProps } from '#shared/plugins/declarative/plugin-declarative-catalog'
 import { usePluginDeclarativeHostValue } from './plugin-declarative-host-value'
 import { usePluginDeclarativeActExpansion } from './plugin-declarative-act-targets'
 import type { PluginDeclarativeEmit } from './PluginDeclarativeControls'

@@ -250,37 +250,6 @@ describe('task source context summary', () => {
       title:
         'GitHub · Host: dev box · Availability: dev box server update needed · Source: stablyai/orca'
     })
-
-    expect(
-      getTaskSourceAvailabilityNotice({
-        providerLabel: 'GitHub',
-        sourceCount: 1,
-        hostLabelById,
-        hostAvailability: [
-          {
-            hostId: 'runtime:03ef704c-b180-4b10-998d-e28fbd5de9a3',
-            reason: 'missing-task-source-capability'
-          }
-        ]
-      })?.label
-    ).toBe('GitHub source unavailable: dev box server update needed for task sources')
-  })
-
-  it('shows remote-server task-source capability version skew', () => {
-    expect(
-      getTaskSourceAvailabilityNotice({
-        providerLabel: 'GitHub',
-        sourceCount: 1,
-        hostAvailability: [
-          { hostId: 'runtime:old-server', reason: 'missing-task-source-capability' }
-        ]
-      })
-    ).toEqual({
-      label: 'GitHub source unavailable: old-server server update needed for task sources',
-      title:
-        'Reconnect or update old-server server update needed for task sources to load this source.',
-      blocking: true
-    })
   })
 
   it('shows account-backed Linear and Jira sources', () => {

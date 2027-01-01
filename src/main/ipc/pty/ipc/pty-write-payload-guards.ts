@@ -1,10 +1,11 @@
+import type { NumberedInput } from '#shared/terminal/input/numbered-input'
 import type { TerminalInputKind } from '../../../../shared/terminal/input/terminal-input-kind'
 
-export type PtyWritePayload = {
+export type PtyWritePayload = Partial<NumberedInput> & {
   id: string
   data: string
   inputKind: TerminalInputKind
-  requireWriteSettlement?: true
+  requireWriteSettlement?: true | 'typing'
   /** The startup-dialog card this choice was clicked on; refused unless the screen still reads as it. */
   requireStartupDialog?: string
 }

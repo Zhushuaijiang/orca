@@ -7,7 +7,7 @@ import { getKnownExecutionHostIdForWorktree } from '@/lib/workspace/ownership/wo
 import type { AppState } from '@/store/types'
 import type { WorktreeRuntimeOwnerState } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import { agentPaneConversationForEntry } from '@/store/slices/agent-status/conversation/agent-pane-conversation'
-import { resolveRuntimePaneTitleLeafId } from '../../../../../../shared/workspace-layout/terminal-topology/runtime-pane-title-leaf-id'
+import { resolveRuntimePaneTitleLeafId } from '#shared/workspace-layout/terminal-topology/runtime-pane-title-leaf-id'
 import {
   LOCAL_EXECUTION_HOST_ID,
   toRuntimeExecutionHostId,
@@ -19,11 +19,8 @@ import {
   getManagedOrcadSshTargetId,
   type ManagedOrcadEnvironmentSummary
 } from '#shared/execution-host/managed-orcad-execution-host'
-import type { AiVaultSession } from '../../../../../../shared/ai-vault/contracts/ai-vault-types'
-import {
-  parseLegacyNumericPaneKey,
-  parsePaneKey
-} from '../../../../../../shared/workspace-layout/stable-pane-id'
+import type { AiVaultSession } from '#shared/ai-vault/contracts/ai-vault-types'
+import { parseLegacyNumericPaneKey, parsePaneKey } from '#shared/workspace-layout/stable-pane-id'
 
 export type AiVaultOriginalPaneTarget = {
   paneKey: string

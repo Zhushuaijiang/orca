@@ -1,6 +1,8 @@
 import type { ClaudeRuntimeAuthPreparation } from '../../claude-accounts/runtime-auth/runtime-auth-types'
 import { applyClaudeLaunchPreparation } from '../../claude-accounts/runtime-auth/environment'
-import { readShellStartupEnvVarAsync } from '../../pty/shell-startup/shell-startup-env'
+import { deleteEnvKeys } from '#shared/runtime/install-sibling-require'
+import { readEnvironmentVariable } from '#shared/shell/launch/environment-overlay'
+import { readShellStartupEnvVarAsync } from '../../pty/shell-startup/shell-startup-env-async'
 import { parseWslUncPath } from '../../../shared/file-access/wsl-paths'
 import {
   textGenerationFailure,
@@ -60,7 +62,12 @@ async function readInheritedOrShellEnvVar(
     (sourceName ? process.env[sourceName] : undefined) ??
     base?.[name] ??
     process.env[name] ??
-    (await readShellStartupEnvVarAsync(name, process.env.HOME, process.env.SHELL))
+    (await readShellStartupEnvVarAsync(
+      name,
+      process.env.HOME,
+      process.env.SHELL,
+      process.env.XDG_CONFIG_HOME
+    ))
   )
 }
 
@@ -78,6 +85,21 @@ async function prepareShellConfigDirEnv(
           : null
   if (!configVar) {
     return null
+  }
+  if (configVar === 'OPENCODE_CONFIG_DIR') {
+    const read = (key: string) => (base && readEnvironmentVariable(base, key)) ?? process.env[key]
+    const overlay = read('ORCA_OPENCODE_CONFIG_DIR')
+    if (overlay) {
+      // A model probe can start OpenCode's shared service with a parent bot's instructions.
+      const env = base ?? cloneProcessEnv()
+      const dir = read(configVar)
+      const source = dir && dir !== overlay ? dir : read('ORCA_OPENCODE_SOURCE_CONFIG_DIR')
+      deleteEnvKeys(env, [configVar, 'ORCA_OPENCODE_CONFIG_DIR', 'ORCA_OPENCODE_SOURCE_CONFIG_DIR'])
+      if (source) {
+        env[configVar] = source
+      }
+      return { ok: true, env }
+    }
   }
   // Pi/OMP share a binary config var but need distinct source shadows or nested legacy overlays restore the wrong agent directory.
   const sourceVar =

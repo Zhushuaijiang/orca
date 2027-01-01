@@ -4,6 +4,7 @@ import type { BotController } from '../../../bots/core/bot-controller'
 import type { UnsettledBotSessions } from '../../../bots/chats/bot-unsettled-sessions'
 import type { BotLookAroundStore } from '../../../bots/look-around/bot-look-around-store'
 import type { DingTalkHostService } from '../../../dingtalk/dingtalk-host-service'
+import type { InstalledChatAppHost } from '../../../plugins/chat-apps/chat-app-host-install'
 import type { InstalledLarkHost, LarkHostService } from '../../../lark/lark-host-install'
 import type {
   InstalledTelegramHost,
@@ -21,6 +22,7 @@ export type BotMessagingHosts = {
   larkHost: LarkHostService | null
   larkHostLifecycle: Omit<InstalledLarkHost, 'stop'> | null
   getDingTalk?: () => DingTalkHostService | null
+  chatAppHostLifecycle: InstalledChatAppHost | null
 }
 
 /** Everything the runtime keeps for a bot outside its record. */
@@ -33,7 +35,10 @@ type BotLeftovers = {
   messaging: BotMessagingHosts
 }
 
-export async function leaveBotGroups({ host }: RuntimeBotsDeps, botId: string): Promise<void> {
+export async function leaveBotGroups(
+  { host }: { host: Pick<RuntimeBotsDeps['host'], 'service'> },
+  botId: string
+): Promise<void> {
   const { forgetPairedServerAsksOf } =
     await import('../../orchestration/federation/paired-server-asks/paired-server-ask-removal')
   forgetPairedServerAsksOf(host.service, botId)

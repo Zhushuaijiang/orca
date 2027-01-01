@@ -35,7 +35,8 @@ const { trackMock, getCohortAtEmitMock } = vi.hoisted(() => ({
 }))
 
 vi.mock('../../telemetry/client', () => ({
-  track: trackMock
+  track: trackMock,
+  recordDailyFeatureInteraction: vi.fn()
 }))
 
 vi.mock('../../telemetry/cohort-classifier', () => ({

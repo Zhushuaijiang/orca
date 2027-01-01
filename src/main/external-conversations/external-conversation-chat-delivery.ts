@@ -2,20 +2,20 @@
 import type {
   ConnectorAsker,
   ConnectorTurnOrigin
-} from '../../shared/connectors/connector-cloud-contract'
+} from '#shared/connectors/connector-cloud-contract'
 import type { BotAgent } from '#shared/bot-types'
-import type { StructuredAgentSessionTargetSelection } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
+import type { StructuredAgentSessionTargetSelection } from '#shared/agent-session/requests/structured-agent-session-send-mutation'
 import type {
   ConnectorSource,
   ExternalConversationBot,
   ExternalConversationLink,
   SlackPlace
-} from '../../shared/connectors/external-conversation-link'
+} from '#shared/connectors/external-conversation-link'
 import {
   isValidSlackPlace,
   opaqueSlackPlaceFromRef,
   parseSlackPlace
-} from '../../shared/connectors/slack-mirror-state'
+} from '#shared/connectors/slack-mirror-state'
 import {
   chatPaneKey,
   watchChatNews,
@@ -23,6 +23,8 @@ import {
   type ConversationChatHost,
   type ConversationSwitchRecord
 } from './external-conversation-chat'
+import { notePostsInChat } from './connector-post-note'
+import { wasDeliveryReworded } from '../native-chat/agent-session-wire/delivery/reworded-deliveries'
 import { deliverToChat } from './external-conversation-chat-send'
 import { HOST_CLOCK } from './external-conversation-host'
 import type {
@@ -78,6 +80,12 @@ export function linkedChat(worktreeId: string, link: ExternalConversationLink): 
     ...(bot ? { bot } : {}),
     ...(slackPlace ? { slackPlace } : {})
   }
+}
+
+/** The chat with the Slack place that only the message's own ref names. */
+const linkTarget = (key: ConversationKey, chat: LinkableChat, { asker }: ConnectorMessage) => {
+  const place = chat.slackPlace ? null : opaqueSlackPlaceFromRef(key, asker?.messageRef)
+  return place ? { ...chat, slackPlace: place } : chat
 }
 
 export class ChatDeliveries {
@@ -237,7 +245,8 @@ export class ChatDeliveries {
 
   /**
    * The delivery a turn that began at `turnAt` answers: the one sent by then, taken once. None when
-   * several were (it answers them all), or the turn began before any (a message joining it).
+   * several were (it answers them all), the turn began before any (a message joining it), or the
+   * message was reworded in Orca.
    */
   started(sessionId: string, turnAt: number): string | undefined {
     // A start seen before the last turn's end (status rows and turn ends arrive apart) can't tell a
@@ -258,7 +267,8 @@ export class ChatDeliveries {
     } else {
       this.unstarted.delete(sessionId)
     }
-    return sent.length === 1 ? sent[0]?.deliveryId : undefined
+    const only = sent.length === 1 ? sent[0]?.deliveryId : undefined
+    return only && !wasDeliveryReworded(sessionId, only) ? only : undefined
   }
 
   /** A chat that already took its message elsewhere (an automation run): its turn is the conversation's. */
@@ -274,6 +284,11 @@ export class ChatDeliveries {
       this.clearSourceIfIdle(chat.sessionId)
       throw error
     }
+  }
+
+  /** Links a command's chat as its first message would: no send does it, and the next message needs it. */
+  linkCommand(key: ConversationKey, chat: LinkableChat, message: ConnectorMessage): void {
+    this.link(key, linkTarget(key, chat, message), '', message.asker)
   }
 
   /** Linked once the chat takes the message, so a refused one never takes a shared chat's replies. */
@@ -318,9 +333,10 @@ export class ChatDeliveries {
         sent = undefined
       }
     }
-    const place = chat.slackPlace ? null : opaqueSlackPlaceFromRef(key, delivery.asker?.messageRef)
-    const target = place ? { ...chat, slackPlace: place } : chat
-    const outcome = await deliverToChat((await chats?.ensure()) ?? null, chatLink(key, target), {
+    const target = linkTarget(key, chat, delivery)
+    const host = (await chats?.ensure()) ?? null
+    await notePostsInChat(key.source, chat, delivery.sentBefore ?? [])
+    const outcome = await deliverToChat(host, chatLink(key, target), {
       ...delivery,
       ...(target.botSwitch ? { resolveSwitch: target.botSwitch.resolve } : {}),
       admitted

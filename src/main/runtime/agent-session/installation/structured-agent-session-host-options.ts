@@ -1,3 +1,4 @@
+import { getAgentSessionOptionLaunchCatalog } from '#shared/agent-session/options/agent-session-option-catalog'
 import { prepareAutomaticRoutingMessage } from '../../../../shared/automatic-routing-instructions'
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import type { ChatFileCleanup } from '../../../native-chat/chat-files/chat-file-cleanup'
@@ -18,7 +19,7 @@ import {
   createStructuredAgentSessionOwnerProbe,
   createStructuredAgentSessionOwnerProbes
 } from '../ownership/structured-agent-session-owner-probe'
-import { AgentSessionRecoveryCapsule } from '../records/agent-session-recovery-capsule'
+import { AgentSessionRecoveryCapsule } from '../records/recovery/agent-session-recovery-capsule'
 import type { OpenedAgentSessionRecordStore } from '../records/agent-session-record-store-slot'
 import { structuredQuestionStatusObserver } from './structured-agent-session-question-status-observer'
 import type { StructuredAgentSessionRuntimeDeps } from './structured-agent-session-runtime-contract'
@@ -76,11 +77,19 @@ export function buildStructuredAgentSessionHostOptions(args: {
     ...(deps.assertQueuedMessageAllowed
       ? { assertQueuedMessageAllowed: deps.assertQueuedMessageAllowed }
       : {}),
+    ...(deps.chatPaused ? { chatPaused: deps.chatPaused } : {}),
     ...(deps.restartContinued ? { restartContinued: deps.restartContinued } : {}),
     ...(deps.idleSweep ? { idleSweep: deps.idleSweep } : {}),
     ...(deps.idleCompaction ? { idleCompaction: deps.idleCompaction } : {}),
     probeOwner: createStructuredAgentSessionOwnerProbe(deps.hostId),
     probeOwners: createStructuredAgentSessionOwnerProbes(deps.hostId),
+    launchArgsSetEffort: async (agent) => {
+      const args = await deps.resolveLaunchArgs(agent)
+      const effort = getAgentSessionOptionLaunchCatalog(agent)?.unknownModelOptions?.find(
+        (option) => option.id === 'effort'
+      )
+      return effort?.apply.removeAgentArgs?.(args).length !== args.length
+    },
     resolveLaunchEnv: (provider) => environment.resolveAgentEnvironment(provider),
     resolveWorkspacePath: deps.resolveWorkspacePath,
     checkpointFolder: wslMovedChatCheckpointFolder,

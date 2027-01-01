@@ -1,5 +1,8 @@
 // Local host-side messaging connectors (DingTalk, iMessage, Telegram, Lark) wired onto a runtime.
+import { LOCAL_GROUP_CHAT_SOURCES } from '#shared/connectors/external-conversation-link'
+import { PLUGIN_CHAT_APPS_ENABLED } from '#shared/plugins/contributions/plugin-chat-app-contribution'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
+import { installRuntimeLocalItemCards } from '../bots/items/bot-item-local-cards-runtime'
 import { DingTalkHostService } from '../dingtalk/dingtalk-host-service'
 import { runtimeConversationHost } from '../external-conversations/external-conversation-runtime-host'
 import { imessageConnectorOn } from '../imessage/imessage-switch'
@@ -100,13 +103,14 @@ export function installLocalMessagingHosts({
       runtime.parts.bots.imessageHost = null
     })
   }
-  for (const source of ['telegram', 'lark'] as const) {
+  const muted = LOCAL_GROUP_CHAT_SOURCES.filter(
+    (source) => source !== 'plugin' || PLUGIN_CHAT_APPS_ENABLED
+  )
+  for (const source of muted) {
     installLocalThreadMute(source, localLinkThreadMute(store, source))
   }
-  stops.push(() => {
-    installLocalThreadMute('telegram', null)
-    installLocalThreadMute('lark', null)
-  })
+  stops.push(() => muted.forEach((source) => installLocalThreadMute(source, null)))
+  stops.push(installRuntimeLocalItemCards(runtime))
   const messageTriggers: LocalMessageTriggers = {
     automations: () => store.listAutomations(),
     run: (automationId, event, gate) =>

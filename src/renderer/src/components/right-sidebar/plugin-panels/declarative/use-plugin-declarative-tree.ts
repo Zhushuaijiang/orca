@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { PluginDeclarativeNode } from '../../../../../../shared/plugins/declarative/plugin-declarative-catalog'
-import { PLUGIN_DECLARATIVE_MESSAGES } from '../../../../../../shared/plugins/declarative/plugin-declarative-message-names'
+import type { PluginDeclarativeNode } from '#shared/plugins/declarative/plugin-declarative-catalog'
+import { PLUGIN_DECLARATIVE_MESSAGES } from '#shared/plugins/declarative/plugin-declarative-message-names'
 import {
   parsePluginDeclarativeRender,
   pluginDeclarativeErrorPayloadSchema,
   pluginDeclarativeRenderIdentity,
   type PluginDeclarativeAckPayload
-} from '../../../../../../shared/plugins/declarative/plugin-declarative-messages'
-import { sliceAtCodeUnitLimit } from '../../../../../../shared/text/surrogate-safe-text-slice'
+} from '#shared/plugins/declarative/plugin-declarative-messages'
+import { sliceAtCodeUnitLimit } from '#shared/text/surrogate-safe-text-slice'
 import { translate } from '@/i18n/i18n'
 import type { PluginFrameDeclarativeChannel } from '../../../plugins/frames/plugin-frame-host'
 import {
@@ -20,7 +20,7 @@ import type { PluginDeclarativePress } from '@/components/plugins/declarative/Pl
 /** How long a press on Orca's own controls lets the panel make one user-gesture call. */
 export const PLUGIN_DECLARATIVE_PRESS_GRANT_MS = 5_000
 /** Plugin error text shown in the banner; the full message is the plugin's own to log. */
-export const PLUGIN_DECLARATIVE_ERROR_MAX_CHARS = 300
+const PLUGIN_DECLARATIVE_ERROR_MAX_CHARS = 300
 // Floor on the retry delay for a rate-limited render, so retries cannot spin.
 const MIN_RENDER_RETRY_MS = 100
 
