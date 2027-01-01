@@ -128,7 +128,7 @@ export type {
   LinearCustomViewSummary,
   LinearProjectDetail,
   LinearProjectMemberSummary,
-  LinearProjectSummary,
+  LinearProjectSummary
 } from './linear/project-types'
 export type {
   LinearCollectionResult,

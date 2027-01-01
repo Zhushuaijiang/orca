@@ -29,7 +29,12 @@ export function TaskPageGitLabItemList({
 }: {
   groups: Pick<
     TaskPageGroups,
-    'repoCatalog' | 'gitlabPage' | 'codeHostDetail' | 'gitlabList' | 'workspaceActions' | 'composerActions'
+    | 'repoCatalog'
+    | 'gitlabPage'
+    | 'codeHostDetail'
+    | 'gitlabList'
+    | 'workspaceActions'
+    | 'composerActions'
   >
 }): React.JSX.Element | null {
   const t = useTranslate()

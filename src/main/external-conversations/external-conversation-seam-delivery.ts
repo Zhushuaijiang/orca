@@ -91,9 +91,7 @@ export async function deliverToSeamChat(
       typeof compact === 'string'
         ? compact
         : await ctx.compactions.run(key, chat.sessionId, message, signal, compact)
-    return typeof why === 'string'
-      ? sayCommandResult(ctx, key, chat.sessionId, message, why)
-      : why
+    return typeof why === 'string' ? sayCommandResult(ctx, key, chat.sessionId, message, why) : why
   }
   if (command === 'new') {
     ctx.chatDeliveries.linkCommand(key, { ...chat, account: host.account }, message)
